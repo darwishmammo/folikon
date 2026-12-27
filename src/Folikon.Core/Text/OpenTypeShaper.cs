@@ -78,7 +78,7 @@ internal static class CharacterMapper
             var keepWhole = letter.Count == 1 && glyph != 0;
             if (keepWhole || !Split(character, character.CodePoint, letter.Count == 1, font, glyphs))
             {
-                character.Glyph = glyph;
+                character.Glyph = glyph != 0 ? glyph : FindSimilar(character, font);
                 glyphs.Add(character);
             }
         }
@@ -86,6 +86,23 @@ internal static class CharacterMapper
         {
             SortAccents(glyphs, start);
             JoinAccents(glyphs, start, font);
+        }
+    }
+
+    /// <summary>Many fonts lack the special spaces and hyphens that forbid a line break. They look like the common ones.</summary>
+    private static ushort FindSimilar(ShapingGlyph character, FontFace font)
+    {
+        switch (character.CodePoint)
+        {
+            case 0x00A0:
+                return font.GetGlyph(' ');
+            case 0x202F:
+                character.IsNarrowSpace = true;
+                return font.GetGlyph(' ');
+            case 0x2011:
+                return font.GetGlyph(0x2010) is > 0 and var hyphen ? hyphen : font.GetGlyph('-');
+            default:
+                return 0;
         }
     }
 

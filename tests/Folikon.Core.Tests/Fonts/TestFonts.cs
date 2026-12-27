@@ -36,6 +36,37 @@ internal static class TestFonts
         return font;
     }
 
+    /// <summary>A copy of the font whose character map lacks the given characters.</summary>
+    public static FontFace Without(byte[] font, string characters)
+    {
+        var original = FontFace.Load(font);
+        var entries = Enumerable.Range(0, 0x3000).Where(c => original.GetGlyph(c) != 0 && !characters.Contains((char)c)).ToList();
+        var cmap = new byte[12 + 16 + 12 * entries.Count];
+        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(2), 1);
+        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(4), 3);
+        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(6), 10);
+        BinaryPrimitives.WriteInt32BigEndian(cmap.AsSpan(8), 12);
+        BinaryPrimitives.WriteUInt16BigEndian(cmap.AsSpan(12), 12);
+        BinaryPrimitives.WriteInt32BigEndian(cmap.AsSpan(16), cmap.Length - 12);
+        BinaryPrimitives.WriteInt32BigEndian(cmap.AsSpan(24), entries.Count);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var group = cmap.AsSpan(28 + 12 * i);
+            BinaryPrimitives.WriteInt32BigEndian(group, entries[i]);
+            BinaryPrimitives.WriteInt32BigEndian(group[4..], entries[i]);
+            BinaryPrimitives.WriteInt32BigEndian(group[8..], original.GetGlyph(entries[i]));
+        }
+        byte[] result = [.. font, .. cmap];
+        for (var i = 0; i < BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(4)); i++)
+        {
+            var record = result.AsSpan(12 + i * 16);
+            if (Encoding.ASCII.GetString(record[..4]) != "cmap") continue;
+            BinaryPrimitives.WriteInt32BigEndian(record[8..], font.Length);
+            BinaryPrimitives.WriteInt32BigEndian(record[12..], cmap.Length);
+        }
+        return FontFace.Load(result);
+    }
+
     /// <summary>Puts complete fonts into one .ttc file.</summary>
     public static byte[] Collection(params byte[][] fonts)
     {

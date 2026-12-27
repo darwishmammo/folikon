@@ -13,6 +13,9 @@ internal sealed class ShapingGlyph
     /// <summary>Invisible characters take part in matching and are removed at the end.</summary>
     public bool IsInvisible;
 
+    /// <summary>A normal space standing in for a narrow one that the font lacks.</summary>
+    public bool IsNarrowSpace;
+
     public GlyphClass Class;
     public int MarkAttachmentClass;
 

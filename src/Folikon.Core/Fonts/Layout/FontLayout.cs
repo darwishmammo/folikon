@@ -26,7 +26,11 @@ internal sealed class FontLayout(FontFace font)
 
     public void Position(GlyphBuffer buffer, TextScript script, string language)
     {
-        for (var i = 0; i < buffer.Count; i++) buffer[i].AdvanceX = font.GetAdvance(buffer[i].Glyph);
+        for (var i = 0; i < buffer.Count; i++)
+        {
+            var advance = font.GetAdvance(buffer[i].Glyph);
+            buffer[i].AdvanceX = buffer[i].IsNarrowSpace ? advance / 2 : advance;
+        }
         if (Positions is { } table)
         {
             var lookups = _positionLookups.GetOrAdd((script, LanguageTag(language)),

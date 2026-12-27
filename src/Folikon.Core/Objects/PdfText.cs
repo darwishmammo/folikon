@@ -14,7 +14,7 @@ internal sealed class PdfName(string value) : PdfObject
         foreach (var b in Encoding.UTF8.GetBytes(name))
         {
             if (b is > (byte)' ' and < 127 && b != '#' && PdfOutput.IsRegular(b)) text.Append((char)b);
-            else text.Append('#').Append(b.ToString("X2"));
+            else text.Append('#').Append(Convert.ToHexString([b]));
         }
         return text.ToString();
     }

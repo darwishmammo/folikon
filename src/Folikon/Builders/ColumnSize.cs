@@ -10,6 +10,9 @@ public sealed class ColumnSize
     /// <summary>As wide as the content, plus a part of the width that is left over.</summary>
     public static ColumnSize Content { get; } = new(new ColumnWidth.Content());
 
+    /// <summary>As wide as the content, if there is enough room for all columns. Columns of other kinds get the width that is left over.</summary>
+    public static ColumnSize Fit { get; } = new(new ColumnWidth.Content(Grows: false));
+
     internal ColumnWidth Width { get; }
 
     /// <summary>Always the same width.</summary>

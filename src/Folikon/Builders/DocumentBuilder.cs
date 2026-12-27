@@ -90,6 +90,14 @@ public sealed class DocumentBuilder : ContainerBuilder
     /// </summary>
     public DocumentBuilder ReplaceMissingCharacters() => Set(s => s.MissingCharacters = MissingCharacterPolicy.Substitute);
 
+    /// <summary>Adds a warning to <see cref="PdfDocument.Warnings"/>. This is for libraries that build on Folikon and find something that is not quite right.</summary>
+    /// <param name="warning">The warning.</param>
+    public DocumentBuilder Warn(Diagnostic warning)
+    {
+        ArgumentNullException.ThrowIfNull(warning);
+        return Set(s => s.Warnings.Add(warning));
+    }
+
     /// <summary>Draws a thin line around each block, to see why something is where it is. Only for development.</summary>
     public DocumentBuilder ShowOutlines() => Set(s => s.ShowsOutlines = true);
 

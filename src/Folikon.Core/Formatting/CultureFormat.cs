@@ -85,13 +85,19 @@ internal sealed class CultureFormat
     /// <summary>An amount of money, with the decimals that its currency has.</summary>
     /// <param name="value">The amount.</param>
     /// <param name="currency">The code from ISO 4217, such as "EUR".</param>
-    public string Money(decimal value, string currency) => Money(value, currency, CurrencyDecimals.GetValueOrDefault(currency, 2));
+    public string Money(decimal value, string currency) => Money(value, currency, DecimalsIn(currency));
+
+    /// <summary>The decimals of a currency in ISO 4217.</summary>
+    public static int DecimalsIn(string currency)
+    {
+        CheckCurrency(currency);
+        return CurrencyDecimals.GetValueOrDefault(currency, 2);
+    }
 
     /// <summary>An amount of money with other decimals than usual, such as a price for one of a thousand pieces.</summary>
     public string Money(decimal value, string currency, int decimals)
     {
-        if (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))
-            throw new DocumentException($"'{currency}' is not a currency code. Use the three capital letters from ISO 4217, such as \"EUR\" or \"SEK\".");
+        CheckCurrency(currency);
         var (isNegative, digits) = Digits(value, decimals, _data.MoneyGroup);
         var symbol = _currencies.GetValueOrDefault(currency, currency);
         var pattern = isNegative ? _data.NegativeMoney : _data.Money;
@@ -101,6 +107,13 @@ internal sealed class CultureFormat
         var before = place > 0 && pattern[place - 1] == 'n' && !char.IsSymbol(symbol[0]) ? NoBreakSpace.ToString() : "";
         var after = place + 1 < pattern.Length && pattern[place + 1] == 'n' && !char.IsSymbol(symbol[^1]) ? NoBreakSpace.ToString() : "";
         return Fill(pattern[..place], digits) + before + symbol + after + Fill(pattern[(place + 1)..], digits);
+    }
+
+    private static void CheckCurrency(string currency)
+    {
+        ArgumentNullException.ThrowIfNull(currency);
+        if (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))
+            throw new DocumentException($"'{currency}' is not a currency code. Use the three capital letters from ISO 4217, such as \"EUR\" or \"SEK\".");
     }
 
     /// <summary>A fraction as a percentage with all the decimals it has: 0.055 is 5,5 %.</summary>

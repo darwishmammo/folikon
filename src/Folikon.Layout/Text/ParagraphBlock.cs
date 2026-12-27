@@ -14,9 +14,9 @@ internal sealed class ParagraphBlock : Block
     /// <param name="content">The text. If all of it is empty, the paragraph takes no space.</param>
     /// <param name="alignment">Where lines are if they are shorter than the paragraph is wide.</param>
     /// <param name="headingLevel">1 to 6, or 0 for ordinary text.</param>
-    /// <param name="breaksWords">False for amounts and the like, which must never be divided.</param>
-    public ParagraphBlock(IReadOnlyList<Inline> content, HorizontalAlignment alignment, int headingLevel = 0, bool breaksWords = true)
-        : this(new Shared(content, alignment, headingLevel, breaksWords), 0) { }
+    /// <param name="wrapping">Where lines may end.</param>
+    public ParagraphBlock(IReadOnlyList<Inline> content, HorizontalAlignment alignment, int headingLevel = 0, Wrapping wrapping = Wrapping.Anywhere)
+        : this(new Shared(content, alignment, headingLevel, wrapping), 0) { }
 
     private ParagraphBlock(Shared shared, int start) => (_shared, _start) = (shared, start);
 
@@ -27,7 +27,7 @@ internal sealed class ParagraphBlock : Block
 
     public override string Description => $"the {(_shared.HeadingLevel > 0 ? "heading" : "paragraph")} \"{_shared.ShortText}\"";
 
-    public override WidthNeeds MeasureWidth(LayoutContext context) => _shared.IsEmpty ? default : _shared.BuilderFor(context).MeasureWidth(_shared.BreaksWords);
+    public override WidthNeeds MeasureWidth(LayoutContext context) => _shared.IsEmpty ? default : _shared.BuilderFor(context).MeasureWidth();
 
     public override Placement Place(Space space, LayoutContext context)
     {
@@ -58,7 +58,7 @@ internal sealed class ParagraphBlock : Block
     public override void AddStructure(StructureElement parent) => _shared.AddStructure(parent);
 
     /// <summary>What the parts of a paragraph on several pages have in common.</summary>
-    internal sealed class Shared(IReadOnlyList<Inline> content, HorizontalAlignment alignment, int headingLevel, bool breaksWords)
+    internal sealed class Shared(IReadOnlyList<Inline> content, HorizontalAlignment alignment, int headingLevel, Wrapping wrapping)
     {
         private const int MaxShortText = 40;
 
@@ -71,7 +71,6 @@ internal sealed class ParagraphBlock : Block
 
         public HorizontalAlignment Alignment => alignment;
         public int HeadingLevel => headingLevel;
-        public bool BreaksWords => breaksWords;
         public bool IsEmpty { get; } = content.All(i => i is TextInline text && string.IsNullOrWhiteSpace(text.Text));
 
         public string ShortText
@@ -85,7 +84,7 @@ internal sealed class ParagraphBlock : Block
 
         public LineBuilder BuilderFor(LayoutContext context)
         {
-            if (_builder is null || _dependsOnPage) _builder = new LineBuilder(content, context);
+            if (_builder is null || _dependsOnPage) _builder = new LineBuilder(content, wrapping, context);
             return _builder;
         }
 
@@ -93,10 +92,10 @@ internal sealed class ParagraphBlock : Block
         public List<TextLine> LinesFor(double width, int start, LayoutContext context)
         {
             var place = (width, _dependsOnPage ? context.PageNumber : 0, _dependsOnPage && _showsPageCount ? context.NeedPageCount() : 0);
-            if (_lines is null || _linesAreFor != place) (_lines, _linesAreFor) = (BuilderFor(context).Build(width, 0, breaksWords), place);
+            if (_lines is null || _linesAreFor != place) (_lines, _linesAreFor) = (BuilderFor(context).Build(width, 0), place);
             var first = _lines.FindIndex(l => l.Start == start);
             // The page before had another width, so the lines are different from here on.
-            return first == 0 ? _lines : first > 0 ? _lines.GetRange(first, _lines.Count - first) : BuilderFor(context).Build(width, start, breaksWords);
+            return first == 0 ? _lines : first > 0 ? _lines.GetRange(first, _lines.Count - first) : BuilderFor(context).Build(width, start);
         }
 
         /// <summary>Called when the last line is placed. The lines are needed again if the pages were only counted.</summary>

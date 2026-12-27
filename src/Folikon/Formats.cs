@@ -9,6 +9,19 @@ public sealed class Formats
 
     internal Formats(CultureFormat culture) => _culture = culture;
 
+    /// <summary>The formats of a country, without a document.</summary>
+    /// <param name="culture">A language and country, such as "de-DE" or "fr-BE".</param>
+    /// <exception cref="DocumentException">The culture is not known. The message lists all of them.</exception>
+    public static Formats For(string culture)
+    {
+        ArgumentNullException.ThrowIfNull(culture);
+        return new(CultureFormat.Get(culture));
+    }
+
+    /// <summary>How many decimals amounts in a currency have, such as 2 for EUR and 0 for JPY.</summary>
+    /// <param name="currency">The code from ISO 4217, such as "EUR".</param>
+    public int Decimals(string currency) => CultureFormat.DecimalsIn(currency);
+
     /// <summary>A number with all the decimals it has, such as "1.234,5".</summary>
     /// <param name="value">The number.</param>
     public string Number(decimal value) => _culture.Number(value);

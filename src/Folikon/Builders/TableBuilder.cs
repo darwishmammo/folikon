@@ -11,7 +11,7 @@ namespace Folikon;
 /// <typeparam name="T">The type of the items.</typeparam>
 public sealed class TableBuilder<T> : IBlockSource
 {
-    private readonly record struct TotalRow(string Label, object?[] Values, bool IsBold);
+    private readonly record struct TotalRow(string Label, object?[] Values, bool IsBold, TableTotalBuilder Settings);
 
     private readonly List<T> _rows;
     private readonly List<(TableColumnBuilder Settings, Func<T, object?> Value)> _columns = [];
@@ -37,12 +37,21 @@ public sealed class TableBuilder<T> : IBlockSource
     /// <summary>Adds a row below all others in bold, such as the total amount. It stays on the same page as the last item.</summary>
     /// <param name="label">What the row shows. It takes the columns before the values.</param>
     /// <param name="values">The values for the last columns. They are written like the values above them.</param>
-    public void Total(string label, params object?[] values) => _totals.Add(new(label, values, IsBold: true));
+    public TableTotalBuilder Total(string label, params object?[] values) => Add(label, values, isBold: true);
 
     /// <summary>Adds a row like <see cref="Total"/>, but not in bold, such as the net amount.</summary>
     /// <param name="label">What the row shows. It takes the columns before the values.</param>
     /// <param name="values">The values for the last columns. They are written like the values above them.</param>
-    public void Subtotal(string label, params object?[] values) => _totals.Add(new(label, values, IsBold: false));
+    public TableTotalBuilder Subtotal(string label, params object?[] values) => Add(label, values, isBold: false);
+
+    private TableTotalBuilder Add(string label, object?[] values, bool isBold)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        // A single null means one empty cell, although C# passes it as "no array".
+        var total = new TotalRow(label, values ?? [null], isBold, new());
+        _totals.Add(total);
+        return total.Settings;
+    }
 
     Block IBlockSource.Build(BuildContext context)
     {
@@ -64,10 +73,10 @@ public sealed class TableBuilder<T> : IBlockSource
         var style = total.IsBold ? context.Style with { Bold = true } : context.Style;
         var cells = new List<TableCell>
         {
-            new(new ParagraphBlock([new TextInline(total.Label, style)], HorizontalAlignment.Right), ColumnSpan: labelSpan, Header: HeaderScope.Row),
+            new(new ParagraphBlock([new TextInline(total.Label, style)], HorizontalAlignment.Right), ColumnSpan: labelSpan, Header: HeaderScope.Row, Background: total.Settings.Fill),
         };
         foreach (var (value, (settings, _)) in total.Values.Zip(_columns.Skip(labelSpan)))
-            cells.Add(new(settings.ValueBlock(value, context, style, () => $"the total '{total.Label}'")));
+            cells.Add(new(settings.ValueBlock(value, context, style, () => $"the total '{total.Label}'"), Background: total.Settings.Fill));
         return new(cells);
     }
 
@@ -81,6 +90,22 @@ public sealed class TableBuilder<T> : IBlockSource
     }
 }
 
+/// <summary>Changes a row with a total.</summary>
+public sealed class TableTotalBuilder
+{
+    internal TableTotalBuilder() { }
+
+    internal RgbColor? Fill { get; private set; }
+
+    /// <summary>Fills the row with a colour.</summary>
+    /// <param name="color">The colour.</param>
+    public TableTotalBuilder Background(Color color)
+    {
+        Fill = color.Rgb;
+        return this;
+    }
+}
+
 /// <summary>Changes a column of a table. Without a width, text columns share the room that numbers leave.</summary>
 public sealed class TableColumnBuilder
 {
@@ -91,7 +116,7 @@ public sealed class TableColumnBuilder
     private string _currency = "";
     private ColumnWidth? _width;
     private HorizontalAlignment? _alignment;
-    private bool _isBold;
+    private bool _isBold, _staysOnOneLine;
 
     internal TableColumnBuilder(string header) => Header = header;
 
@@ -145,14 +170,18 @@ public sealed class TableColumnBuilder
     /// <summary>Makes the values bold.</summary>
     public TableColumnBuilder Bold() => Change(() => _isBold = true);
 
-    internal ParagraphBlock HeaderBlock(TextStyle style) => Block(Header, style, breaksWords: true);
+    /// <summary>Keeps each value on one line, except for the line breaks in it. If there is no room for it, saving the document gives an error.</summary>
+    public TableColumnBuilder NoWrap() => Change(() => _staysOnOneLine = true);
+
+    internal ParagraphBlock HeaderBlock(TextStyle style) => Block(Header, style, Wrapping.Anywhere);
 
     /// <summary>A cell with a value. Only text may be divided between lines, not numbers or dates.</summary>
     internal ParagraphBlock ValueBlock(object? value, BuildContext context, TextStyle style, Func<string> where) =>
-        Block(Format(value, context.Culture, where), _isBold ? style with { Bold = true } : style, breaksWords: value is string);
+        Block(Format(value, context.Culture, where), _isBold ? style with { Bold = true } : style,
+            _staysOnOneLine ? Wrapping.None : value is string ? Wrapping.Anywhere : Wrapping.BetweenWords);
 
-    private ParagraphBlock Block(string text, TextStyle style, bool breaksWords) => new([new TextInline(text, style)],
-        _alignment ?? (_kind is Kind.Number or Kind.Money or Kind.Percent ? HorizontalAlignment.Right : HorizontalAlignment.Left), breaksWords: breaksWords);
+    private ParagraphBlock Block(string text, TextStyle style, Wrapping wrapping) => new([new TextInline(text, style)],
+        _alignment ?? (_kind is Kind.Number or Kind.Money or Kind.Percent ? HorizontalAlignment.Right : HorizontalAlignment.Left), wrapping: wrapping);
 
     /// <param name="value">The value of a cell.</param>
     /// <param name="culture">How numbers and dates are written.</param>

@@ -177,6 +177,52 @@ public class DocumentTests
     }
 
     [Fact]
+    public void A_line_can_have_another_colour_and_thickness()
+    {
+        // Only a coloured line, so the content of the page is one filled rectangle.
+        var content = Content(doc => doc.Line().Color(Color.FromHex("#FF0000")).Thickness(2).SpaceBefore(0).SpaceAfter(30));
+        Assert.Contains("1 0 0 rg", content);
+        Assert.Matches(@"56\.69\d* 783\.\d+ 481\.\d+ 2 re", content);
+
+        // Space above and below moves what follows.
+        double PlaceOf(Action<DocumentBuilder> line) { using var pdf = Create(doc => { doc.Paragraph("a"); line(doc); doc.Paragraph("b"); }); return pdf.Pdf.GetPage(1).Letters[^1].StartBaseLine.Y; }
+        Assert.Equal(PlaceOf(doc => doc.Line()) - 12, PlaceOf(doc => doc.Line().SpaceAfter(20)), 2);
+
+        static string Content(Action<DocumentBuilder> build)
+        {
+            using var pdf = Create(build);
+            return System.Text.Encoding.Latin1.GetString(pdf.Pdf.GetPage(1).Operations is { } o ? Write(o) : []);
+        }
+        static byte[] Write(IReadOnlyList<UglyToad.PdfPig.Graphics.Operations.IGraphicsStateOperation> operations)
+        {
+            var stream = new MemoryStream();
+            foreach (var operation in operations) operation.Write(stream);
+            return stream.ToArray();
+        }
+    }
+
+    [Fact]
+    public void Text_without_wrapping_stays_on_one_line()
+    {
+        const string Reference = "B-2026 88/1 and more";
+        var message = Assert.Throws<DocumentException>(() => Create(doc => doc.Row(r => { r.Item(30, c => c.Paragraph(Reference).NoWrap()); r.Item(_ => { }); }))).Message;
+        Assert.Contains(Reference, message);
+
+        using var pdf = Create(doc => doc.Row(r => { r.Fit(c => c.Paragraph("One\n" + Reference).NoWrap()); r.Item(c => c.Paragraph(string.Concat(Enumerable.Repeat("word ", 200)))); }));
+        var lines = pdf.Pdf.GetPage(1).Letters.TakeWhile(l => l.Value != "w").GroupBy(l => Math.Round(l.StartBaseLine.Y, 1)).Select(g => string.Concat(g.Select(l => l.Value)).Trim());
+        Assert.Equal(["One", Reference], lines);
+    }
+
+    [Fact]
+    public void A_library_can_add_warnings()
+    {
+        var document = Pdf.Create(doc => Start(doc).Warn(new("X1", "text")).Warn(new("X1", "text")).Paragraph("a"));
+        document.ToArray();
+        document.ToArray();
+        Assert.Equal(new Diagnostic("X1", "text"), Assert.Single(document.Warnings));
+    }
+
+    [Fact]
     public void The_date_is_now_unless_it_is_set()
     {
         var before = DateTimeOffset.UtcNow.AddSeconds(-2);

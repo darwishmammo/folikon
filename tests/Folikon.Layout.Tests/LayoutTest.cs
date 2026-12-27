@@ -17,8 +17,8 @@ internal static class LayoutTest
     public static LayoutContext Context(List<Diagnostic>? reported = null) =>
         new([], reported is null ? MissingCharacterPolicy.Fail : MissingCharacterPolicy.Substitute, reported is null ? _ => { } : reported.Add);
 
-    public static ParagraphBlock Paragraph(string? text, HorizontalAlignment alignment = HorizontalAlignment.Left, bool breaksWords = true, TextStyle? style = null) =>
-        new([new TextInline(text, style ?? Style)], alignment, breaksWords: breaksWords);
+    public static ParagraphBlock Paragraph(string? text, HorizontalAlignment alignment = HorizontalAlignment.Left, Wrapping wrapping = Wrapping.Anywhere, TextStyle? style = null) =>
+        new([new TextInline(text, style ?? Style)], alignment, wrapping: wrapping);
 
     /// <summary>The lines of a paragraph that has all the height it needs.</summary>
     public static IReadOnlyList<TextLine> Lines(ParagraphBlock paragraph, double width) =>

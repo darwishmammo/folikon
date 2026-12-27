@@ -114,7 +114,7 @@ public class ContainerBuilder
     }
 
     /// <summary>Adds a thin horizontal line.</summary>
-    public void Line() => Add(new Simple(c => new LineBlock(0.75, c.Theme.Lines.Rgb) { SpaceBefore = c.Theme.ParagraphSpacing.Points, SpaceAfter = c.Theme.ParagraphSpacing.Points }));
+    public LineBuilder Line() => Add(new LineBuilder());
 
     /// <summary>Adds extra space. At the end of a page, it does not continue on the next one.</summary>
     /// <param name="height">How much.</param>

@@ -111,7 +111,7 @@ public sealed class PdfDocument
         });
         if (_content.IsEmpty) throw new DocumentException("The document is empty. Add content, for example doc.Paragraph(\"Hello\").");
 
-        var warnings = new List<Diagnostic>();
+        List<Diagnostic> warnings = [.. settings.Warnings.Distinct()];
         var theme = settings.Theme;
         var style = new TextStyle(theme.Font.Fonts, theme.TextSize, theme.Text.Rgb, settings.Culture!.Name, LineHeight: theme.LineHeight);
         var body = new BuildContext(theme, settings.Culture, style, Report);

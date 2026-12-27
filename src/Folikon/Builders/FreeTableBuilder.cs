@@ -26,6 +26,10 @@ public sealed class FreeTableBuilder : IBlockSource
     /// <param name="cells">Adds the cells from left to right, except where a cell from above reaches into the row.</param>
     public void Row(Action<FreeRowBuilder> cells) => Add(_body, cells, null, isBold: false);
 
+    /// <summary>Adds a row like <see cref="TotalRow"/>, but not in bold, such as the net amount.</summary>
+    /// <param name="cells">Adds the cells from left to right.</param>
+    public void SubtotalRow(Action<FreeRowBuilder> cells) => Add(_totals, cells, null, isBold: false);
+
     /// <summary>Adds a row below all others in bold. Its first cell is its header.</summary>
     /// <param name="cells">Adds the cells from left to right.</param>
     public void TotalRow(Action<FreeRowBuilder> cells) => Add(_totals, cells, null, isBold: true);
@@ -110,6 +114,7 @@ public sealed class FreeCellBuilder
     private Color? _background;
     private HorizontalAlignment _horizontal;
     private VerticalAlignment _vertical;
+    private Wrapping _wrapping;
 
     internal FreeCellBuilder(string? text, ContainerBuilder? content, HeaderScope? header, bool isBold) => (_text, _content, _header, _isBold) = (text, content, header, isBold);
 
@@ -142,6 +147,9 @@ public sealed class FreeCellBuilder
     /// <summary>Ends text on the right.</summary>
     public FreeCellBuilder AlignRight() => Change(() => _horizontal = HorizontalAlignment.Right);
 
+    /// <summary>Keeps text on one line, except for the line breaks in it. If there is no room for it, saving the document gives an error.</summary>
+    public FreeCellBuilder NoWrap() => Change(() => _wrapping = Wrapping.None);
+
     /// <summary>Centres the content vertically if another cell is higher.</summary>
     public FreeCellBuilder AlignMiddle() => Change(() => _vertical = VerticalAlignment.Middle);
 
@@ -151,7 +159,7 @@ public sealed class FreeCellBuilder
     internal TableCell Build(BuildContext context)
     {
         var style = _isBold ? context.Style with { Bold = true } : context.Style;
-        Block content = _content is null ? new ParagraphBlock([new TextInline(_text, style)], _horizontal) : _content.Build(context with { Style = style });
+        Block content = _content is null ? new ParagraphBlock([new TextInline(_text, style)], _horizontal, wrapping: _wrapping) : _content.Build(context with { Style = style });
         return new(content, ColumnSpan, _rowSpan, _header, _vertical, _background?.Rgb);
     }
 

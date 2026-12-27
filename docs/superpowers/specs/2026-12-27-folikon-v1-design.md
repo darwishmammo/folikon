@@ -1,7 +1,7 @@
 # Folikon version 1: design
 
 Date: 27 December 2026
-Status: approved by the owner on 27 December 2026
+Status: approved by the owner on 27 December 2026. Changed for stage 3 with the owner's approval on the same day; see [E-invoices](#e-invoices).
 
 The project started under the working name DotPdf. See [The name](#the-name).
 
@@ -156,14 +156,16 @@ Pdf.Create(doc =>
 - **Invoice model:** seller, buyer, VAT numbers, references, delivery date, lines with units, discounts and charges on lines and on the invoice, VAT categories (including zero, exempt, reverse charge, intra-EU supply and export), prepaid amounts, payment terms and IBAN. Covers invoices and credit notes.
 - **Amounts** use `decimal`. Folikon calculates line, VAT and invoice totals by the EN 16931 rounding rules.
 - **XML:** UN/CEFACT CII in the EN 16931 profile, for Factur-X 1.10 / ZUGFeRD 2.6, which apply from 4 January 2027.
-- **Embedding:** attached as `factur-x.xml` with the Factur-X metadata schema. The relationship value is `Alternative` for German sellers and `Data` for French sellers, and can be overridden. These values come from secondary sources, so the builder must confirm them in the 1.10 specification.
+- **Embedding:** attached as `factur-x.xml` with the Factur-X metadata schema. The relationship value is always `Alternative`. The specification (6.2.2) requires it in Germany and allows it in France, where `Data` and `Source` are possible too. It can be overridden, except for German sellers.
+- **France:** since 1 September 2026, invoices between French companies need company numbers, electronic addresses, a code for goods or services, and three legal notes. Folikon supports them and names what is missing.
+- **Page and XML agree:** the ready-made design shows everything that is in the XML, as the specification demands (BR-HYBRID-17).
 - **Checks:** missing or contradictory data is reported before the file is written, in plain language, with the EN 16931 rule number. The full official rule set runs in our tests, not in the package.
 - **Three ways to use it:**
   1. `invoice.SavePdf("invoice.pdf")` uses a ready-made design with labels in German, French and English, plus a logo and accent colour.
   2. A custom layout with the invoice object attached. Folikon can't check what a custom layout prints, so the documentation must say so.
   3. A custom layout with XML from another system attached. The PDF side is guaranteed, but the XML is not checked.
 - One currency per invoice in version 1.
-- The look of the ready-made design is agreed with the owner from mockups before it is built.
+- The look of the ready-made design is agreed with the owner from mockups before it is built. The owner chose design B "Modern" with line numbers.
 
 ## How we prove it works
 

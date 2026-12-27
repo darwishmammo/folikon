@@ -20,6 +20,19 @@ internal readonly record struct TextSegment(ShapedRun Run, TextStyle Style, int 
 /// <param name="Baseline">The distance from the top of the line to its baseline.</param>
 internal sealed record TextLine(int Start, string Text, IReadOnlyList<TextSegment> Segments, double VisibleWidth, double Height, double Baseline);
 
+/// <summary>Where the lines of a paragraph may end.</summary>
+internal enum Wrapping
+{
+    /// <summary>Between words, and inside a word that is wider than a whole line. Never inside a number, an amount or a date.</summary>
+    Anywhere,
+
+    /// <summary>Only between words.</summary>
+    BetweenWords,
+
+    /// <summary>Only at the line breaks in the text.</summary>
+    None,
+}
+
 /// <summary>
 /// Divides the text of a paragraph into lines. The text is shaped once as a whole, so that kerning
 /// and ligatures are right, and lines are then cut out of the result.
@@ -43,19 +56,22 @@ internal sealed partial class LineBuilder
     private readonly record struct Cluster(int Start, int End, double Width, int Piece, ShapedRun? Run, int RunStart, int FirstGlyph, int EndGlyph, bool IsSpace);
 
     private readonly LayoutContext _context;
+    private readonly bool _breaksWords;
     private readonly TextStyle[] _styles;
     private readonly string _text;
     private readonly LineBreak[] _breaks;
     private readonly List<Cluster> _clusters = [];
     private bool[]? _characterStarts;
 
-    public LineBuilder(IReadOnlyList<Inline> content, LayoutContext context)
+    public LineBuilder(IReadOnlyList<Inline> content, Wrapping wrapping, LayoutContext context)
     {
         _context = context;
+        _breaksWords = wrapping == Wrapping.Anywhere;
         _styles = [.. content.Select(i => i.Style)];
         var pieces = content.Select(i => Normalize(i.TextFor(context))).ToList();
         _text = string.Concat(pieces);
         _breaks = LineBreaker.Find(_text);
+        if (wrapping == Wrapping.None) _breaks.AsSpan().Replace(LineBreak.Allowed, LineBreak.No);
         var start = 0;
         for (var piece = 0; piece < pieces.Count; piece++)
         {
@@ -81,20 +97,19 @@ internal sealed partial class LineBuilder
     /// <summary>The lines from a place in the text up to its end.</summary>
     /// <param name="width">The width no line may exceed.</param>
     /// <param name="start">Where the first line starts.</param>
-    /// <param name="breaksWords">Whether a word that is wider than a whole line may be divided. Numbers, amounts and dates never are.</param>
-    public List<TextLine> Build(double width, int start, bool breaksWords)
+    public List<TextLine> Build(double width, int start)
     {
         var lines = new List<TextLine>();
         for (var first = FindCluster(start); first < _clusters.Count;)
         {
-            var (end, hasHyphen) = FindEnd(first, width + Space.Tolerance, breaksWords);
+            var (end, hasHyphen) = FindEnd(first, width + Space.Tolerance);
             lines.Add(MakeLine(first, end, hasHyphen));
             first = end;
         }
         return lines;
     }
 
-    public WidthNeeds MeasureWidth(bool breaksWords)
+    public WidthNeeds MeasureWidth()
     {
         double least = 0, comfortable = 0, full = 0;
         double line = 0, word = 0, visibleWord = 0, character = 0;
@@ -118,14 +133,14 @@ internal sealed partial class LineBuilder
             }
             if (IsNewline(cluster)) line = 0;
         }
-        return new(breaksWords ? least : comfortable, comfortable, Math.Max(full, comfortable));
+        return new(_breaksWords ? least : comfortable, comfortable, Math.Max(full, comfortable));
     }
 
     /// <summary>A place where the line could end. SplitAt is a place inside the cluster, or -1 for its end.</summary>
     private readonly record struct Candidate(int Cluster, int SplitAt, bool HasHyphen);
 
     /// <summary>Finds the cluster after the last one of a line.</summary>
-    private (int End, bool HasHyphen) FindEnd(int first, double width, bool breaksWords)
+    private (int End, bool HasHyphen) FindEnd(int first, double width)
     {
         var total = 0.0;
         Candidate? best = null;
@@ -145,7 +160,7 @@ internal sealed partial class LineBuilder
             if (!cluster.IsSpace && total + cluster.Width > width)
             {
                 if (best is { } found) return Use(found);
-                if (!breaksWords || IsInNumber(i)) throw TooNarrow(first, width);
+                if (!_breaksWords || IsInNumber(i)) throw TooNarrow(first, width);
                 // The word alone is wider than a line. Letters are not separated from their accents.
                 var end = i;
                 while (end > first && (!IsCharacterStart(_clusters[end].Start) || total - _clusters[end - 1].Width + WidthAlone(_clusters[end - 1]) > width))

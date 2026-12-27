@@ -204,6 +204,47 @@ public class TableTests
         Assert.Equal("Row", pdf.Name(table, "K/2/K/0/K/0/A/Scope"));
     }
 
+    [Fact]
+    public void A_fitting_column_takes_no_spare_room()
+    {
+        using var pdf = Create(doc => doc.Table(t =>
+        {
+            t.Columns(ColumnSize.Fit, ColumnSize.Share(1), ColumnSize.Fit);
+            t.HeaderRow(r => { r.Cell("No."); r.Cell("Text"); r.Cell("End").AlignRight(); });
+            t.Row(r => { r.Cell("12"); r.Cell("a"); r.Cell("1").AlignRight(); });
+        }));
+        var letters = pdf.Pdf.GetPage(1).Letters;
+        // Both cells have 6 points of padding on each side.
+        Assert.Equal(letters.First(l => l.Value == ".").EndBaseLine.X + 12, letters.First(l => l.Value == "T").StartBaseLine.X, 0.5);
+        Assert.Equal(595.28 - 56.69 - 6, letters.First(l => l.Value == "d").EndBaseLine.X, 1);
+    }
+
+    [Fact]
+    public void Cells_and_columns_can_keep_their_text_on_one_line()
+    {
+        const string Reference = "B-2026 88/1";
+        var words = string.Concat(Enumerable.Repeat("word ", 200));
+        using var free = Create(doc => doc.Table(t => { t.HeaderRow(r => { r.Cell("Name"); r.Cell("Text"); }); t.Row(r => { r.Cell(Reference).NoWrap(); r.Cell(words); }); }));
+        using var typed = Create(doc => doc.Table([1], t => { t.Column("Name", _ => Reference).NoWrap(); t.Column("Text", _ => words); }));
+        Assert.All([free, typed], pdf => Assert.StartsWith(Reference + " word", Rows(pdf)[1]));
+    }
+
+    [Fact]
+    public void Totals_can_be_changed()
+    {
+        using var pdf = Create(doc =>
+        {
+            doc.Table([1], t => { t.Column("A", _ => "a"); t.Column("B", x => x); t.Subtotal("Net", 1).Background(new(0, 255, 0)); t.Total("Sum", 2); });
+            doc.Table(t => { t.HeaderRow(r => { r.Cell("C"); r.Cell("D"); }); t.Row(r => { r.Cell("c"); r.Cell("d"); }); t.SubtotalRow(r => { r.Cell("Pre"); r.Cell("3"); }); t.TotalRow(r => { r.Cell("End"); r.Cell("4"); }); });
+        });
+        var fonts = pdf.Pdf.GetPage(1).Letters.ToLookup(l => l.Value, l => l.FontName!.Contains("Bold", StringComparison.Ordinal));
+        Assert.Equal((false, true), (fonts["N"].Single(), fonts["S"].Single()));
+        Assert.Equal((false, true, false, true), (fonts["P"].Single(), fonts["E"].Single(), fonts["3"].Single(), fonts["4"].Single()));
+        var second = Children(pdf, "StructTreeRoot/K")[1];
+        Assert.Equal("Row", pdf.Name(second, "K/2/K/0/K/0/A/Scope"));
+        Assert.Contains(pdf.Pdf.GetPage(1).Paths, p => p.FillColor?.ToRGBValues() is (0, 1, 0));
+    }
+
     /// <summary>The words of each line, from left to right.</summary>
     private static List<string> Rows(PdfInspector pdf) => [.. pdf.Pdf.GetPage(1).Letters.Where(l => l.Value != " ").GroupBy(l => Math.Round(l.StartBaseLine.Y, 1)).OrderByDescending(g => g.Key)
         .Select(g => string.Concat(g.OrderBy(l => l.StartBaseLine.X).Aggregate((Text: "", End: double.MinValue), (line, l) => (line.Text + (line.Text.Length > 0 && l.StartBaseLine.X - line.End > 1 ? " " : "") + l.Value, l.EndBaseLine.X)).Text))];

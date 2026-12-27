@@ -121,7 +121,7 @@ public class TableTests
     public void Amounts_are_never_broken()
     {
         TableBlock Table() => new([Content, Content], [Row(Text("Leistung", HeaderScope.Column), Text("Betrag", HeaderScope.Column))],
-            new RowList([Row(Text("Unterlegscheiben und Schrauben in verschiedenen Größen"), new(LayoutTest.Paragraph("1.234.567,89\u00A0€", breaksWords: false)))]), [], Plain);
+            new RowList([Row(Text("Unterlegscheiben und Schrauben in verschiedenen Größen"), new(LayoutTest.Paragraph("1.234.567,89\u00A0€", wrapping: Wrapping.BetweenWords)))]), [], Plain);
 
         // Even where the text column has to break its words.
         for (var width = 90; width < 300; width += 10)

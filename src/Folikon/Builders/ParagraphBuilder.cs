@@ -94,6 +94,7 @@ public sealed class ParagraphBuilder : IBlockSource
     private HorizontalAlignment _alignment;
     private double? _spaceAfter;
     private bool _keepsWithNext;
+    private Wrapping _wrapping;
 
     internal ParagraphBuilder(TextBuilder text, int headingLevel) => (_text, _headingLevel) = (text, headingLevel);
 
@@ -131,6 +132,9 @@ public sealed class ParagraphBuilder : IBlockSource
     /// <summary>Keeps the paragraph on the same page as what follows. Headings always do that.</summary>
     public ParagraphBuilder KeepWithNext() => Change(() => _keepsWithNext = true);
 
+    /// <summary>Keeps the text on one line, except for the line breaks in it. If there is no room for it, saving the document gives an error.</summary>
+    public ParagraphBuilder NoWrap() => Change(() => _wrapping = Wrapping.None);
+
     Block IBlockSource.Build(BuildContext context)
     {
         var (style, unit, before, after) = (context.Style, context.Theme.TextSize, 0.0, context.Theme.ParagraphSpacing.Points);
@@ -140,7 +144,7 @@ public sealed class ParagraphBuilder : IBlockSource
             style = style with { Size = heading.Size * unit, Bold = true, Color = _headingLevel == 1 ? context.Theme.Accent.Rgb : style.Color };
             (before, after) = (heading.Before * unit, heading.After * unit);
         }
-        return new ParagraphBlock(_text.Build(_changes.Apply(style)), _alignment, _headingLevel) { SpaceBefore = before, SpaceAfter = _spaceAfter ?? after, KeepsWithNext = _keepsWithNext };
+        return new ParagraphBlock(_text.Build(_changes.Apply(style)), _alignment, _headingLevel, _wrapping) { SpaceBefore = before, SpaceAfter = _spaceAfter ?? after, KeepsWithNext = _keepsWithNext };
     }
 
     private ParagraphBuilder Change(Action change)

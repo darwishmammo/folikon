@@ -18,6 +18,15 @@ public class ValueTests
     public void Other_colours_are_refused(string text) => Assert.Contains("#1F4E79", Assert.Throws<FormatException>(() => Color.FromHex(text)).Message);
 
     [Fact]
+    public void Formats_work_without_a_document()
+    {
+        Assert.Equal("1.234,50\u00A0€", Formats.For("de-DE").Money(1234.5m, "EUR"));
+        Assert.Contains("de-DE", Assert.Throws<DocumentException>(() => Formats.For("xx-YY")).Message);
+        Assert.Equal([2, 0, 3, 2], new[] { "EUR", "JPY", "KWD", "HUF" }.Select(Formats.For("fr-FR").Decimals));
+        Assert.Contains("EURO", Assert.Throws<DocumentException>(() => Formats.For("de-DE").Decimals("EURO")).Message);
+    }
+
+    [Fact]
     public void Page_sizes_can_be_turned()
     {
         Assert.Equal((595.28, 841.89), (PageSize.A4.Width.Points, PageSize.A4.Height.Points));

@@ -97,11 +97,11 @@ public class ParagraphTests
     [Fact]
     public void Text_that_must_stay_whole_gives_an_error_if_it_does_not_fit()
     {
-        var amount = Paragraph("1.234,50\u00A0€", breaksWords: false);
+        var amount = Paragraph("1.234,50\u00A0€", wrapping: Wrapping.BetweenWords);
         var needed = Lines(amount, 1000)[0].VisibleWidth;
         Assert.Single(Lines(amount, needed));
 
-        var message = Assert.Throws<DocumentException>(() => Lines(Paragraph("1.234,50\u00A0€", breaksWords: false), 30)).Message;
+        var message = Assert.Throws<DocumentException>(() => Lines(Paragraph("1.234,50\u00A0€", wrapping: Wrapping.BetweenWords), 30)).Message;
         Assert.Contains("\"1.234,50\u00A0€\"", message);
         Assert.Contains(FormattableString.Invariant($"{needed:0.#}"), message);
         Assert.Contains("30", message);
@@ -265,7 +265,7 @@ public class ParagraphTests
         Assert.Contains(Lines(Paragraph("Die Unterlegscheibe ist da"), needs.Comfortable), l => l.Text.TrimEnd() == "Unterlegscheibe");
         Assert.NotEmpty(Lines(Paragraph("Die Unterlegscheibe ist da"), needs.Least));
 
-        var amount = Paragraph("1.234,50\u00A0€", breaksWords: false).MeasureWidth(context);
+        var amount = Paragraph("1.234,50\u00A0€", wrapping: Wrapping.BetweenWords).MeasureWidth(context);
         Assert.Equal((amount.Full, amount.Full), (amount.Least, amount.Comfortable));
         Assert.Equal(new WidthNeeds(0, 0, 0), Paragraph("").MeasureWidth(context));
     }

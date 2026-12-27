@@ -23,6 +23,7 @@ internal sealed class DocumentSettings
     public ContainerBuilder? Footer { get; set; }
     public MissingCharacterPolicy MissingCharacters { get; set; } = MissingCharacterPolicy.Fail;
     public bool ShowsOutlines { get; set; }
+    public List<Diagnostic> Warnings { get; } = [];
 
     public CultureFormat NeedCulture() => Culture ?? throw new DocumentException("The document has no culture, so its language and formats are not known. Set one first, for example doc.Culture(\"de-DE\").");
 }

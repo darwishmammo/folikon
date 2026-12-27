@@ -1,3 +1,4 @@
+using Folikon.EInvoice;
 using Folikon.Samples;
 using PDFtoImage;
 using SkiaSharp;
@@ -25,6 +26,26 @@ public class ApprovedPictureTests
         {
             using var actual = Conversion.ToImage(pdf, page, options: new RenderOptions(Dpi: Dpi));
             return Compare(actual, $"invoice-{language}-{lines}-page-{page + 1}");
+        }).Where(p => p is not null).ToList();
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    [Theory, InlineData("de", 1, new[] { 1 }), InlineData("fr", 13, new[] { 1, 13 }), InlineData("en", 1, new[] { 1 })]
+    public void Electronic_invoices_look_as_approved(string language, int pageCount, int[] pages)
+    {
+        var (invoice, accent) = language switch
+        {
+            "de" => (EInvoiceSamples.German(), "#1F4E79"),
+            "fr" => (EInvoiceSamples.French(), "#7A1F3D"),
+            _ => (EInvoiceSamples.EnglishCreditNote(), "#0B6E4F"),
+        };
+        var logo = language == "de" ? ImageSource.FromFile(Path.Combine(AppContext.BaseDirectory, "sample-logo.png")) : null;
+        var pdf = invoice.ToPdf(new() { Logo = logo, Accent = Color.FromHex(accent), Website = "www.muster.example" }).ToArray();
+        Assert.Equal(pageCount, Conversion.GetPageCount(pdf));
+        var problems = pages.Select(page =>
+        {
+            using var actual = Conversion.ToImage(pdf, page - 1, options: new RenderOptions(Dpi: Dpi));
+            return Compare(actual, $"einvoice-{language}-page-{page}");
         }).Where(p => p is not null).ToList();
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }

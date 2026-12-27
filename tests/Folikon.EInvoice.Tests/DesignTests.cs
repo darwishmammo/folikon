@@ -1,0 +1,180 @@
+using Folikon.Core.Tests;
+using Folikon.Samples;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Tokens;
+
+namespace Folikon.EInvoice.Tests;
+
+public class DesignTests
+{
+    private static readonly InvoiceDesign Fixed = new() { Created = new(2026, 12, 28, 9, 0, 0, TimeSpan.Zero), Website = "www.muster.example" };
+
+    public static TheoryData<string> Samples => ["de", "fr", "en", "everything"];
+
+    private static Invoice Get(string sample) => sample switch
+    {
+        "de" => EInvoiceSamples.German(),
+        "fr" => EInvoiceSamples.French(40),
+        "en" => EInvoiceSamples.EnglishCreditNote(),
+        _ => EInvoiceSamples.Everything(),
+    };
+
+    [Theory, MemberData(nameof(Samples))]
+    public void Everything_in_the_xml_is_on_the_page(string sample)
+    {
+        var invoice = Get(sample);
+        var missing = PageCheck.FindMissing(invoice, invoice.ToPdf(Fixed).ToArray());
+        Assert.True(missing.Count == 0, string.Join("\n", missing));
+    }
+
+    [Fact]
+    public void The_page_check_finds_what_is_missing()
+    {
+        var invoice = EInvoiceSamples.German();
+        var other = invoice with { Number = "2026-118", Lines = [.. invoice.Lines.Skip(1)] };
+        var missing = PageCheck.FindMissing(invoice, other.ToPdf(Fixed).ToArray());
+        Assert.Contains("ExchangedDocument/ID: 2026-117", missing);
+        Assert.Contains(missing, m => m.StartsWith("SpecifiedTradeProduct/Name", StringComparison.Ordinal));
+        Assert.Contains(missing, m => m.StartsWith("TradeSettlementHeader", StringComparison.Ordinal) || m.Contains("GrandTotalAmount", StringComparison.Ordinal));
+    }
+
+    [Theory, InlineData("1360.62", "0,00\u00A0€"), InlineData("1400", "-39,38\u00A0€")]
+    public void Nothing_due_means_no_request_to_pay(string prepaid, string due)
+    {
+        var text = Text(EInvoiceSamples.German() with { Prepaid = decimal.Parse(prepaid, System.Globalization.CultureInfo.InvariantCulture) });
+        Assert.Contains(due, text);
+        Assert.Contains("Bereits gezahlt", text);
+        Assert.All(["Bitte zahlen bis", "Zahlbar bis", "So zahlen Sie", "DE89", "27.01.2027"], t => Assert.DoesNotContain(t, text));
+        Assert.Contains("Bitte zahlen bis", Text(EInvoiceSamples.German()));
+    }
+
+    [Fact]
+    public void A_credit_note_says_who_gets_the_money()
+    {
+        var credit = EInvoiceSamples.EnglishCreditNote();
+        // Made as a copy of an invoice, it still has bank details. They must not appear.
+        var text = Text(credit with { Payment = credit.Payment! with { Iban = "DE89370400440532013000", DueDate = new(2027, 1, 27) } });
+        Assert.All(["Credit note", "Amount credited", "€2,544.00", "2026-1187 of 30/11/2026", "Reverse charge", "We will transfer"], t => Assert.Contains(t, text));
+        Assert.All(["Amount due", "How to pay", "Please pay by", "DE89", "Invoice date"], t => Assert.DoesNotContain(t, text));
+    }
+
+    [Fact]
+    public void Large_amounts_and_long_words_fit()
+    {
+        var everything = EInvoiceSamples.Everything();
+        var line = everything.Lines[1] with { Name = "Donaudampfschifffahrtskapitänsmützenband", Quantity = 12345.678m, UnitPrice = 1234567.89m, Unit = Unit.LumpSum };
+        foreach (var culture in new[] { "de-DE", "fr-FR", "en-GB" })
+        {
+            foreach (var currency in new[] { "EUR", "SEK" })
+            {
+                var invoice = everything with { Culture = culture, Currency = currency, Lines = [.. Enumerable.Repeat(line, 12)] };
+                using var pdf = new PdfInspector(invoice.ToPdf(Fixed).ToArray());
+                var totals = invoice.GetTotals();
+                var formats = Formats.For(culture);
+                foreach (var amount in new[] { formats.Money(1234567.89m, currency), formats.Money(totals.Lines[0].Net, currency), formats.Money(totals.Gross, currency), formats.Money(totals.Due, currency), formats.Number(12345.678m) })
+                    Assert.True(LinesOf(pdf).Exists(l => l.Contains(amount, StringComparison.Ordinal)), $"{amount} is divided or missing for {culture}.");
+                Assert.All(pdf.Pdf.GetPages().SelectMany(p => p.Letters), l => Assert.InRange(l.EndBaseLine.X, 0, 595.28 - 40));
+            }
+        }
+    }
+
+    [Theory, InlineData("#FFD400"), InlineData("#1F4E79"), InlineData("#FFFFFF"), InlineData("#000000"), InlineData("#7FB800"), InlineData("#E5484D")]
+    public void Text_stays_readable_on_every_accent(string accent)
+    {
+        using var pdf = new PdfInspector(EInvoiceSamples.Everything().ToPdf(Fixed with { Accent = Color.FromHex(accent) }).ToArray());
+        foreach (var page in pdf.Pdf.GetPages())
+        {
+            var areas = page.Paths.Where(p => p.IsFilled && p.GetBoundingRectangle() is not null).Select(p => (Box: p.GetBoundingRectangle()!.Value, Color: p.FillColor!.ToRGBValues())).ToList();
+            foreach (var letter in page.Letters.Where(l => !string.IsNullOrWhiteSpace(l.Value)))
+            {
+                var (x, y) = (letter.BoundingBox.Centroid.X, letter.BoundingBox.Centroid.Y);
+                var background = areas.Where(a => a.Box.Left <= x && a.Box.Right >= x && a.Box.Bottom <= y && a.Box.Top >= y).Select(a => a.Color).LastOrDefault((1, 1, 1));
+                var contrast = Contrast(letter.Color.ToRGBValues(), background);
+                Assert.True(contrast >= 4.5, $"'{letter.Value}' at {x:0}, {y:0} on page {page.Number} has a contrast of {contrast:0.00}.");
+            }
+        }
+
+        static double Contrast((double R, double G, double B) a, (double R, double G, double B) b)
+        {
+            var (first, second) = (Luminance(a), Luminance(b));
+            return (Math.Max(first, second) + 0.05) / (Math.Min(first, second) + 0.05);
+        }
+        static double Luminance((double R, double G, double B) c) => 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+        static double Linear(double v) => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+    }
+
+    [Fact]
+    public void Other_languages_are_refused_clearly()
+    {
+        var italian = EInvoiceSamples.German() with { Culture = "it-IT", Payment = new() { DueDate = new(2027, 1, 27) } };
+        var message = Assert.Throws<InvoiceException>(() => italian.ToPdf()).Message;
+        Assert.All(["'it-IT'", "German", "French", "English", "AttachInvoice"], part => Assert.Contains(part, message));
+        Assert.All([("de-AT", "Rechnung"), ("fr-BE", "Facture"), ("en-IE", "Invoice"), ("de", "Rechnung")], c => Assert.Contains(c.Item2, Text(EInvoiceSamples.German() with { Culture = c.Item1 })));
+    }
+
+    [Fact]
+    public void Problems_are_reported_before_anything_is_written() =>
+        Assert.Contains("BR-02", Assert.Throws<InvoiceException>(() => (EInvoiceSamples.German() with { Number = "" }).ToPdf()).Message);
+
+    [Fact]
+    public async Task All_ways_to_save_give_the_same_file()
+    {
+        var invoice = EInvoiceSamples.German();
+        var ct = TestContext.Current.CancellationToken;
+        var expected = invoice.ToPdf(Fixed).ToArray();
+        var folder = Directory.CreateTempSubdirectory("folikon").FullName;
+        try
+        {
+            invoice.SavePdf(Path.Combine(folder, "a.pdf"), Fixed);
+            await invoice.SavePdfAsync(Path.Combine(folder, "b.pdf"), Fixed, ct);
+            var (stream, asyncStream) = (new MemoryStream(), new MemoryStream());
+            invoice.SavePdf(stream, Fixed);
+            await invoice.SavePdfAsync(asyncStream, Fixed, ct);
+            Assert.All([File.ReadAllBytes(Path.Combine(folder, "a.pdf")), File.ReadAllBytes(Path.Combine(folder, "b.pdf")), stream.ToArray(), asyncStream.ToArray()], b => Assert.Equal(expected, b));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public void The_document_describes_itself()
+    {
+        var logo = ImageSource.FromFile(Path.Combine(AppContext.BaseDirectory, "sample-logo.png"));
+        using var pdf = new PdfInspector(EInvoiceSamples.German().ToPdf(Fixed with { Logo = logo }).ToArray());
+        Assert.Equal(("Rechnung 2026-117", "Muster Werkzeug GmbH"), (pdf.Pdf.Information.Title, pdf.Pdf.Information.Author));
+        Assert.Equal("de-DE", pdf.Get<StringToken>(pdf.Catalog, "Lang").Data);
+        Assert.Equal("Alternative", pdf.Name(pdf.Catalog, "AF/0/AFRelationship"));
+
+        // Screen readers skip the footer, so the sender has to be in the document as well.
+        var tagged = PageCheck.Squeeze(string.Concat(pdf.Pdf.GetPage(1).GetMarkedContents().Where(m => m.Tag != "Artifact" && !m.IsArtifact).SelectMany(m => m.Letters).Select(l => l.Value)));
+        Assert.All(["Muster Werkzeug GmbH", "Industriestraße 12", "50667 Köln", "DE123456789"], t => Assert.Contains(PageCheck.Squeeze(t), tagged));
+    }
+
+    [Fact]
+    public void Words_that_belong_together_stay_on_one_line()
+    {
+        var text = Text(EInvoiceSamples.Everything());
+        Assert.All(["(USt.\u00A019\u00A0%)", "(USt.\u00A07\u00A0%)", "GTIN\u00A04012345001235", "Bestellposition\u00A030"], t => Assert.Contains(t, text));
+    }
+
+    [Fact]
+    public void Several_pages_repeat_the_header_and_count()
+    {
+        using var pdf = new PdfInspector(EInvoiceSamples.French(100).ToPdf(Fixed).ToArray());
+        var pages = pdf.Pdf.GetPages().ToList();
+        Assert.InRange(pages.Count, 3, 6);
+        foreach (var page in pages.Skip(1)) Assert.All(["Facture 2026-0342", "Atelier Dupré SARL", "Désignation", $"{page.Number} / {pages.Count}"], t => Assert.Contains(PageCheck.Squeeze(t), PageCheck.Squeeze(page.Text)));
+        // The totals and how to pay them are on one page.
+        Assert.Single(pages, p => PageCheck.Squeeze(p.Text).Contains("TotalTTC", StringComparison.Ordinal));
+        Assert.Single(pages, p => p.Text.Contains("AGRIFRPP", StringComparison.Ordinal) && PageCheck.Squeeze(p.Text).Contains("TotalTTC", StringComparison.Ordinal));
+    }
+
+    private static string Text(Invoice invoice)
+    {
+        using var pdf = new PdfInspector(invoice.ToPdf(Fixed).ToArray());
+        return string.Join('\n', LinesOf(pdf));
+    }
+
+    /// <summary>What stands on one line, from left to right.</summary>
+    private static List<string> LinesOf(PdfInspector pdf) => [.. pdf.Pdf.GetPages().SelectMany(page => page.Letters.GroupBy(l => Math.Round(l.StartBaseLine.Y, 1)).OrderByDescending(g => g.Key)
+        .Select(g => string.Concat(g.OrderBy(l => l.StartBaseLine.X).Select(l => l.Value))))];
+}

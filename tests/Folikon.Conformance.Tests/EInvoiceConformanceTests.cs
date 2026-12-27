@@ -35,15 +35,13 @@ public class EInvoiceConformanceTests
     public async Task All_samples_pass_Mustang()
     {
         var folder = TestDirectory.Create();
-        foreach (var (name, create) in Samples)
+        foreach (var (name, create) in Samples) create().SavePdf(Path.Combine(folder, name + ".pdf"), new InvoiceDesign { Logo = ImageSource.FromFile(Path.Combine(AppContext.BaseDirectory, "sample-logo.png")) });
+        var invoice = EInvoiceSamples.German();
+        Pdf.Create(doc =>
         {
-            var invoice = create();
-            Pdf.Create(doc =>
-            {
-                doc.Title($"Own layout {name}").Culture(invoice.Culture).Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero)).AttachInvoice(invoice);
-                doc.Heading(invoice.Number);
-            }).Save(Path.Combine(folder, name + ".pdf"));
-        }
+            doc.Title("Own layout").Culture(invoice.Culture).AttachInvoice(invoice);
+            doc.Heading(invoice.Number);
+        }).Save(Path.Combine(folder, "own.pdf"));
 
         var (mustang, vera) = (Mustang.ValidateAsync(folder, Cancellation), VeraPdf.ValidateAsync(Directory.GetFiles(folder, "*.pdf"), Cancellation));
         var results = await mustang;

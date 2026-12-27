@@ -1,4 +1,5 @@
 using Folikon.EInvoice.Checks;
+using Folikon.EInvoice.Design;
 using Folikon.EInvoice.Xml;
 
 namespace Folikon.EInvoice;
@@ -99,6 +100,35 @@ public sealed record Invoice
     /// </summary>
     /// <returns>The errors first, and then warnings, which do not stop the invoice.</returns>
     public IReadOnlyList<InvoiceProblem> Check() => InvoiceChecks.Run(this);
+
+    /// <summary>Makes a document in the ready-made design, with the data inside. It is a Factur-X / ZUGFeRD invoice.</summary>
+    /// <param name="design">Logo, colour and the like. Without it, the invoice shows the name of the seller in blue.</param>
+    /// <exception cref="InvoiceException">Something is missing or wrong, or there are no texts in this language. The message lists all of it.</exception>
+    public PdfDocument ToPdf(InvoiceDesign? design = null) => ModernDesign.Create(this, design ?? new());
+
+    /// <summary>Saves a document in the ready-made design as a file. An existing file is replaced, but only if there is no error.</summary>
+    /// <param name="path">The file.</param>
+    /// <param name="design">Logo, colour and the like.</param>
+    /// <exception cref="InvoiceException">Something is missing or wrong, or there are no texts in this language. The message lists all of it.</exception>
+    public void SavePdf(string path, InvoiceDesign? design = null) => ToPdf(design).Save(path);
+
+    /// <summary>Writes a document in the ready-made design to a stream, which stays open.</summary>
+    /// <param name="stream">Where to write.</param>
+    /// <param name="design">Logo, colour and the like.</param>
+    /// <exception cref="InvoiceException">Something is missing or wrong, or there are no texts in this language. The message lists all of it.</exception>
+    public void SavePdf(Stream stream, InvoiceDesign? design = null) => ToPdf(design).Save(stream);
+
+    /// <inheritdoc cref="SavePdf(string, InvoiceDesign?)"/>
+    /// <param name="path">The file.</param>
+    /// <param name="design">Logo, colour and the like.</param>
+    /// <param name="cancellationToken">Stops between two pages.</param>
+    public Task SavePdfAsync(string path, InvoiceDesign? design = null, CancellationToken cancellationToken = default) => ToPdf(design).SaveAsync(path, cancellationToken);
+
+    /// <inheritdoc cref="SavePdf(Stream, InvoiceDesign?)"/>
+    /// <param name="stream">Where to write.</param>
+    /// <param name="design">Logo, colour and the like.</param>
+    /// <param name="cancellationToken">Stops between two pages.</param>
+    public Task SavePdfAsync(Stream stream, InvoiceDesign? design = null, CancellationToken cancellationToken = default) => ToPdf(design).SaveAsync(stream, cancellationToken);
 
     /// <summary>Stops if there are errors, and returns the warnings.</summary>
     internal IReadOnlyList<InvoiceProblem> Verify()

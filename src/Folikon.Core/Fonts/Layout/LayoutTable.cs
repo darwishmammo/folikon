@@ -110,6 +110,16 @@ internal sealed class LayoutTable
         return [.. Enumerable.Range(0, result.Length).Where(i => result[i])];
     }
 
+    /// <summary>True if the font offers the feature for this script and language.</summary>
+    public bool HasFeature(string scriptTag, string? languageTag, string feature)
+    {
+        if (FindLanguage(scriptTag, languageTag) is not { } language) return false;
+        var count = language.U16(4);
+        for (var i = 0; i < count; i++)
+            if (_features.Tag(2 + 6 * language.U16(6 + 2 * i)) == feature) return true;
+        return false;
+    }
+
     public Lookup? GetLookup(int index)
     {
         if (index >= _lookups.U16(0)) return null;

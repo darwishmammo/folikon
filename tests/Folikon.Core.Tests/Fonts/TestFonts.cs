@@ -74,6 +74,51 @@ internal static class TestFonts
         throw new ArgumentException($"No table '{tag}'.");
     }
 
+    /// <summary>A copy of the font with some tables added, replaced or, if the content is null, removed.</summary>
+    public static byte[] WithTables(byte[] font, params (string Tag, byte[]? Content)[] changes)
+    {
+        var tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        for (var i = 0; i < BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(4)); i++)
+        {
+            var tag = Encoding.ASCII.GetString(font.AsSpan(12 + i * 16, 4));
+            var (offset, length) = Table(font, tag);
+            tables[tag] = font[offset..(offset + length)];
+        }
+        foreach (var (tag, content) in changes)
+        {
+            tables.Remove(tag);
+            if (content is not null) tables[tag] = content;
+        }
+
+        var position = 12 + 16 * tables.Count;
+        List<byte> header = [.. font.AsSpan(0, 4), (byte)(tables.Count >> 8), (byte)tables.Count, .. new byte[6]], data = [];
+        foreach (var (tag, content) in tables)
+        {
+            header.AddRange(Encoding.ASCII.GetBytes(tag));
+            foreach (var number in new[] { 0, position + data.Count, content.Length })
+                header.AddRange([(byte)(number >> 24), (byte)(number >> 16), (byte)(number >> 8), (byte)number]);
+            data.AddRange(content);
+            while (data.Count % 4 != 0) data.Add(0);
+        }
+        return [.. header, .. data];
+    }
+
+    /// <summary>A 'kern' table with one list of pairs for each argument.</summary>
+    public static byte[] KerningTable(FontFace font, params (string Pair, int Value)[][] subtables)
+    {
+        List<byte> table = [0, 0, 0, (byte)subtables.Length];
+        foreach (var pairs in subtables)
+        {
+            const int headerSize = 14, pairSize = 6;
+            const int horizontal = 1;
+            int[] numbers = [0, headerSize + pairSize * pairs.Length, horizontal, pairs.Length, 0, 0, 0,
+                .. pairs.Select(p => (Left: font.GetGlyph(p.Pair[0]), Right: font.GetGlyph(p.Pair[1]), p.Value)).OrderBy(p => (p.Left, p.Right))
+                    .SelectMany(p => new int[] { p.Left, p.Right, p.Value })];
+            foreach (var number in numbers) table.AddRange([(byte)(number >> 8), (byte)number]);
+        }
+        return [.. table];
+    }
+
     /// <summary>Puts complete fonts into one .ttc file.</summary>
     public static byte[] Collection(params byte[][] fonts)
     {

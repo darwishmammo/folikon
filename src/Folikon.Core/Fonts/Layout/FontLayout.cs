@@ -11,10 +11,12 @@ internal sealed class FontLayout(FontFace font)
 
     private readonly ConcurrentDictionary<(TextScript, string?), int[]> _substitutionLookups = new();
     private readonly ConcurrentDictionary<(TextScript, string?), int[]> _positionLookups = new();
+    private readonly ConcurrentDictionary<(TextScript, string?), bool> _hasNewKerning = new();
 
     public GlyphDefinitions Definitions { get; } = new(font);
     public LayoutTable? Substitutions { get; } = LayoutTable.Substitutions(font);
     public LayoutTable? Positions { get; } = LayoutTable.Positions(font);
+    public KerningTable? OldKerning { get; } = KerningTable.Load(font);
 
     public void Substitute(GlyphBuffer buffer, TextScript script, string language)
     {
@@ -37,8 +39,13 @@ internal sealed class FontLayout(FontFace font)
                 key => table.FindLookups(ScriptTag(key.Item1), key.Item2, PositionFeatures));
             new Positioning(table, Definitions, buffer).Run(lookups);
         }
+        // Fonts with both kinds of kerning mean the newer one.
+        if (OldKerning is { } kerning && !HasNewKerning(script, language)) kerning.Apply(buffer);
         Positioning.Finish(buffer);
     }
+
+    private bool HasNewKerning(TextScript script, string language) => Positions is { } table
+        && _hasNewKerning.GetOrAdd((script, LanguageTag(language)), key => table.HasFeature(ScriptTag(key.Item1), key.Item2, "kern"));
 
     private static string ScriptTag(TextScript script) => script switch
     {

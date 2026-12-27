@@ -15,16 +15,17 @@ internal sealed class HarfBuzzOracle : IDisposable
     private readonly Face _face;
     private readonly Font _font;
 
-    public HarfBuzzOracle(string file)
+    public HarfBuzzOracle(string file) : this(file, TestFonts.Read(file)) { }
+
+    public HarfBuzzOracle(string name, byte[] data)
     {
-        var data = TestFonts.Read(file);
         _pin = GCHandle.Alloc(data, GCHandleType.Pinned);
         _blob = new Blob(_pin.AddrOfPinnedObject(), data.Length, MemoryMode.ReadOnly);
         _face = new Face(_blob, 0);
         _font = new Font(_face);
         _font.SetScale(_face.UnitsPerEm, _face.UnitsPerEm);
         _font.SetFunctionsOpenType();
-        Name = file;
+        Name = name;
         Folikon = FontFace.Load(data);
     }
 
@@ -41,6 +42,7 @@ internal sealed class HarfBuzzOracle : IDisposable
         buffer.AddUtf16(text);
         buffer.GuessSegmentProperties();
         buffer.Language = new Language(language);
+        buffer.Flags = BufferFlags.RemoveDefaultIgnorables;
         _font.Shape(buffer);
         return [.. buffer.GlyphInfos.Zip(buffer.GlyphPositions, (info, position) =>
             new ShapedGlyph((ushort)info.Codepoint, (int)info.Cluster, position.XAdvance, position.XOffset, position.YOffset))];
@@ -78,12 +80,12 @@ internal sealed class HarfBuzzOracle : IDisposable
     }
 
     /// <summary>Compares every text in every font and reports the first differences.</summary>
-    public static void AssertSame(IEnumerable<(string Language, string Text)> texts, Func<ShapedGlyph, object> select)
+    public static void AssertSame(IEnumerable<(string Language, string Text)> texts, Func<ShapedGlyph, object> select, IEnumerable<HarfBuzzOracle>? fonts = null)
     {
         var shaper = new OpenTypeShaper();
         var samples = texts.ToList();
         var differences = new List<string>();
-        foreach (var oracle in AllFonts())
+        foreach (var oracle in fonts ?? AllFonts())
         {
             using (oracle)
             {

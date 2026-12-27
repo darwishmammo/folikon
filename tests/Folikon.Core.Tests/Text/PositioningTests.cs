@@ -35,6 +35,41 @@ public class PositioningTests
     [Fact]
     public void Kerning_brings_AV_closer() => Assert.True(Width("AV") < Width("A") + Width("V"));
 
+    private static readonly byte[] OldKerning = TestFonts.KerningTable(DefaultFonts.Regular,
+        [("AV", -80), ("VA", -80), ("To", -120), ("a ", 15)], [("AV", -7), ("Áa", 33)]);
+
+    [Fact]
+    public void Old_kerning_matches_HarfBuzz()
+    {
+        var font = TestFonts.WithTables(TestFonts.NotoRegular, ("GPOS", null), ("kern", OldKerning));
+        var random = new Random(1);
+        string[] texts = ["AVATAR To We", "A\u0301V", "A\u00ADV", "A\u200CV", "VAá", "A", "Ta To", "\u00ADAV\u00AD",
+            .. Enumerable.Range(0, 500).Select(_ => string.Concat(Enumerable.Range(0, 8).Select(_ => "AVTo aÁ\u00AD"[random.Next(8)])))];
+
+        HarfBuzzOracle.AssertSame(texts.Select(t => ("en", t)), g => g, [new HarfBuzzOracle("Noto Sans with old kerning", font)]);
+        // Both lists count: 80 and 7.
+        Assert.Equal(Width("A") + Width("V") - 87, Width("AV", FontFace.Load(font)));
+    }
+
+    [Fact]
+    public void New_kerning_wins_if_a_font_has_both()
+    {
+        var both = FontFace.Load(TestFonts.WithTables(TestFonts.NotoRegular, ("kern", OldKerning)));
+
+        Assert.Equal(Shaper.Shape("AVATAR To We", DefaultFonts.Regular, "en", TextDirection.LeftToRight).Glyphs,
+            Shaper.Shape("AVATAR To We", both, "en", TextDirection.LeftToRight).Glyphs);
+    }
+
+    [Fact]
+    public void Damaged_old_kerning_is_ignored_or_gives_a_FontException()
+    {
+        for (var length = 0; length < OldKerning.Length; length++)
+        {
+            try { Width("AVATAR To", FontFace.Load(TestFonts.WithTables(TestFonts.NotoRegular, ("GPOS", null), ("kern", OldKerning[..length])))); }
+            catch (FontException) { }
+        }
+    }
+
     [Fact]
     public void Digits_are_not_kerned()
     {

@@ -71,6 +71,14 @@ public class HostileFontTests
     }
 
     [Fact]
+    public Task Many_lists_of_kerning_pairs() => Refuses(() =>
+    {
+        // Each list is only a header, which reads the next headers as its pairs.
+        byte[] kerning = [.. Words(0, Many), .. Repeat(Many, 0, 14, 1, 1000, 0, 0, 0), .. new byte[6000]];
+        Shape(TestFonts.WithTables(TestFonts.NotoRegular, ("GPOS", null), ("kern", kerning)), new string('a', 20_000));
+    });
+
+    [Fact]
     public Task Many_long_names() => Finishes(() =>
     {
         byte[] names = [.. Words(0, Many, 6), .. Repeat(Many, 3, 1, 0x409, 1, Many, 0)];

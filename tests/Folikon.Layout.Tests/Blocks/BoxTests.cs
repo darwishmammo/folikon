@@ -13,7 +13,7 @@ public class BoxTests
     [Fact]
     public void Padding_and_border_surround_the_content()
     {
-        Assert.Equal(["a@9,6+20 b@34+10"], Pages(new StackBlock([new BoxBlock(new FakeBlock("a", 20), Style), new FakeBlock("b", 10)]), 100));
+        Assert.Equal(["a@9,6+20 b@34+10"], PagesOf(new StackBlock([new BoxBlock(new FakeBlock("a", 20), Style), new FakeBlock("b", 10)]), 100));
         Assert.Equal(34, new BoxBlock(new FakeBlock("a", 20), Style).Place(new(100, 100, true), LayoutTest.Context()).Part!.Height);
         Assert.Equal(new WidthNeeds(26, 41, 66), new BoxBlock(new FakeBlock("a", 20), Style).MeasureWidth(LayoutTest.Context()));
     }
@@ -22,9 +22,9 @@ public class BoxTests
     public void A_box_that_continues_has_a_complete_border_on_each_page()
     {
         var box = new BoxBlock(new FakeBlock("a", 50, step: 10), Style);
-        Assert.Equal(["a@9,6+30", "a@9,6+20"], Pages(box, 44));
+        Assert.Equal(["a@9,6+30", "a@9,6+20"], PagesOf(box, 44));
         // The next page is better if not even a small part fits.
-        Assert.Equal(["b@0+21", "a@9,6+30", "a@9,6+20"], Pages(new StackBlock([new FakeBlock("b", 21), box]), 44));
+        Assert.Equal(["b@0+21", "a@9,6+30", "a@9,6+20"], PagesOf(new StackBlock([new FakeBlock("b", 21), box]), 44));
 
         using var pdf = LayoutTest.Draw(new BoxBlock(LayoutTest.Paragraph("a\nb\nc\nd\ne"), Style), 100, 60);
         for (var page = 0; page < 2; page++)
@@ -37,10 +37,10 @@ public class BoxTests
     [Fact]
     public void A_box_can_be_narrower_than_its_place()
     {
-        string At(HorizontalAlignment alignment) => Assert.Single(Pages(new BoxBlock(new FakeBlock("a", 20), new() { Width = 40, Alignment = alignment }), 100));
+        string At(HorizontalAlignment alignment) => Assert.Single(PagesOf(new BoxBlock(new FakeBlock("a", 20), new() { Width = 40, Alignment = alignment }), 100));
         Assert.Equal(["a@0+20", "a@30,0+20", "a@60,0+20"], [At(HorizontalAlignment.Left), At(HorizontalAlignment.Center), At(HorizontalAlignment.Right)]);
 
-        var message = Assert.Throws<DocumentException>(() => Pages(new BoxBlock(new FakeBlock("a", 20), new() { Width = 140.5 }), 100)).Message;
+        var message = Assert.Throws<DocumentException>(() => PagesOf(new BoxBlock(new FakeBlock("a", 20), new() { Width = 140.5 }), 100)).Message;
         Assert.Contains("140.5", message);
         Assert.Contains("100", message);
         Assert.Equal(new WidthNeeds(40, 40, 40), new BoxBlock(new FakeBlock("a", 20), new() { Width = 40 }).MeasureWidth(LayoutTest.Context()));
@@ -49,7 +49,7 @@ public class BoxTests
     [Fact]
     public void Lines_take_their_thickness()
     {
-        Assert.Equal(["a@0+20 b@22+20"], Pages(new StackBlock([new FakeBlock("a", 20), new LineBlock(2, default), new FakeBlock("b", 20)]), 100));
+        Assert.Equal(["a@0+20 b@22+20"], PagesOf(new StackBlock([new FakeBlock("a", 20), new LineBlock(2, default), new FakeBlock("b", 20)]), 100));
         using var pdf = LayoutTest.Draw(new LineBlock(2, default), 100, 60);
         Assert.Contains("0 58 100 2 re", PdfInspector.Text(pdf.Get<StreamToken>(pdf.Catalog, "Pages/Kids/0/Contents")));
     }

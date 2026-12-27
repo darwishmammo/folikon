@@ -25,7 +25,7 @@ internal sealed class FakeBlock(string name, double height, double? step = null,
     public override void AddStructure(StructureElement parent) => parent.AddChild(StructureType.Paragraph);
 
     /// <summary>Lays out a block and says for each page what is where: "a@0+20" is the block a at 0 with a height of 20.</summary>
-    public static List<string> Pages(Block block, double height, double width = 100)
+    public static List<string> PagesOf(Block block, double height, double width = 100)
     {
         var document = new DocumentWriter(new MemoryStream(), SampleDocuments.Properties("Fake", "en"));
         block.AddStructure(document.Root);

@@ -58,7 +58,7 @@ internal sealed record PageNumberInline(TextStyle Style) : Inline(Style)
 /// <summary>The number of pages in the document.</summary>
 internal sealed record PageCountInline(TextStyle Style) : Inline(Style)
 {
-    public override string TextFor(LayoutContext context) => context.PageCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public override string TextFor(LayoutContext context) => context.NeedPageCount().ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 internal enum HorizontalAlignment { Left, Center, Right }

@@ -36,7 +36,7 @@ internal sealed class RowBlock(IReadOnlyList<RowItem> items, double gap) : Block
         double x = 0, height = 0;
         foreach (var (item, width) in items.Zip(widths))
         {
-            var (part, rest) = item.Content.Place(space with { Width = width }, context);
+            var (part, rest) = context.Outline(item.Content.Place(space with { Width = width }, context), width);
             if (part is null) return new(null, this);
             parts.Add(new(part, x, item.Alignment));
             // Items that are done keep their place, so that the others stay in their columns.

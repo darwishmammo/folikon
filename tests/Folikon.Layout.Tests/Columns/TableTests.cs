@@ -18,8 +18,8 @@ public class TableTests
     {
         var table = Fake([Row(H("h", 10))], [.. Enumerable.Range(1, 5).Select(i => Row(C($"r{i}", 20)))]);
 
-        Assert.Equal(["h@0+10 r1@10+20 r2@30+20", "h@0+10 r3@10+20 r4@30+20", "h@0+10 r5@10+20"], Pages(table, 50));
-        Assert.Equal(["h@0+10"], Pages(Fake([Row(H("h", 10))], []), 50));
+        Assert.Equal(["h@0+10 r1@10+20 r2@30+20", "h@0+10 r3@10+20 r4@30+20", "h@0+10 r5@10+20"], PagesOf(table, 50));
+        Assert.Equal(["h@0+10"], PagesOf(Fake([Row(H("h", 10))], []), 50));
     }
 
     [Fact]
@@ -42,9 +42,9 @@ public class TableTests
     {
         var before = new FakeBlock("x", 25);
         // The header needs room for the first row, too.
-        Assert.Equal(["x@0+25", "h@0+10 r@10+20"], Pages(new StackBlock([before, Fake([Row(H("h", 10))], [Row(C("r", 20, step: 5))])]), 50));
-        Assert.Equal(["h@0+10 r@10+40", "h@0+10 r@10+40", "h@0+10 r@10+20 s@30+5"], Pages(Fake([Row(H("h", 10))], [Row(C("r", 100, step: 10)), Row(C("s", 5))]), 50));
-        Assert.Contains("header", Assert.Throws<DocumentException>(() => Pages(Fake([Row(H("h", 60))], [Row(C("r", 20))]), 50)).Message);
+        Assert.Equal(["x@0+25", "h@0+10 r@10+20"], PagesOf(new StackBlock([before, Fake([Row(H("h", 10))], [Row(C("r", 20, step: 5))])]), 50));
+        Assert.Equal(["h@0+10 r@10+40", "h@0+10 r@10+40", "h@0+10 r@10+20 s@30+5"], PagesOf(Fake([Row(H("h", 10))], [Row(C("r", 100, step: 10)), Row(C("s", 5))]), 50));
+        Assert.Contains("header", Assert.Throws<DocumentException>(() => PagesOf(Fake([Row(H("h", 60))], [Row(C("r", 20))]), 50)).Message);
     }
 
     [Fact]
@@ -52,11 +52,11 @@ public class TableTests
     {
         TableBlock Totals(double last) => Fake([Row(H("h", 10))], [Row(C("r", 20)), Row(C("s", last, step: 10))], [Row(C("t", 10))]);
 
-        Assert.Equal(["h@0+10 r@10+20 s@30+20 t@50+10"], Pages(Totals(20), 60));
-        Assert.Equal(["h@0+10 r@10+20", "h@0+10 s@10+20 t@30+10"], Pages(Totals(20), 59));
+        Assert.Equal(["h@0+10 r@10+20 s@30+20 t@50+10"], PagesOf(Totals(20), 60));
+        Assert.Equal(["h@0+10 r@10+20", "h@0+10 s@10+20 t@30+10"], PagesOf(Totals(20), 59));
         // The last row fills the page, so the totals need another one.
-        Assert.Equal(["h@0+10 r@10+20", "h@0+10 s@10+45", "h@0+10 t@10+10"], Pages(Totals(45), 59));
-        Assert.Equal(["h@0+10 t@10+10"], Pages(Fake([Row(H("h", 10))], [], [Row(C("t", 10))]), 59));
+        Assert.Equal(["h@0+10 r@10+20", "h@0+10 s@10+45", "h@0+10 t@10+10"], PagesOf(Totals(45), 59));
+        Assert.Equal(["h@0+10 t@10+10"], PagesOf(Fake([Row(H("h", 10))], [], [Row(C("t", 10))]), 59));
     }
 
     [Fact]
@@ -66,10 +66,10 @@ public class TableTests
         TableRow[] rows = [Row(H("a", 50) with { RowSpan = 2 }, C("b", 20) with { ColumnSpan = 2 }), Row(C("c", 10), C("d", 10)), Row(H("e", 10), C("f", 10), C("g", 10))];
 
         // The second row is made taller so that the first cell fits.
-        Assert.Equal(["a@0+50 b@30,0+20 c@30,20+10 d@60,20+10 e@50+10 f@30,50+10 g@60,50+10"], Pages(new TableBlock(columns, [], new RowList(rows), [], Plain), 100));
+        Assert.Equal(["a@0+50 b@30,0+20 c@30,20+10 d@60,20+10 e@50+10 f@30,50+10 g@60,50+10"], PagesOf(new TableBlock(columns, [], new RowList(rows), [], Plain), 100));
         // Rows that are connected move together.
-        Assert.Equal(2, Pages(new StackBlock([new FakeBlock("x", 60), new TableBlock(columns, [], new RowList(rows), [], Plain)]), 100).Count);
-        Assert.Equal("x@0+60", Pages(new StackBlock([new FakeBlock("x", 60), new TableBlock(columns, [], new RowList(rows), [], Plain)]), 100)[0]);
+        Assert.Equal(2, PagesOf(new StackBlock([new FakeBlock("x", 60), new TableBlock(columns, [], new RowList(rows), [], Plain)]), 100).Count);
+        Assert.Equal("x@0+60", PagesOf(new StackBlock([new FakeBlock("x", 60), new TableBlock(columns, [], new RowList(rows), [], Plain)]), 100)[0]);
     }
 
     [Fact]
@@ -78,8 +78,8 @@ public class TableTests
         ColumnWidth[] columns = [new ColumnWidth.Fixed(30), new ColumnWidth.Fixed(30)];
         var table = new TableBlock(columns, [], new RowList([Row(H("a", 40, step: 20) with { RowSpan = 3 }, C("b", 30)), Row(C("c", 30)), Row(C("d", 30))]), [], Plain);
 
-        Assert.Equal(["a@0+40 b@30,0+30 c@30,30+30", "d@30,0+30"], Pages(table, 70));
-        Assert.Equal(["a@0+20 b@30,0+30", "a@0+20 c@30,0+30", "d@30,0+30"], Pages(table, 35));
+        Assert.Equal(["a@0+40 b@30,0+30 c@30,30+30", "d@30,0+30"], PagesOf(table, 70));
+        Assert.Equal(["a@0+20 b@30,0+30", "a@0+20 c@30,0+30", "d@30,0+30"], PagesOf(table, 35));
     }
 
     [Fact]
@@ -87,12 +87,12 @@ public class TableTests
     {
         FakeBlock Wide(string name, double width) => new(name, 10, width: width);
         var table = new TableBlock([Content, Content], [], new RowList([Row(new(Wide("a", 50), Header: HeaderScope.Row), new(Wide("b", 50))), Row(new TableCell(Wide("c", 200), ColumnSpan: 2, Header: HeaderScope.Row))]), [], Plain);
-        Assert.Equal(["a@0+10 b@100,0+10 c@10+10"], Pages(table, 100, width: 200));
+        Assert.Equal(["a@0+10 b@100,0+10 c@10+10"], PagesOf(table, 100, width: 200));
         Assert.Equal(new WidthNeeds(40, 100, 200), table.MeasureWidth(LayoutTest.Context()));
 
         // Without a cell over both, the widths follow the content.
         table = new TableBlock([Content, Content], [Row(new TableCell(Wide("a", 30), Header: HeaderScope.Column), new TableCell(Wide("b", 90), Header: HeaderScope.Column))], new RowList([]), [], Plain with { CellPadding = new(1, 2, 3, 4) });
-        Assert.Equal(["a@4,1+10 b@40,1+10"], Pages(table, 100, width: 132));
+        Assert.Equal(["a@4,1+10 b@40,1+10"], PagesOf(table, 100, width: 132));
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public class TableTests
 
         void AssertRefused(string row, string problem, params TableRow[] rows)
         {
-            var message = Assert.Throws<DocumentException>(() => Pages(new TableBlock(two, [], new RowList(rows), [], Plain), 100)).Message;
+            var message = Assert.Throws<DocumentException>(() => PagesOf(new TableBlock(two, [], new RowList(rows), [], Plain), 100)).Message;
             Assert.Contains(row, message);
             Assert.Contains(problem, message);
         }

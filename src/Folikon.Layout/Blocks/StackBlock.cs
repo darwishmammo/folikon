@@ -49,7 +49,7 @@ internal sealed class StackBlock : Block
 
             var gap = placed.Count == 0 ? 0 : Math.Max(spaceAfter, child.SpaceBefore);
             var room = new Space(space.Width, Math.Max(0, space.Height - y - gap), space.IsFresh && placed.Count == 0);
-            var (part, rest) = child.Place(room, context);
+            var (part, rest) = context.Outline(child.Place(room, context), space.Width);
             // A heading is not divided if it can stand on the next page as a whole.
             if (part is not null && rest is not null && child.StaysWithNext && !room.IsFresh) part = null;
             if (part is null)

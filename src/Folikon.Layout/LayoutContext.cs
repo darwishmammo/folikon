@@ -4,6 +4,12 @@ using Folikon.Layout.Text;
 
 namespace Folikon.Layout;
 
+/// <summary>
+/// Stops laying out a page because something on it shows the number of pages, which is not known yet.
+/// <see cref="Pages.DocumentLayout"/> then counts them and starts the page again.
+/// </summary>
+internal sealed class PageCountNeededException : Exception;
+
 /// <summary>What all blocks of a document share while it is laid out. Used by one thread.</summary>
 /// <param name="fallbacks">Fonts for characters that the font of a text lacks. The built-in font is always the last one.</param>
 /// <param name="policy">What to do if no font has a character.</param>
@@ -26,8 +32,25 @@ internal sealed class LayoutContext(IReadOnlyList<FontFamily> fallbacks, Missing
     /// <summary>The page being laid out, from 1.</summary>
     public int PageNumber { get; set; } = 1;
 
-    /// <summary>The number of pages of the document, as far as it is known.</summary>
-    public int PageCount { get; set; } = 1;
+    /// <summary>The number of pages, or null while it is not known.</summary>
+    public int? PageCount { get; set; } = 1;
+
+    /// <summary>Set when something asks for the number of pages.</summary>
+    public bool WasPageCountUsed { get; set; }
+
+    /// <summary>True if developers want to see where blocks begin and end.</summary>
+    public bool ShowsOutlines { get; set; }
+
+    /// <summary>The number of pages for something that shows it. Stops the layout if it has to be found first.</summary>
+    public int NeedPageCount()
+    {
+        WasPageCountUsed = true;
+        return PageCount ?? throw new PageCountNeededException();
+    }
+
+    /// <summary>Adds an outline to the part of a block, if developers want to see it.</summary>
+    public Placement Outline(Placement placement, double width) =>
+        ShowsOutlines && placement.Part is { Height: > 0 } part ? placement with { Part = new OutlineFragment(part, width) } : placement;
 
     /// <summary>Turns text without line breaks into glyphs. The same text is only shaped once in a while.</summary>
     public IReadOnlyList<ShapedRun> Shape(string text, TextStyle style)

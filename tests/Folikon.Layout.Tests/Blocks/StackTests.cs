@@ -8,9 +8,9 @@ public class StackTests
     [Fact]
     public void Blocks_stand_below_each_other_and_continue_on_the_next_page()
     {
-        Assert.Equal(["a@0+20 b@20+30"], Pages(Stack(new FakeBlock("a", 20), new FakeBlock("b", 30)), 50));
-        Assert.Equal(["a@0+20", "b@0+30"], Pages(Stack(new FakeBlock("a", 20), new FakeBlock("b", 30)), 49));
-        Assert.Equal(["a@0+20 b@20+20", "b@0+40", "b@0+30 c@30+5"], Pages(Stack(new FakeBlock("a", 20), new FakeBlock("b", 90, step: 10), new FakeBlock("c", 5)), 40));
+        Assert.Equal(["a@0+20 b@20+30"], PagesOf(Stack(new FakeBlock("a", 20), new FakeBlock("b", 30)), 50));
+        Assert.Equal(["a@0+20", "b@0+30"], PagesOf(Stack(new FakeBlock("a", 20), new FakeBlock("b", 30)), 49));
+        Assert.Equal(["a@0+20 b@20+20", "b@0+40", "b@0+30 c@30+5"], PagesOf(Stack(new FakeBlock("a", 20), new FakeBlock("b", 90, step: 10), new FakeBlock("c", 5)), 40));
     }
 
     [Fact]
@@ -18,8 +18,8 @@ public class StackTests
     {
         var stack = Stack(new FakeBlock("a", 20) { SpaceBefore = 7, SpaceAfter = 5 }, new FakeBlock("b", 20) { SpaceBefore = 8, SpaceAfter = 4 }, new FakeBlock("c", 20) { SpaceBefore = 3, SpaceAfter = 9 });
 
-        Assert.Equal(["a@0+20 b@28+20 c@52+20"], Pages(stack, 72));
-        Assert.Equal(["a@0+20 b@28+20", "c@0+20"], Pages(stack, 71));
+        Assert.Equal(["a@0+20 b@28+20 c@52+20"], PagesOf(stack, 72));
+        Assert.Equal(["a@0+20 b@28+20", "c@0+20"], PagesOf(stack, 71));
         // To the outside, a stack has the space of its first and last block.
         Assert.Equal((7, 9), (stack.SpaceBefore, stack.SpaceAfter));
     }
@@ -28,7 +28,7 @@ public class StackTests
     public void Blocks_without_height_add_no_space()
     {
         var empty = LayoutTest.Paragraph("");
-        Assert.Equal(["a@0+20 b@25+20"], Pages(Stack(new FakeBlock("a", 20) { SpaceAfter = 5 }, empty, empty, new FakeBlock("b", 20)), 100));
+        Assert.Equal(["a@0+20 b@25+20"], PagesOf(Stack(new FakeBlock("a", 20) { SpaceAfter = 5 }, empty, empty, new FakeBlock("b", 20)), 100));
     }
 
     [Fact]
@@ -37,15 +37,15 @@ public class StackTests
         Block Heading(string name) => new FakeBlock(name, 20, staysWithNext: true);
         Block text = new FakeBlock("t", 50, step: 30);
 
-        Assert.Equal(["a@0+10", "h@0+20 t@20+30", "t@0+20"], Pages(Stack(new FakeBlock("a", 10), Heading("h"), text), 59));
-        Assert.Equal(["a@0+10 h@10+20 t@30+30", "t@0+20"], Pages(Stack(new FakeBlock("a", 10), Heading("h"), text), 60));
-        Assert.Equal(["a@0+45", "h@0+20 i@20+20 t@40+30", "t@0+20"], Pages(Stack(new FakeBlock("a", 45), Heading("h"), Heading("i"), text), 80));
+        Assert.Equal(["a@0+10", "h@0+20 t@20+30", "t@0+20"], PagesOf(Stack(new FakeBlock("a", 10), Heading("h"), text), 59));
+        Assert.Equal(["a@0+10 h@10+20 t@30+30", "t@0+20"], PagesOf(Stack(new FakeBlock("a", 10), Heading("h"), text), 60));
+        Assert.Equal(["a@0+45", "h@0+20 i@20+20 t@40+30", "t@0+20"], PagesOf(Stack(new FakeBlock("a", 45), Heading("h"), Heading("i"), text), 80));
         // Alone on a page, headings stay: the next page would not be better.
-        Assert.Equal(["h@0+20 i@20+20", "t@0+50"], Pages(Stack(Heading("h"), Heading("i"), new FakeBlock("t", 50)), 60));
+        Assert.Equal(["h@0+20 i@20+20", "t@0+50"], PagesOf(Stack(Heading("h"), Heading("i"), new FakeBlock("t", 50)), 60));
         // Nothing follows this one.
-        Assert.Equal(["a@0+30 h@30+20"], Pages(Stack(new FakeBlock("a", 30), Heading("h")), 60));
+        Assert.Equal(["a@0+30 h@30+20"], PagesOf(Stack(new FakeBlock("a", 30), Heading("h")), 60));
         // Space between a heading and its text does not separate them.
-        Assert.Equal(["a@0+10", "h@0+20 t@25+50"], Pages(Stack(new FakeBlock("a", 10), Heading("h"), new SpacerBlock(5), new FakeBlock("t", 50)), 80));
+        Assert.Equal(["a@0+10", "h@0+20 t@25+50"], PagesOf(Stack(new FakeBlock("a", 10), Heading("h"), new SpacerBlock(5), new FakeBlock("t", 50)), 80));
     }
 
     [Fact]
@@ -53,9 +53,9 @@ public class StackTests
     {
         Block Together(double height) => new KeepTogetherBlock(Stack(new FakeBlock("b", 20) { SpaceBefore = 6 }, new FakeBlock("c", height, step: 10)));
 
-        Assert.Equal(["a@0+20 b@26+20 c@46+10"], Pages(Stack(new FakeBlock("a", 20), Together(10)), 60));
-        Assert.Equal(["a@0+20", "b@0+20 c@20+20"], Pages(Stack(new FakeBlock("a", 20), Together(20)), 60));
-        Assert.Equal(["a@0+20", "b@0+20 c@20+40", "c@0+30"], Pages(Stack(new FakeBlock("a", 20), Together(70)), 60));
+        Assert.Equal(["a@0+20 b@26+20 c@46+10"], PagesOf(Stack(new FakeBlock("a", 20), Together(10)), 60));
+        Assert.Equal(["a@0+20", "b@0+20 c@20+20"], PagesOf(Stack(new FakeBlock("a", 20), Together(20)), 60));
+        Assert.Equal(["a@0+20", "b@0+20 c@20+40", "c@0+30"], PagesOf(Stack(new FakeBlock("a", 20), Together(70)), 60));
     }
 
     [Fact]
@@ -63,18 +63,18 @@ public class StackTests
     {
         Block a = new FakeBlock("a", 20), b = new FakeBlock("b", 20), wall = new PageBreakBlock();
 
-        Assert.Equal(["a@0+20", "b@0+20"], Pages(Stack(a, wall, b), 100));
-        Assert.Equal(["a@0+20", "b@0+20"], Pages(Stack(wall, wall, a, wall, wall, b, wall, wall), 100));
+        Assert.Equal(["a@0+20", "b@0+20"], PagesOf(Stack(a, wall, b), 100));
+        Assert.Equal(["a@0+20", "b@0+20"], PagesOf(Stack(wall, wall, a, wall, wall, b, wall, wall), 100));
         // The page is already full.
-        Assert.Equal(["a@0+20", "b@0+20"], Pages(Stack(a, wall, b), 20));
+        Assert.Equal(["a@0+20", "b@0+20"], PagesOf(Stack(a, wall, b), 20));
     }
 
     [Fact]
     public void Extra_space_is_cut_off_at_the_end_of_a_page()
     {
-        Assert.Equal(["a@0+20 b@50+20"], Pages(Stack(new FakeBlock("a", 20), new SpacerBlock(30), new FakeBlock("b", 20)), 100));
-        Assert.Equal(["a@0+20", "b@0+20"], Pages(Stack(new FakeBlock("a", 20), new SpacerBlock(30), new FakeBlock("b", 20)), 45));
-        Assert.Equal(["b@30+20"], Pages(Stack(new SpacerBlock(30), new FakeBlock("b", 20)), 100));
+        Assert.Equal(["a@0+20 b@50+20"], PagesOf(Stack(new FakeBlock("a", 20), new SpacerBlock(30), new FakeBlock("b", 20)), 100));
+        Assert.Equal(["a@0+20", "b@0+20"], PagesOf(Stack(new FakeBlock("a", 20), new SpacerBlock(30), new FakeBlock("b", 20)), 45));
+        Assert.Equal(["b@30+20"], PagesOf(Stack(new SpacerBlock(30), new FakeBlock("b", 20)), 100));
     }
 
     [Fact]
@@ -82,9 +82,9 @@ public class StackTests
     {
         var nested = Stack(new FakeBlock("b", 20) { SpaceBefore = 6 }, new FakeBlock("c", 20, staysWithNext: true));
 
-        Assert.Equal(["a@0+20 b@26+20 c@46+20 d@66+20"], Pages(Stack(new FakeBlock("a", 20), nested, new FakeBlock("d", 20)), 86));
+        Assert.Equal(["a@0+20 b@26+20 c@46+20 d@66+20"], PagesOf(Stack(new FakeBlock("a", 20), nested, new FakeBlock("d", 20)), 86));
         // Its last block is a heading, so all of it moves with the next block.
-        Assert.Equal(["a@0+20", "b@0+20 c@20+20 d@40+20"], Pages(Stack(new FakeBlock("a", 20), nested, new FakeBlock("d", 20)), 70));
+        Assert.Equal(["a@0+20", "b@0+20 c@20+20 d@40+20"], PagesOf(Stack(new FakeBlock("a", 20), nested, new FakeBlock("d", 20)), 70));
         Assert.Equal(new WidthNeeds(16, 40, 80), new StackBlock([new FakeBlock("a", 1), new FakeBlock("b", 1, width: 80)]).MeasureWidth(LayoutTest.Context()));
     }
 

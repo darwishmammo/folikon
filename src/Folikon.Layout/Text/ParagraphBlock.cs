@@ -62,7 +62,7 @@ internal sealed class ParagraphBlock : Block
     {
         private const int MaxShortText = 40;
 
-        private readonly bool _dependsOnPage = content.Any(i => i is not TextInline);
+        private readonly bool _dependsOnPage = content.Any(i => i is not TextInline), _showsPageCount = content.Any(i => i is PageCountInline);
         private StructureElement[]? _elements;
         private LineBuilder? _builder;
         private List<TextLine>? _lines;
@@ -92,7 +92,7 @@ internal sealed class ParagraphBlock : Block
         /// <summary>The lines from a place in the text. Their number is only known for a given width.</summary>
         public List<TextLine> LinesFor(double width, int start, LayoutContext context)
         {
-            var place = (width, _dependsOnPage ? context.PageNumber : 0, _dependsOnPage ? context.PageCount : 0);
+            var place = (width, _dependsOnPage ? context.PageNumber : 0, _dependsOnPage && _showsPageCount ? context.NeedPageCount() : 0);
             if (_lines is null || _linesAreFor != place) (_lines, _linesAreFor) = (BuilderFor(context).Build(width, 0, breaksWords), place);
             var first = _lines.FindIndex(l => l.Start == start);
             // The page before had another width, so the lines are different from here on.

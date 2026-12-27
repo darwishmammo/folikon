@@ -40,6 +40,14 @@ public class TextPreparerTests
     }
 
     [Fact]
+    public void Stops_if_no_font_has_a_replacement_symbol()
+    {
+        var fonts = new FontSet(TestFonts.Without(TestFonts.NotoRegular, "\uFFFD?"));
+
+        Assert.Contains("replacement symbol", Assert.Throws<MissingCharacterException>(() => Prepare("漢", MissingCharacterPolicy.Substitute, fonts)).Message);
+    }
+
+    [Fact]
     public void Uses_a_fallback_font_only_for_what_the_first_font_lacks()
     {
         var primary = TestFonts.Without(TestFonts.NotoRegular, "№\u0303");

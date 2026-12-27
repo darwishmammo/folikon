@@ -52,6 +52,16 @@ internal static class TrueTypeSubsetter
         return Assemble(tables);
     }
 
+    /// <summary>The complete font, for fonts that must not be reduced. Fonts in a collection are taken out of it.</summary>
+    public static ReadOnlyMemory<byte> WholeFont(FontFace font)
+    {
+        if (!font.File.IsCollection) return font.File.Data;
+        var tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var tag in font.File.Tags) tables[tag] = font.File.Require(tag).Memory.ToArray();
+        tables["head"].AsSpan(ChecksumAt, 4).Clear();
+        return Assemble(tables);
+    }
+
     /// <summary>Glyph outlines in the original font.</summary>
     private sealed class Outlines(SfntFile file)
     {

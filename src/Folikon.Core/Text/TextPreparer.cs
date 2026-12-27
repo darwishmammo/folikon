@@ -105,6 +105,8 @@ internal sealed class TextPreparer(ITextShaper shaper, FontSet fonts, MissingCha
         var (font, symbol) = fonts.All.Select(f => (Font: f, Glyph: f.GetGlyph(Rune.ReplacementChar.Value))).FirstOrDefault(f => f.Glyph != 0);
         font ??= fonts.Primary;
         if (symbol == 0) symbol = font.GetGlyph('?');
+        if (symbol == 0)
+            throw new MissingCharacterException($"The font '{font.FamilyName}' cannot show {Quote(text, 0)}, and it has no replacement symbol either. Add a fallback font with ordinary text characters.");
 
         var glyphs = new List<ShapedGlyph>();
         for (var i = 0; i < text.Length; i += StringInfo.GetNextTextElementLength(text, i))

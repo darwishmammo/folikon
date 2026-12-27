@@ -12,6 +12,8 @@ internal sealed class SfntFile
     /// <summary>The complete file, including other fonts of a collection.</summary>
     public ReadOnlyMemory<byte> Data { get; }
 
+    public bool IsCollection => Data.Span.StartsWith("ttcf"u8);
+
     public IReadOnlyCollection<string> Tags => _tables.Keys;
 
     public static SfntFile Parse(ReadOnlyMemory<byte> data, int collectionIndex = 0)

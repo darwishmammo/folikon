@@ -143,12 +143,7 @@ internal sealed class ParagraphFragment(ParagraphBlock.Shared paragraph, IReadOn
     {
         foreach (var line in lines)
         {
-            var left = x + paragraph.Alignment switch
-            {
-                HorizontalAlignment.Center => (width - line.VisibleWidth) / 2,
-                HorizontalAlignment.Right => width - line.VisibleWidth,
-                _ => 0,
-            };
+            var left = x + paragraph.Alignment.OffsetIn(width - line.VisibleWidth);
             foreach (var segment in line.Segments)
             {
                 if (paragraph.ElementOf(segment.Piece) is { } element)

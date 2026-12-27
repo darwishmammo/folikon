@@ -62,3 +62,14 @@ internal sealed record PageCountInline(TextStyle Style) : Inline(Style)
 }
 
 internal enum HorizontalAlignment { Left, Center, Right }
+
+internal static class HorizontalAlignmentExtensions
+{
+    /// <summary>How far something moves to the right if this much of the width is free.</summary>
+    public static double OffsetIn(this HorizontalAlignment alignment, double free) => alignment switch
+    {
+        HorizontalAlignment.Center => free / 2,
+        HorizontalAlignment.Right => free,
+        _ => 0,
+    };
+}

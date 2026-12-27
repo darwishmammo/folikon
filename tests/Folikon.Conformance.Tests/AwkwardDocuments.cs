@@ -1,5 +1,7 @@
 using Folikon.Core.Documents;
 using Folikon.Core.Fonts;
+using Folikon.Core.Images;
+using Folikon.Core.Tests.Images;
 using Folikon.Core.Text;
 using Folikon.Tests.Shared;
 
@@ -13,6 +15,7 @@ internal static class AwkwardDocuments
         ["composed-letters"] = s => Write(s, ComposedLetters.Load(('é', 'e', '´', 101, 0), ('ñ', 'n', '˜', 101, 0)), (StructureType.Paragraph, "Café Núñez, señor")),
         ["empty-page"] = s => Write(s, DefaultFonts.Regular),
         ["heading-levels"] = s => Write(s, DefaultFonts.Regular, [.. "1231233456121".Select(level => (StructureType.Heading1 + (level - '1'), $"Level {level}"))]),
+        ["images"] = WriteImages,
         ["languages"] = WriteLanguages,
         ["no-heading"] = s => Write(s, DefaultFonts.Regular, (StructureType.Paragraph, "Text")),
         ["substituted-characters"] = s => Write(s, DefaultFonts.Regular,
@@ -20,6 +23,29 @@ internal static class AwkwardDocuments
             (StructureType.Paragraph, "Invisible \u3164 end"), (StructureType.Paragraph, "Other scripts: 漢字 \U000F0000 عميل \uE000")),
         ["table"] = WriteTable,
     };
+
+    private static void WriteImages(Stream stream)
+    {
+        var photo = ImageRenderingTests.FourColors();
+        var profile = Core.Resources.Read("sRGB-v2-magic.icc");
+        byte[][] files =
+        [
+            photo, [.. photo[..2], .. TestImages.Orientation(6, isLittleEndian: true), .. photo[2..]],
+            TestImages.Png("basn0g08"), TestImages.Png("basn4a08"), TestImages.Png("basn6a16"), TestImages.Png("tbbn3p08"),
+            TestImages.BuildPng(1, 1, 6, [0, 9, 9, 9, 100], ("iCCP", [.. "Name\0\0"u8, .. TestImages.Compress(profile)])),
+        ];
+        var document = new DocumentWriter(stream, SampleDocuments.Properties("Images", "en"));
+        var page = document.BeginPage(400, 300);
+        foreach (var (i, file) in files.Index())
+        {
+            var figure = document.Root.AddChild(StructureType.Figure);
+            figure.Description = $"Picture {i}";
+            page.DrawImage(figure, RasterImage.Load(file), 20 + 50 * i, 20, 40, 40);
+        }
+        page.Decoration = DecorationKind.Header;
+        page.DrawImage(null, RasterImage.Load(photo), 20, 200, 40, 40);
+        document.Finish();
+    }
 
     private static void WriteLanguages(Stream stream)
     {

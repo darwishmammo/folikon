@@ -1,4 +1,5 @@
 using Folikon.Core.Fonts;
+using Folikon.Core.Images;
 using Folikon.Core.Objects;
 using Folikon.Core.Text;
 
@@ -17,15 +18,17 @@ internal enum DecorationKind { Layout, Header, Footer }
 internal sealed class PageCanvas
 {
     private readonly Func<FontFace, (string Name, EmbeddedFont Font)> _findFont;
-    private readonly SortedDictionary<string, PdfReference> _fonts = new(StringComparer.Ordinal);
+    private readonly Func<RasterImage, (string Name, PdfReference Reference)> _findImage;
+    private readonly SortedDictionary<string, PdfReference> _fonts = new(StringComparer.Ordinal), _images = new(StringComparer.Ordinal);
     private readonly List<StructureElement> _contentOwners = [];
     private readonly StructureElement _root;
     private readonly double _height;
     private readonly int _pageIndex;
 
-    internal PageCanvas(int pageIndex, double width, double height, StructureElement root, Func<FontFace, (string Name, EmbeddedFont Font)> findFont)
+    internal PageCanvas(int pageIndex, double width, double height, StructureElement root, Func<FontFace, (string Name, EmbeddedFont Font)> findFont,
+        Func<RasterImage, (string Name, PdfReference Reference)> findImage)
     {
-        (_pageIndex, Width, _height, _root, _findFont) = (pageIndex, width, height, root, findFont);
+        (_pageIndex, Width, _height, _root, _findFont, _findImage) = (pageIndex, width, height, root, findFont, findImage);
     }
 
     public double Width { get; }
@@ -36,6 +39,7 @@ internal sealed class PageCanvas
 
     internal PdfOutput Content { get; } = new();
     internal IReadOnlyDictionary<string, PdfReference> Fonts => _fonts;
+    internal IReadOnlyDictionary<string, PdfReference> Images => _images;
 
     /// <summary>For each piece of tagged content, by number, the element it belongs to.</summary>
     internal IReadOnlyList<StructureElement> ContentOwners => _contentOwners;
@@ -47,16 +51,53 @@ internal sealed class PageCanvas
     {
         if (element.Type == StructureType.Document)
             throw new ArgumentException("Text cannot be added to the document itself. Add a heading or paragraph with AddChild and draw into that.", nameof(element));
-        if (!element.IsInSameDocumentAs(_root))
-            throw new ArgumentException("This element belongs to another document. Add it with AddChild on an element of the document that this page belongs to.", nameof(element));
+        CheckDocument(element);
         CheckNotFinished();
         var text = Prepare(x, y, size, run);
-        var id = _contentOwners.Count;
-        Operator("BDC", new PdfName(element.Tag), new PdfDictionary { ["MCID"] = new PdfInteger(id) });
+        BeginContent(element);
         WriteText(x, y, size, color, text);
         Operator("EMC");
-        _contentOwners.Add(element);
-        element.AddContent(_pageIndex, id);
+    }
+
+    /// <summary>Draws an image. Without a figure it is decoration, which screen readers skip.</summary>
+    public void DrawImage(StructureElement? figure, RasterImage image, double x, double y, double width, double height)
+    {
+        if (figure is not null && figure.Type != StructureType.Figure)
+            throw new ArgumentException("An image needs an element of the type Figure, or none if it is decoration.", nameof(figure));
+        if (figure is not null) CheckDocument(figure);
+        CheckNotFinished();
+        CheckPlace(x, y);
+        CheckSize(width, nameof(width));
+        CheckSize(height, nameof(height));
+        var (name, reference) = _findImage(image);
+        _images[name] = reference;
+
+        double left = x, bottom = _height - y - height, right = x + width, top = _height - y;
+        if (figure is null) BeginDecoration();
+        else
+        {
+            BeginContent(figure);
+            figure.Bounds = (left, bottom, right, top);
+        }
+        // An image is a square with sides of 1, which this maps to its place: where its bottom right, top left and
+        // bottom left corners go. Photos can be stored turned or mirrored.
+        ((double X, double Y) across, (double X, double Y) up, (double X, double Y) origin) = (image.Jpeg?.Orientation ?? 1) switch
+        {
+            2 => ((left, bottom), (right, top), (right, bottom)),
+            3 => ((left, top), (right, bottom), (right, top)),
+            4 => ((right, top), (left, bottom), (left, top)),
+            5 => ((right, bottom), (left, top), (right, top)),
+            6 => ((left, bottom), (right, top), (left, top)),
+            7 => ((left, top), (right, bottom), (left, bottom)),
+            8 => ((right, top), (left, bottom), (right, bottom)),
+            _ => ((right, bottom), (left, top), (left, bottom)),
+        };
+        Operator("q");
+        Operator("cm", new PdfReal(across.X - origin.X), new PdfReal(across.Y - origin.Y), new PdfReal(up.X - origin.X), new PdfReal(up.Y - origin.Y),
+            new PdfReal(origin.X), new PdfReal(origin.Y));
+        Operator("Do", new PdfName(name));
+        Operator("Q");
+        Operator("EMC");
     }
 
     /// <summary>Draws text that screen readers skip, such as page numbers.</summary>
@@ -81,6 +122,20 @@ internal sealed class PageCanvas
         Operator("re", new PdfReal(x), new PdfReal(_height - y - height), new PdfReal(width), new PdfReal(height));
         Operator("f");
         Operator("EMC");
+    }
+
+    private void CheckDocument(StructureElement element)
+    {
+        if (!element.IsInSameDocumentAs(_root))
+            throw new ArgumentException("This element belongs to another document. Add it with AddChild on an element of the document that this page belongs to.", nameof(element));
+    }
+
+    private void BeginContent(StructureElement element)
+    {
+        var id = _contentOwners.Count;
+        Operator("BDC", new PdfName(element.Tag), new PdfDictionary { ["MCID"] = new PdfInteger(id) });
+        _contentOwners.Add(element);
+        element.AddContent(_pageIndex, id);
     }
 
     private void BeginDecoration()

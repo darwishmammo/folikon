@@ -1,0 +1,65 @@
+namespace Folikon.Core.Images;
+
+/// <summary>The five ways in which PNG and PDF store a row of pixels as differences from its neighbours.</summary>
+internal static class PngFilter
+{
+    private const int Kinds = 5;
+
+    /// <summary>Puts the number of a filter before each row, choosing the one that leaves the smallest differences.</summary>
+    public static byte[] Apply(ReadOnlySpan<byte> pixels, int rowSize, int pixelSize)
+    {
+        var rows = pixels.Length / rowSize;
+        var result = new byte[rows * (rowSize + 1)];
+        ReadOnlySpan<byte> above = new byte[rowSize];
+        var attempt = new byte[rowSize];
+        for (var row = 0; row < rows; row++)
+        {
+            var current = pixels.Slice(row * rowSize, rowSize);
+            var target = result.AsSpan(row * (rowSize + 1), rowSize + 1);
+            var smallest = long.MaxValue;
+            for (byte filter = 0; filter < Kinds; filter++)
+            {
+                long sum = 0;
+                for (var i = 0; i < rowSize && sum < smallest; i++)
+                {
+                    attempt[i] = (byte)(current[i] - Predict(filter, current, above, i, pixelSize));
+                    sum += Math.Abs((int)(sbyte)attempt[i]);
+                }
+                if (sum >= smallest) continue;
+                smallest = sum;
+                target[0] = filter;
+                attempt.CopyTo(target[1..]);
+            }
+            above = current;
+        }
+        return result;
+    }
+
+    /// <summary>Restores a row in place. Returns false if the filter does not exist.</summary>
+    public static bool Remove(byte filter, Span<byte> row, ReadOnlySpan<byte> above, int pixelSize)
+    {
+        if (filter >= Kinds) return false;
+        for (var i = 0; i < row.Length; i++) row[i] += (byte)Predict(filter, row, above, i, pixelSize);
+        return true;
+    }
+
+    private static int Predict(byte filter, ReadOnlySpan<byte> row, ReadOnlySpan<byte> above, int i, int pixelSize)
+    {
+        if (filter == 0) return 0;
+        int left = i >= pixelSize ? row[i - pixelSize] : 0, up = above[i];
+        return filter switch
+        {
+            1 => left,
+            2 => up,
+            3 => (left + up) / 2,
+            _ => Closest(left, up, i >= pixelSize ? above[i - pixelSize] : 0),
+        };
+    }
+
+    /// <summary>The neighbour closest to the value that a straight colour gradient would give.</summary>
+    private static int Closest(int left, int up, int corner)
+    {
+        int toLeft = Math.Abs(up - corner), toUp = Math.Abs(left - corner), toCorner = Math.Abs(left + up - 2 * corner);
+        return toLeft <= toUp && toLeft <= toCorner ? left : toUp <= toCorner ? up : corner;
+    }
+}

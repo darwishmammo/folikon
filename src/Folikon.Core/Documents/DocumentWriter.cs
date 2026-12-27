@@ -1,5 +1,6 @@
 using Folikon.Core.Files;
 using Folikon.Core.Fonts;
+using Folikon.Core.Images;
 using Folikon.Core.Objects;
 
 namespace Folikon.Core.Documents;
@@ -20,6 +21,7 @@ internal sealed class DocumentWriter
     private readonly List<PdfReference> _pages = [];
     private readonly List<IReadOnlyList<StructureElement>> _contentOwners = [];
     private readonly Dictionary<FontFace, (string Name, EmbeddedFont Font)> _fonts = [];
+    private readonly EmbeddedImages _images;
     private PageCanvas? _page;
     private bool _finished;
 
@@ -31,6 +33,7 @@ internal sealed class DocumentWriter
         _properties = properties;
         _file = new PdfFileWriter(_output);
         _pageTree = _file.Reserve();
+        _images = new EmbeddedImages(_file);
     }
 
     /// <summary>The element that all headings and paragraphs belong to.</summary>
@@ -46,7 +49,7 @@ internal sealed class DocumentWriter
         CheckSize(width, nameof(width));
         CheckSize(height, nameof(height));
         EndPage();
-        return _page = new PageCanvas(_pages.Count, width, height, Root, FindFont);
+        return _page = new PageCanvas(_pages.Count, width, height, Root, FindFont, _images.Find);
     }
 
     /// <summary>Sends all finished pages to the stream. The current page can still be drawn on.</summary>
@@ -97,12 +100,19 @@ internal sealed class DocumentWriter
         canvas.Content.FlushTo(content);
         var fonts = new PdfDictionary();
         foreach (var (name, reference) in canvas.Fonts) fonts[name] = reference;
+        var resources = new PdfDictionary { ["Font"] = fonts };
+        if (canvas.Images.Count > 0)
+        {
+            var images = new PdfDictionary();
+            foreach (var (name, reference) in canvas.Images) images[name] = reference;
+            resources["XObject"] = images;
+        }
         var page = new PdfDictionary
         {
             ["Type"] = new PdfName("Page"),
             ["Parent"] = _pageTree,
             ["MediaBox"] = new PdfArray(new PdfInteger(0), new PdfInteger(0), new PdfReal(canvas.Width), new PdfReal(canvas.Height)),
-            ["Resources"] = new PdfDictionary { ["Font"] = fonts },
+            ["Resources"] = resources,
             ["Contents"] = _file.AddCompressed(new PdfDictionary(), content.ToArray()),
         };
         if (canvas.ContentOwners.Count > 0) page["StructParents"] = new PdfInteger(_pages.Count);

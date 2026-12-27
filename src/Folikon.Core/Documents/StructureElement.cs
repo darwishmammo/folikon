@@ -55,6 +55,9 @@ internal sealed class StructureElement
 
     public HeaderScope Scope { get; set; }
 
+    /// <summary>Where a picture is on its page, in PDF coordinates: left, bottom, right, top.</summary>
+    internal (double Left, double Bottom, double Right, double Top)? Bounds { get; set; }
+
     /// <summary>True if nothing was drawn for this element or the ones inside it.</summary>
     internal bool IsEmpty => _items.All(i => i.Child is { IsEmpty: true });
 
@@ -106,9 +109,18 @@ internal sealed class StructureElement
             throw new DocumentException($"The description of the picture on page {page} is too long: {Description.Length} characters. The archiving standard allows 32,767 bytes. Use a shorter description, and put long explanations into the text.");
     }
 
-    /// <summary>What programs need to know about a table cell, or null if there is nothing to say.</summary>
+    /// <summary>What programs need to know about a table cell or picture, or null if there is nothing to say.</summary>
     internal PdfDictionary? Attributes()
     {
+        if (Type == StructureType.Figure && Bounds is { } b)
+        {
+            return new PdfDictionary
+            {
+                ["O"] = new PdfName("Layout"),
+                ["Placement"] = new PdfName("Block"),
+                ["BBox"] = new PdfArray(new PdfReal(b.Left), new PdfReal(b.Bottom), new PdfReal(b.Right), new PdfReal(b.Top)),
+            };
+        }
         if (Type is not (StructureType.HeaderCell or StructureType.Cell)) return null;
         var attributes = new PdfDictionary { ["O"] = new PdfName("Table") };
         if (Type == StructureType.HeaderCell) attributes["Scope"] = new PdfName(Scope == HeaderScope.Row ? "Row" : "Column");

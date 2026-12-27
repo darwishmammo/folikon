@@ -135,7 +135,7 @@ internal static class PngDecoder
                 for (var row = 0; row < rows; row++)
                 {
                     zlib.ReadExactly(current);
-                    RemoveFilter(current[0], current.AsSpan(1), previous, pixelSize);
+                    if (!PngFilter.Remove(current[0], current.AsSpan(1), previous, pixelSize)) throw Damaged("it uses an unknown filter");
                     reader.Read(current.AsSpan(1), columns, (y + row * stepY) * header.Width + x, stepX);
                     current.AsSpan(1).CopyTo(previous);
                 }
@@ -145,30 +145,6 @@ internal static class PngDecoder
         catch (Exception e) when (e is InvalidDataException or IOException) { throw Damaged("its pixels cannot be unpacked"); }
 
         static int Count(int size, int start, int step) => (size - start + step - 1) / step;
-    }
-
-    private static void RemoveFilter(byte filter, Span<byte> row, ReadOnlySpan<byte> above, int pixelSize)
-    {
-        for (var i = 0; i < row.Length; i++)
-        {
-            int left = i >= pixelSize ? row[i - pixelSize] : 0, up = above[i], corner = i >= pixelSize ? above[i - pixelSize] : 0;
-            row[i] += (byte)(filter switch
-            {
-                0 => 0,
-                1 => left,
-                2 => up,
-                3 => (left + up) / 2,
-                4 => Closest(left, up, corner),
-                _ => throw Damaged("it uses an unknown filter"),
-            });
-        }
-    }
-
-    /// <summary>The neighbour closest to the value that a straight colour gradient would give.</summary>
-    private static int Closest(int left, int up, int corner)
-    {
-        int toLeft = Math.Abs(up - corner), toUp = Math.Abs(left - corner), toCorner = Math.Abs(left + up - 2 * corner);
-        return toLeft <= toUp && toLeft <= toCorner ? left : toUp <= toCorner ? up : corner;
     }
 
     private static uint Checksum(ReadOnlySpan<byte> data)

@@ -14,9 +14,13 @@ internal sealed class RasterImage
 {
     private RasterImage(ReadOnlyMemory<byte> file) => ContentHash = Convert.ToHexString(SHA256.HashData(file.Span));
 
+    /// <summary>The size as shown, after any rotation.</summary>
     public required int Width { get; init; }
+
+    /// <inheritdoc cref="Width"/>
     public required int Height { get; init; }
     public PixelData? Pixels { get; private init; }
+    public JpegData? Jpeg { get; private init; }
 
     /// <summary>A checked ICC profile, or null if the colours are sRGB.</summary>
     public byte[]? ColorProfile { get; private init; }
@@ -35,6 +39,12 @@ internal sealed class RasterImage
         {
             var png = PngDecoder.Decode(data);
             return new(file) { Width = png.Width, Height = png.Height, Pixels = png.Pixels, ColorProfile = Images.ColorProfile.Check(png.ColorProfile, png.Pixels.Channels, report) };
+        }
+        if (JpegReader.IsJpeg(data))
+        {
+            var (jpeg, profile) = JpegReader.Read(data);
+            var (width, height) = jpeg.IsOnItsSide ? (jpeg.StoredHeight, jpeg.StoredWidth) : (jpeg.StoredWidth, jpeg.StoredHeight);
+            return new(file) { Width = width, Height = height, Jpeg = jpeg, ColorProfile = Images.ColorProfile.Check(profile, jpeg.Channels, report) };
         }
         throw new ImageException(FormatOf(data) is { } format
             ? $"This is a {format} file, which Folikon cannot read. Convert it to PNG or JPEG."

@@ -1,16 +1,19 @@
 <Solution>
   <Folder Name="/eng/">
     <Project Path="eng/CultureTables/CultureTables.csproj" />
+    <Project Path="eng/InvoiceCodes/InvoiceCodes.csproj" />
     <Project Path="eng/UnicodeTables/UnicodeTables.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Folikon.Core/Folikon.Core.csproj" />
     <Project Path="src/Folikon/Folikon.csproj" />
+    <Project Path="src/Folikon.EInvoice/Folikon.EInvoice.csproj" />
     <Project Path="src/Folikon.Layout/Folikon.Layout.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Folikon.Conformance.Tests/Folikon.Conformance.Tests.csproj" />
     <Project Path="tests/Folikon.Core.Tests/Folikon.Core.Tests.csproj" />
+    <Project Path="tests/Folikon.EInvoice.Tests/Folikon.EInvoice.Tests.csproj" />
     <Project Path="tests/Folikon.Layout.Tests/Folikon.Layout.Tests.csproj" />
     <Project Path="tests/Folikon.Smoke/Folikon.Smoke.csproj" />
     <Project Path="tests/Folikon.Tests/Folikon.Tests.csproj" />

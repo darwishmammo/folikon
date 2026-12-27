@@ -1,0 +1,76 @@
+namespace Folikon.EInvoice;
+
+/// <summary>What kind of document it is (BT-3).</summary>
+public enum InvoiceKind
+{
+    /// <summary>The buyer has to pay (380).</summary>
+    Invoice,
+
+    /// <summary>
+    /// The buyer gets money back (381). The amounts are positive, as on the invoice that is credited, and
+    /// <see cref="Invoice.PrecedingInvoices"/> should name it.
+    /// </summary>
+    CreditNote,
+}
+
+/// <summary>
+/// An invoice. The page and the data for the buyer's software are both made from this object, so they always agree.
+/// It cannot be changed, only copied with changes: <c>invoice with { Number = "2026-118" }</c>.
+/// </summary>
+/// <remarks>The numbers in brackets, such as BT-1, are those of the European standard EN 16931.</remarks>
+public sealed record Invoice
+{
+    /// <summary>What kind of document it is. Without it, it is an invoice (BT-3).</summary>
+    public InvoiceKind Kind { get; init => field = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(Kind), value, "This is not one of the kinds."); }
+
+    /// <summary>The number, which must be different for each invoice (BT-1).</summary>
+    public required string Number { get; init => field = Given.Text(value); }
+
+    /// <summary>The date of the invoice (BT-2).</summary>
+    public required DateOnly Date { get; init; }
+
+    /// <summary>The language and country, such as "de-DE" or "fr-BE". It decides on texts and formats, not on taxes.</summary>
+    public required string Culture { get; init => field = Given.Text(value); }
+
+    /// <summary>The currency of all amounts, as a code from ISO 4217 (BT-5). Without it, it is the euro.</summary>
+    public string Currency { get; init => field = Given.Code(value); } = "EUR";
+
+    /// <summary>Who sends the invoice (BG-4).</summary>
+    public required Seller Seller { get; init => field = Given.NotNull(value); }
+
+    /// <summary>Who receives the invoice (BG-7).</summary>
+    public required Buyer Buyer { get; init => field = Given.NotNull(value); }
+
+    /// <summary>What was sold (BG-25).</summary>
+    public required IReadOnlyList<InvoiceLine> Lines { get; init => field = Given.List(value); }
+
+    /// <summary>When it was delivered (BT-72).</summary>
+    public DateOnly? DeliveryDate { get; init; }
+
+    /// <summary>The period that the invoice covers, for example for rent (BG-14).</summary>
+    public Period? Period { get; init; }
+
+    /// <summary>Where it was delivered, if that is not the buyer's address (BG-13).</summary>
+    public DeliveryPlace? DeliveryPlace { get; init; }
+
+    /// <summary>Discounts on the whole invoice (BG-20).</summary>
+    public IReadOnlyList<Adjustment> Discounts { get; init => field = Given.List(value); } = [];
+
+    /// <summary>Extra charges on the whole invoice, such as shipping (BG-21).</summary>
+    public IReadOnlyList<Adjustment> Charges { get; init => field = Given.List(value); } = [];
+
+    /// <summary>What the buyer has already paid, including VAT (BT-113).</summary>
+    public decimal Prepaid { get; init; }
+
+    /// <summary>When and how to pay.</summary>
+    public Payment? Payment { get; init; }
+
+    /// <summary>Numbers that help the buyer to find what the invoice is about.</summary>
+    public References References { get; init => field = Given.NotNull(value); } = new();
+
+    /// <summary>Invoices that this one corrects, credits or follows (BG-3).</summary>
+    public IReadOnlyList<PrecedingInvoice> PrecedingInvoices { get; init => field = Given.List(value); } = [];
+
+    /// <summary>Other texts for the buyer (BG-1).</summary>
+    public IReadOnlyList<InvoiceNote> Notes { get; init => field = Given.List(value); } = [];
+}

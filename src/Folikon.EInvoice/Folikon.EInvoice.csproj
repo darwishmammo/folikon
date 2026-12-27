@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Folikon.EInvoice</PackageId>
+    <Description>Creates electronic invoices for Europe (Factur-X 1.10 / ZUGFeRD 2.6, EN 16931) as PDF files with the matching XML inside, checked before they are written. Pure C#, builds on Folikon.</Description>
+    <PackageTags>invoice;e-invoice;factur-x;zugferd;en16931;pdf;pdfa</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Only the public API of Folikon, because the two packages can have different versions. -->
+    <ProjectReference Include="../Folikon/Folikon.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Folikon.EInvoice.Tests" />
+  </ItemGroup>
+</Project>

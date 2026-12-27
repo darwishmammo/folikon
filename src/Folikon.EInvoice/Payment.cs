@@ -1,0 +1,39 @@
+namespace Folikon.EInvoice;
+
+/// <summary>When and how the invoice is paid.</summary>
+public sealed record Payment
+{
+    /// <summary>The last day for paying (BT-9).</summary>
+    public DateOnly? DueDate { get; init; }
+
+    /// <summary>Discounts for paying earlier, the earliest first. They become part of the payment terms (BT-20).</summary>
+    public IReadOnlyList<EarlyPayment> EarlyPayments { get; init => field = Given.List(value); } = [];
+
+    /// <summary>The payment terms in your own words (BT-20). Without them, Folikon describes the due date and discounts.</summary>
+    public string? Terms { get; init => field = Given.Optional(value); }
+
+    /// <summary>The account to pay into (BT-84). Spaces do not matter.</summary>
+    public string? Iban { get; init => field = Given.OptionalCode(value); }
+
+    /// <summary>The bank of the account (BT-86).</summary>
+    public string? Bic { get; init => field = Given.OptionalCode(value); }
+
+    /// <summary>Whose account it is, if that is not clear from the seller's name (BT-85).</summary>
+    public string? AccountName { get; init => field = Given.Optional(value); }
+
+    /// <summary>What the buyer should write into the transfer (BT-83). Without it, that is the number of the invoice.</summary>
+    public string? Reference { get; init => field = Given.Optional(value); }
+}
+
+/// <summary>A discount for paying early, in German "Skonto".</summary>
+/// <param name="Until">The last day for the discount.</param>
+/// <param name="Discount">The discount as a fraction: 0.02 for 2 %.</param>
+public sealed record EarlyPayment(DateOnly Until, decimal Discount)
+{
+    /// <summary>The discount as a fraction: 0.02 for 2 %.</summary>
+    public decimal Discount { get; init => field = Check(value); } = Check(Discount);
+
+    private static decimal Check(decimal value) => value is > 0 and < 1
+        ? value
+        : throw new ArgumentOutOfRangeException(nameof(Discount), value, "The discount is a fraction between 0 and 1: write 0.02m for 2 %.");
+}

@@ -243,7 +243,7 @@ Namespaces follow folders: `Folikon.Core.Objects`, `Folikon.Core.Fonts` and so o
   |---|---|---|
   | `NotoSans-Regular.ttf` | `raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSans/hinted/ttf/` | `478c558ea716033c` |
   | `NotoSans-Bold.ttf` | same | `1df075a380fc7cb8` |
-  | `NotoSans-Italic.ttf` | same | `8be95ae8f9c6f46d` |
+  | `NotoSans-Italic.ttf` | same | `467e3f89eeca4108` |
   | `NotoSans-BoldItalic.ttf` | same | `1b602a9d6353be42` |
   | `OFL.txt` | `raw.githubusercontent.com/notofonts/latin-greek-cyrillic/main/OFL.txt` | |
   | `SourceSans3-Regular.otf` (tests only) and `LICENSE.md` | `raw.githubusercontent.com/adobe-fonts/source-sans/release/` (`OTF/` for the font) | `08df266400933d31` |

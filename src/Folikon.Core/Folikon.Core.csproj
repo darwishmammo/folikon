@@ -10,4 +10,7 @@
     <InternalsVisibleTo Include="Folikon.Conformance.Tests" />
     <InternalsVisibleTo Include="Folikon.Smoke" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets/Fonts/*.ttf" LogicalName="Folikon.Core.Assets.Fonts.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

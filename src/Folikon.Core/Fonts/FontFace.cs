@@ -1,0 +1,127 @@
+using System.Text;
+
+namespace Folikon.Core.Fonts;
+
+internal enum OutlineKind { TrueType, Cff }
+
+/// <summary>One font: its names, metrics, character map and tables. Never changes after loading, so threads can share it.</summary>
+internal sealed class FontFace
+{
+    private const uint HeadMagic = 0x5F0F3CF5;
+
+    private readonly CharacterMap _characters;
+    private readonly FontData _advances;
+    private readonly int _advanceCount;
+
+    private FontFace(SfntFile file)
+    {
+        File = file;
+        (FamilyName, PostScriptName) = ReadNames(file);
+
+        if (file.TryGetData("CFF2", out _))
+            throw new FontException($"The font '{FamilyName}' is a variable font in CFF2 format, which PDF cannot embed. Use a static .otf or .ttf version of it.");
+        Outlines = file.TryGetData("CFF ", out _) ? OutlineKind.Cff : OutlineKind.TrueType;
+
+        var head = file.Require("head");
+        if (head.U32(12) != HeadMagic) throw FontData.Damaged();
+        UnitsPerEm = head.U16(18);
+        if (UnitsPerEm is < 16 or > 16384) throw FontData.Damaged();
+        Bounds = (head.I16(36), head.I16(38), head.I16(40), head.I16(42));
+
+        GlyphCount = file.Require("maxp").U16(4);
+        if (GlyphCount == 0) throw FontData.Damaged();
+        if (Outlines == OutlineKind.TrueType)
+        {
+            file.Require("glyf");
+            file.Require("loca").Bytes(0, (GlyphCount + 1) * (head.I16(50) == 0 ? 2 : 4));
+        }
+
+        var hhea = file.Require("hhea");
+        (Ascender, Descender, LineGap) = (hhea.I16(4), hhea.I16(6), hhea.I16(8));
+        _advanceCount = hhea.U16(34);
+        _advances = file.Require("hmtx");
+        if (_advanceCount == 0) throw FontData.Damaged();
+        _advances.Bytes(0, _advanceCount * 4);
+
+        (Weight, CapHeight, CanSubset) = (400, UnitsPerEm * 7 / 10, true);
+        if (file.TryGetData("OS/2", out var os2))
+        {
+            Weight = os2.U16(4);
+            CanSubset = CheckEmbeddingRights(os2.U16(8));
+            var usesTypographicMetrics = (os2.U16(62) & 0x80) != 0;
+            if (usesTypographicMetrics) (Ascender, Descender, LineGap) = (os2.I16(68), os2.I16(70), os2.I16(72));
+            if (os2.U16(0) >= 2 && os2.I16(88) > 0) CapHeight = os2.I16(88);
+        }
+        if (file.TryGetData("post", out var post))
+        {
+            ItalicAngle = (int)post.U32(4) / 65536.0;
+            IsFixedPitch = post.U32(12) != 0;
+        }
+        _characters = CharacterMap.Load(file.Require("cmap"));
+    }
+
+    public SfntFile File { get; }
+    public OutlineKind Outlines { get; }
+
+    /// <summary>False if the font's licence settings require embedding it whole.</summary>
+    public bool CanSubset { get; }
+
+    public string FamilyName { get; }
+    public string PostScriptName { get; }
+    public int UnitsPerEm { get; }
+    public int GlyphCount { get; }
+    public int Ascender { get; }
+    public int Descender { get; }
+    public int LineGap { get; }
+    public int CapHeight { get; }
+    public int Weight { get; }
+    public double ItalicAngle { get; }
+    public bool IsFixedPitch { get; }
+    public (int XMin, int YMin, int XMax, int YMax) Bounds { get; }
+
+    /// <summary>Reads a .ttf, .otf or .ttc file. Variable TrueType fonts use their default instance.</summary>
+    public static FontFace Load(ReadOnlyMemory<byte> data, int collectionIndex = 0) => new(SfntFile.Parse(data, collectionIndex));
+
+    /// <summary>The glyph for a code point, or 0 if the font does not have it.</summary>
+    public ushort GetGlyph(int codePoint)
+    {
+        var glyph = _characters.Find(codePoint);
+        return glyph < GlyphCount ? (ushort)glyph : (ushort)0;
+    }
+
+    /// <summary>The glyph's width in font units.</summary>
+    public int GetAdvance(ushort glyph) => _advances.U16(4 * Math.Min((int)glyph, _advanceCount - 1));
+
+    private bool CheckEmbeddingRights(ushort fsType)
+    {
+        const int kindMask = 0x000F, restricted = 0x0002, noSubsetting = 0x0100, bitmapsOnly = 0x0200;
+        if ((fsType & kindMask) == restricted || (fsType & bitmapsOnly) != 0)
+            throw new FontException($"The licence settings of the font '{FamilyName}' do not allow a document to embed it. Folikon must embed every font, so use another font or a version that allows embedding.");
+        return (fsType & noSubsetting) == 0;
+    }
+
+    private static (string Family, string PostScript) ReadNames(SfntFile file)
+    {
+        string? family = null, postScript = null;
+        if (file.TryGetData("name", out var names))
+        {
+            int count = names.U16(2), texts = names.U16(4);
+            for (var i = 0; i < count; i++)
+            {
+                var record = 6 + i * 12;
+                var id = names.U16(record + 6);
+                if (id is not (1 or 6)) continue;
+                var (platform, language) = (names.U16(record), names.U16(record + 4));
+                var bytes = names.Bytes(texts + names.U16(record + 10), names.U16(record + 8));
+                var text = platform == 1 ? Encoding.Latin1.GetString(bytes) : Encoding.BigEndianUnicode.GetString(bytes);
+                // Prefer the US English Windows name; otherwise keep the first one found.
+                var isPreferred = platform == 3 && language == 0x409;
+                if (id == 1 && (family is null || isPreferred)) family = text;
+                if (id == 6 && (postScript is null || isPreferred)) postScript = text;
+            }
+        }
+        family = string.IsNullOrWhiteSpace(family) ? "Unnamed" : family;
+        postScript = string.Concat((postScript ?? family).Where(c => c is > ' ' and < (char)127 && !"()<>[]{}/%#".Contains(c)));
+        return (family, postScript.Length == 0 ? "Unnamed" : postScript);
+    }
+}

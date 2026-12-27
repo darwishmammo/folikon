@@ -10,4 +10,7 @@
     <Compile Include="../Shared/**/*.cs" LinkBase="Shared" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../src/Folikon.Core/Assets/Fonts/*.ttf;../assets/*.otf" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

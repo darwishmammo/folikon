@@ -73,4 +73,8 @@ public sealed record Invoice
 
     /// <summary>Other texts for the buyer (BG-1).</summary>
     public IReadOnlyList<InvoiceNote> Notes { get; init => field = Given.List(value); } = [];
+
+    /// <summary>Calculates all amounts.</summary>
+    /// <exception cref="InvoiceException">A fixed discount or charge on the invoice does not say which VAT applies to it, although there are several.</exception>
+    public InvoiceTotals GetTotals() => InvoiceTotals.Of(this);
 }

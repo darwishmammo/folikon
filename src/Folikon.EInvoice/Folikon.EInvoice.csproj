@@ -10,6 +10,8 @@
   <ItemGroup>
     <!-- Only the public API of Folikon, because the two packages can have different versions. -->
     <ProjectReference Include="../Folikon/Folikon.csproj" />
+    <!-- Part of the Folikon package. It has the public exception types. -->
+    <ProjectReference Include="../Folikon.Core/Folikon.Core.csproj" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Folikon.EInvoice.Tests" />

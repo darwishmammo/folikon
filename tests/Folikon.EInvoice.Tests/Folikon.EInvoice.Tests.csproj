@@ -5,6 +5,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Folikon.EInvoice/Folikon.EInvoice.csproj" />
+    <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
     <Compile Include="../Folikon.Core.Tests/PdfInspector.cs" LinkBase="Shared" />
     <Using Include="Xunit" />
   </ItemGroup>

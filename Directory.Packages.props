@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Test projects only. Folikon.Core must not reference any package. -->
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <PackageVersion Include="HarfBuzzSharp" Version="15.0.0.100" />
+    <PackageVersion Include="HarfBuzzSharp.NativeAssets.Linux" Version="15.0.0.100" />
+    <PackageVersion Include="PdfPig" Version="0.1.16" />
+    <PackageVersion Include="PDFtoImage" Version="6.1.0" />
+  </ItemGroup>
+</Project>

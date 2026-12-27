@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Folikon.Core</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Ships inside the Folikon package from stage 2 on. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Folikon.Core.Tests" />
+    <InternalsVisibleTo Include="Folikon.Conformance.Tests" />
+    <InternalsVisibleTo Include="Folikon.Smoke" />
+  </ItemGroup>
+</Project>

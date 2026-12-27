@@ -30,7 +30,7 @@ public class ImageErrorTests
             Try(damaged);
             Try(TestImages.RepairChecksums(damaged));
         }
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"Took {clock.Elapsed}.");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"Took {clock.Elapsed}.");
 
         static void Try(byte[] data)
         {

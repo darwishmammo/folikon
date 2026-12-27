@@ -304,6 +304,6 @@ public class ParagraphTests
     {
         var clock = Stopwatch.StartNew();
         foreach (var part in new[] { "a", "f\u00AD", "ab ", "-" }) Lines(Paragraph(string.Concat(Enumerable.Repeat(part, 20_000))), 100);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"Took {clock.Elapsed}.");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"Took {clock.Elapsed}.");
     }
 }

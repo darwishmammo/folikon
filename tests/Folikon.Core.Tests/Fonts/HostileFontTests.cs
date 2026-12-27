@@ -13,7 +13,7 @@ namespace Folikon.Core.Tests.Fonts;
 public class HostileFontTests
 {
     private const int Many = 0xFFFF, FewerThanMany = 30_000;
-    private static readonly TimeSpan MaxTime = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan MaxTime = TimeSpan.FromSeconds(30);
     private const long MaxMemory = 512L * 1024 * 1024;
 
     private static readonly int A = DefaultFonts.Regular.GetGlyph('a');

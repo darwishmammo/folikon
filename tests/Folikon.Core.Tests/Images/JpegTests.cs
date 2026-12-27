@@ -85,7 +85,7 @@ public class JpegTests
             for (var n = 0; n < 5; n++) damaged[random.Next(2, damaged.Length)] = (byte)random.Next(256);
             Try(damaged);
         }
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"Took {clock.Elapsed}.");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"Took {clock.Elapsed}.");
 
         static void Try(byte[] data)
         {

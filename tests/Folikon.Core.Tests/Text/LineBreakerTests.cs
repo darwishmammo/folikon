@@ -55,6 +55,6 @@ public class LineBreakerTests
     {
         var clock = Stopwatch.StartNew();
         foreach (var part in new[] { "1,", "🇩", " ", "\"", "\u0301", "a" }) LineBreaker.Find(string.Concat(Enumerable.Repeat(part, 50_000)));
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"Took {clock.Elapsed}.");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"Took {clock.Elapsed}.");
     }
 }

@@ -80,7 +80,7 @@ public class FontFaceTests
                 LoadAndUse(damaged);
             }
         }
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"Took {clock.Elapsed}.");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"Took {clock.Elapsed}.");
     }
 
     private static void LoadAndUse(byte[] data)

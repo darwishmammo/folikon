@@ -9,6 +9,8 @@ Folikon itself is MIT-licensed. It includes the following material under its own
   [OFL.txt](src/Folikon.Core/Assets/Fonts/OFL.txt). The files are unmodified.
 - **Unicode Character Database** 17.0.0, as tables in `UnicodeData.g.cs`. Unicode License v3, see
   [UNICODE-LICENSE.txt](src/Folikon.Core/Text/UNICODE-LICENSE.txt).
+- **sRGB colour profile** (`sRGB-v2-magic.icc`) from Compact ICC Profiles by Clinton Ingram
+  (https://github.com/saucecontrol/Compact-ICC-Profiles). CC0 1.0, public domain.
 
 ## Used only by the tests
 

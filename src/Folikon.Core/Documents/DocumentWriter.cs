@@ -1,0 +1,211 @@
+using Folikon.Core.Files;
+using Folikon.Core.Fonts;
+using Folikon.Core.Objects;
+
+namespace Folikon.Core.Documents;
+
+/// <summary>
+/// Writes a tagged document that conforms to PDF/A-3a and PDF/UA-1. Pages can be sent to the
+/// stream as soon as they are finished, so long documents do not have to fit in memory.
+/// </summary>
+internal sealed class DocumentWriter
+{
+    private const double MaxPageSize = 14400; // points, the limit of the PDF standard
+
+    private readonly Stream _stream;
+    private readonly DocumentProperties _properties;
+    private readonly PdfOutput _output = new();
+    private readonly PdfFileWriter _file;
+    private readonly PdfReference _pageTree;
+    private readonly List<PdfReference> _pages = [];
+    private readonly List<IReadOnlyList<StructureElement>> _contentOwners = [];
+    private readonly Dictionary<FontFace, (string Name, EmbeddedFont Font)> _fonts = [];
+    private PageCanvas? _page;
+    private bool _finished;
+
+    /// <summary>The stream only has to accept data. It is never asked for its position and stays open.</summary>
+    public DocumentWriter(Stream stream, DocumentProperties properties)
+    {
+        properties.Validate();
+        _stream = stream;
+        _properties = properties;
+        _file = new PdfFileWriter(_output);
+        _pageTree = _file.Reserve();
+    }
+
+    /// <summary>The element that all headings and paragraphs belong to.</summary>
+    public StructureElement Root { get; } = new(StructureType.Document);
+
+    /// <summary>Bytes waiting to be sent to the stream.</summary>
+    internal int BufferedBytes => _output.BufferedBytes;
+
+    /// <summary>Starts a page and finishes the one before it. Sizes are in points; A4 is 595.28 by 841.89.</summary>
+    public PageCanvas BeginPage(double width, double height)
+    {
+        CheckNotFinished();
+        CheckSize(width, nameof(width));
+        CheckSize(height, nameof(height));
+        EndPage();
+        return _page = new PageCanvas(_pages.Count, width, height, FindFont);
+    }
+
+    /// <summary>Sends all finished pages to the stream. The current page can still be drawn on.</summary>
+    public void Flush() => _output.FlushTo(_stream);
+
+    /// <inheritdoc cref="Flush"/>
+    public Task FlushAsync(CancellationToken ct) => _output.FlushToAsync(_stream, ct);
+
+    /// <summary>Completes the document. The stream stays open.</summary>
+    public void Finish()
+    {
+        WriteEnd();
+        Flush();
+    }
+
+    /// <inheritdoc cref="Finish"/>
+    public Task FinishAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        WriteEnd();
+        return FlushAsync(ct);
+    }
+
+    private void CheckNotFinished()
+    {
+        if (_finished) throw new InvalidOperationException("The document is already finished. Create a new one for more pages.");
+    }
+
+    private static void CheckSize(double size, string name)
+    {
+        if (!(size > 0 && size <= MaxPageSize))
+            throw new ArgumentOutOfRangeException(name, size, $"A page side must be more than 0 and at most {MaxPageSize} points (5 metres).");
+    }
+
+    private (string Name, EmbeddedFont Font) FindFont(FontFace face)
+    {
+        if (!_fonts.TryGetValue(face, out var font))
+            _fonts[face] = font = ($"F{_fonts.Count + 1}", new EmbeddedFont(face, _file));
+        return font;
+    }
+
+    private void EndPage()
+    {
+        if (_page is not { } canvas) return;
+        canvas.IsFinished = true;
+
+        var content = new MemoryStream();
+        canvas.Content.FlushTo(content);
+        var fonts = new PdfDictionary();
+        foreach (var (name, reference) in canvas.Fonts) fonts[name] = reference;
+        var page = new PdfDictionary
+        {
+            ["Type"] = new PdfName("Page"),
+            ["Parent"] = _pageTree,
+            ["MediaBox"] = new PdfArray(new PdfInteger(0), new PdfInteger(0), new PdfReal(canvas.Width), new PdfReal(canvas.Height)),
+            ["Resources"] = new PdfDictionary { ["Font"] = fonts },
+            ["Contents"] = _file.AddCompressed(new PdfDictionary(), content.ToArray()),
+        };
+        if (canvas.ContentOwners.Count > 0) page["StructParents"] = new PdfInteger(_pages.Count);
+        _pages.Add(_file.Add(page));
+        _contentOwners.Add(canvas.ContentOwners);
+        _page = null;
+    }
+
+    private void WriteEnd()
+    {
+        CheckNotFinished();
+        EndPage();
+        if (_pages.Count == 0) throw new DocumentException("The document has no pages. Add some content before saving it.");
+        _finished = true;
+
+        _file.Write(_pageTree, new PdfDictionary
+        {
+            ["Type"] = new PdfName("Pages"),
+            ["Kids"] = new PdfArray(_pages),
+            ["Count"] = new PdfInteger(_pages.Count),
+        });
+        foreach (var (_, font) in _fonts.Values) font.Finish();
+
+        var catalog = _file.Add(new PdfDictionary
+        {
+            ["Type"] = new PdfName("Catalog"),
+            ["Pages"] = _pageTree,
+            ["Lang"] = PdfString.FromText(_properties.Language!),
+            ["MarkInfo"] = new PdfDictionary { ["Marked"] = new PdfBoolean(true) },
+            ["ViewerPreferences"] = new PdfDictionary { ["DisplayDocTitle"] = new PdfBoolean(true) },
+            ["StructTreeRoot"] = WriteStructure(),
+            ["Metadata"] = _file.Add(new PdfStream(new PdfDictionary { ["Type"] = new PdfName("Metadata"), ["Subtype"] = new PdfName("XML") },
+                XmpMetadata.BuildXmp(_properties))),
+            ["OutputIntents"] = new PdfArray(WriteOutputIntent()),
+        });
+        _file.Finish(catalog, _file.Add(XmpMetadata.BuildInfo(_properties)));
+    }
+
+    /// <summary>Says which kind of RGB the colours are, so that they look the same everywhere.</summary>
+    private PdfReference WriteOutputIntent() => _file.Add(new PdfDictionary
+    {
+        ["Type"] = new PdfName("OutputIntent"),
+        ["S"] = new PdfName("GTS_PDFA1"),
+        ["OutputConditionIdentifier"] = PdfString.FromText("sRGB"),
+        ["Info"] = PdfString.FromText("sRGB IEC61966-2.1"),
+        ["DestOutputProfile"] = _file.AddCompressed(new PdfDictionary { ["N"] = new PdfInteger(3) }, Resources.Read("sRGB-v2-magic.icc")),
+    });
+
+    private PdfReference WriteStructure()
+    {
+        var root = _file.Reserve();
+        var references = new Dictionary<StructureElement, PdfReference>();
+        var document = WriteElement(Root, root, references);
+
+        // Leads from the content of each page back to its element.
+        var byPage = new PdfArray();
+        foreach (var (page, owners) in _contentOwners.Index())
+        {
+            if (owners.Count == 0) continue;
+            byPage.Add(new PdfInteger(page));
+            byPage.Add(_file.Add(new PdfArray(owners.Select(o => references[o]))));
+        }
+        _file.Write(root, new PdfDictionary
+        {
+            ["Type"] = new PdfName("StructTreeRoot"),
+            ["K"] = document,
+            ["ParentTree"] = _file.Add(new PdfDictionary { ["Nums"] = byPage }),
+            ["ParentTreeNextKey"] = new PdfInteger(_pages.Count),
+        });
+        return root;
+    }
+
+    private PdfReference WriteElement(StructureElement element, PdfReference parent, Dictionary<StructureElement, PdfReference> references)
+    {
+        var reference = references[element] = _file.Reserve();
+        var firstPage = element.Items.Where(i => i.Child is null).Select(i => (int?)i.Page).FirstOrDefault();
+        var content = new PdfArray();
+        foreach (var item in element.Items)
+        {
+            if (item.Child is { } child)
+            {
+                if (!child.IsEmpty) content.Add(WriteElement(child, reference, references));
+            }
+            else if (item.Page == firstPage) content.Add(new PdfInteger(item.ContentId));
+            else
+            {
+                content.Add(new PdfDictionary
+                {
+                    ["Type"] = new PdfName("MCR"),
+                    ["Pg"] = _pages[item.Page],
+                    ["MCID"] = new PdfInteger(item.ContentId),
+                });
+            }
+        }
+        var dictionary = new PdfDictionary
+        {
+            ["Type"] = new PdfName("StructElem"),
+            ["S"] = new PdfName(element.Tag),
+            ["P"] = parent,
+        };
+        if (firstPage is { } page) dictionary["Pg"] = _pages[page];
+        dictionary["K"] = content;
+        _file.Write(reference, dictionary);
+        return reference;
+    }
+}

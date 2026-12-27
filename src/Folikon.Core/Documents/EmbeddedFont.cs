@@ -26,6 +26,10 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
 
     public IReadOnlyList<EncodedCluster> Encode(ShapedRun run)
     {
+        // Damage is reported here and not at the end, when most of the document may already have been sent.
+        foreach (var glyph in run.Glyphs)
+            if (!_texts.ContainsKey(glyph.GlyphId)) face.CheckOutline(glyph.GlyphId);
+
         var clusters = new List<EncodedCluster>();
         for (var start = 0; start < run.Glyphs.Count;)
         {
@@ -40,6 +44,12 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
     }
 
     public void Finish()
+    {
+        try { Write(); }
+        catch (FontException e) { throw face.Name(e); }
+    }
+
+    private void Write()
     {
         var name = face.CanSubset ? $"{NamePrefix()}+{face.PostScriptName}" : face.PostScriptName;
         var isCff = face.Outlines == OutlineKind.Cff;

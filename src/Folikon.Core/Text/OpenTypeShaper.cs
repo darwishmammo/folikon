@@ -12,6 +12,12 @@ internal sealed class OpenTypeShaper : ITextShaper
         if (direction != TextDirection.LeftToRight)
             throw new NotSupportedException("Right-to-left text is not supported in this version of Folikon.");
 
+        try { return Shape(text, font, language); }
+        catch (FontException e) { throw font.Name(e); }
+    }
+
+    private static ShapedRun Shape(string text, FontFace font, string language)
+    {
         var script = TextScript.Common;
         foreach (var rune in text.EnumerateRunes())
         {

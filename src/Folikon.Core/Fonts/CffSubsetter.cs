@@ -17,11 +17,19 @@ internal static class CffSubsetter
     /// <summary>Settings without references to names or offsets, which can be copied as they are.</summary>
     private static readonly int[] CopiedTopOperators = [5, 0x0C01, 0x0C02, 0x0C03, 0x0C04, 0x0C05, 0x0C06, FontMatrixOperator, 0x0C08];
 
-    public static byte[] Subset(FontFace font, IReadOnlySet<ushort> glyphs) => Subset(font.File.Require("CFF "), glyphs);
+    public static byte[] Subset(FontFace font, IReadOnlySet<ushort> glyphs) => Subset(font.Cff, glyphs);
 
-    public static byte[] Subset(FontData table, IReadOnlySet<ushort> glyphs)
+    public static byte[] Subset(FontData table, IReadOnlySet<ushort> glyphs) => Subset(CffFile.Parse(table), glyphs);
+
+    /// <summary>Throws a <see cref="FontException"/> if the glyph is damaged.</summary>
+    public static void CheckOutline(CffFile font, ushort glyph)
     {
-        var font = CffFile.Parse(table);
+        font.CharStrings.GetItem(glyph);
+        new CffAccents(font).Join(glyph);
+    }
+
+    private static byte[] Subset(CffFile font, IReadOnlySet<ushort> glyphs)
+    {
         var count = glyphs.Append((ushort)0).Max() + 1;
         if (count > font.CharStrings.Count) throw FontData.Damaged();
 

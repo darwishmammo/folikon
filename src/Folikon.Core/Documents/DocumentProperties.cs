@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.RegularExpressions;
+using Folikon.Core.Objects;
 
 namespace Folikon.Core.Documents;
 
@@ -31,6 +32,16 @@ internal sealed partial record DocumentProperties
         CheckCharacters("author", Author ?? "");
         CheckCharacters("subject", Subject ?? "");
         foreach (var keyword in Keywords) CheckCharacters("keywords", keyword);
+        CheckSize("title", Title);
+        CheckSize("author", Author ?? "");
+        CheckSize("subject", Subject ?? "");
+        CheckSize("keywords", XmpMetadata.Join(Keywords));
+    }
+
+    private static void CheckSize(string property, string value)
+    {
+        if (PdfString.SizeOf(value) > PdfString.MaxSize)
+            throw new DocumentException($"The document's {property} is too long: {value.Length} characters. The archiving standard allows 32,767 bytes, which is about 16,000 characters if some of them are not plain ASCII. Use a shorter text.");
     }
 
     private static void CheckCharacters(string property, string value)

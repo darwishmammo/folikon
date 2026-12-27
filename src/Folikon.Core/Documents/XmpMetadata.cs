@@ -88,7 +88,7 @@ internal static class XmpMetadata
             """.ReplaceLineEndings("\n"));
     }
 
-    private static string Join(IReadOnlyList<string> keywords) => string.Join(", ", keywords);
+    public static string Join(IReadOnlyList<string> keywords) => string.Join(", ", keywords);
 
     private static string Escape(string text) => text
         .Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)

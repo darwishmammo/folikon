@@ -16,12 +16,13 @@ internal sealed class PageCanvas
     private readonly Func<FontFace, (string Name, EmbeddedFont Font)> _findFont;
     private readonly SortedDictionary<string, PdfReference> _fonts = new(StringComparer.Ordinal);
     private readonly List<StructureElement> _contentOwners = [];
+    private readonly StructureElement _root;
     private readonly double _height;
     private readonly int _pageIndex;
 
-    internal PageCanvas(int pageIndex, double width, double height, Func<FontFace, (string Name, EmbeddedFont Font)> findFont)
+    internal PageCanvas(int pageIndex, double width, double height, StructureElement root, Func<FontFace, (string Name, EmbeddedFont Font)> findFont)
     {
-        (_pageIndex, Width, _height, _findFont) = (pageIndex, width, height, findFont);
+        (_pageIndex, Width, _height, _root, _findFont) = (pageIndex, width, height, root, findFont);
     }
 
     public double Width { get; }
@@ -40,10 +41,13 @@ internal sealed class PageCanvas
     {
         if (element.Type == StructureType.Document)
             throw new ArgumentException("Text cannot be added to the document itself. Add a heading or paragraph with AddChild and draw into that.", nameof(element));
+        if (!element.IsInSameDocumentAs(_root))
+            throw new ArgumentException("This element belongs to another document. Add it with AddChild on an element of the document that this page belongs to.", nameof(element));
         CheckNotFinished();
+        var text = Prepare(x, y, size, run);
         var id = _contentOwners.Count;
         Operator("BDC", new PdfName(element.Tag), new PdfDictionary { ["MCID"] = new PdfInteger(id) });
-        WriteText(x, y, size, color, run);
+        WriteText(x, y, size, color, text);
         Operator("EMC");
         _contentOwners.Add(element);
         element.AddContent(_pageIndex, id);
@@ -53,8 +57,9 @@ internal sealed class PageCanvas
     public void DrawDecorationText(double x, double y, double size, RgbColor color, ShapedRun run)
     {
         CheckNotFinished();
+        var text = Prepare(x, y, size, run);
         Operator("BMC", new PdfName("Artifact"));
-        WriteText(x, y, size, color, run);
+        WriteText(x, y, size, color, text);
         Operator("EMC");
     }
 
@@ -62,6 +67,9 @@ internal sealed class PageCanvas
     public void FillDecoration(double x, double y, double width, double height, RgbColor color)
     {
         CheckNotFinished();
+        CheckPlace(x, y);
+        CheckSize(width, nameof(width), mayBeZero: true);
+        CheckSize(height, nameof(height), mayBeZero: true);
         Operator("BMC", new PdfName("Artifact"));
         SetColor(color);
         Operator("re", new PdfReal(x), new PdfReal(_height - y - height), new PdfReal(width), new PdfReal(height));
@@ -74,16 +82,38 @@ internal sealed class PageCanvas
         if (IsFinished) throw new InvalidOperationException("This page is finished, because a later page was started or the document was completed. Draw on the current page.");
     }
 
-    private void WriteText(double x, double y, double size, RgbColor color, ShapedRun run)
+    private static void CheckPlace(double x, double y)
     {
-        var (name, font) = _findFont(run.Font);
-        _fonts[name] = font.Reference;
+        if (!double.IsFinite(x)) throw new ArgumentOutOfRangeException(nameof(x), x, "A position must be a finite number of points.");
+        if (!double.IsFinite(y)) throw new ArgumentOutOfRangeException(nameof(y), y, "A position must be a finite number of points.");
+    }
 
+    private static void CheckSize(double size, string name, bool mayBeZero = false)
+    {
+        if (!(double.IsFinite(size) && (size > 0 || mayBeZero && size == 0)))
+            throw new ArgumentOutOfRangeException(name, size, $"A size must be a finite number of points {(mayBeZero ? "that is not negative" : "above 0")}.");
+    }
+
+    private readonly record struct PreparedText(string FontName, FontFace Font, IReadOnlyList<EncodedCluster> Clusters);
+
+    /// <summary>Does everything that can fail, so that an error never leaves half a drawing on the page.</summary>
+    private PreparedText Prepare(double x, double y, double size, ShapedRun run)
+    {
+        CheckPlace(x, y);
+        CheckSize(size, nameof(size));
+        var (name, font) = _findFont(run.Font);
+        var clusters = font.Encode(run);
+        _fonts[name] = font.Reference;
+        return new(name, run.Font, clusters);
+    }
+
+    private void WriteText(double x, double y, double size, RgbColor color, PreparedText text)
+    {
         Operator("BT");
         SetColor(color);
-        Operator("Tf", new PdfName(name), new PdfReal(size));
+        Operator("Tf", new PdfName(text.FontName), new PdfReal(size));
         Operator("Td", new PdfReal(x), new PdfReal(_height - y));
-        WriteGlyphs(font.Encode(run), size, run.Font);
+        WriteGlyphs(text.Clusters, size, text.Font);
         Operator("ET");
     }
 

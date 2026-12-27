@@ -163,10 +163,10 @@ internal sealed class CffFile
 
     public static CffFile Parse(FontData data) => new(data);
 
-    /// <summary>The number by which a PDF refers to a glyph, if the font is CID-keyed.</summary>
-    public int GetCid(int glyph) => _names.Value[glyph];
-
-    /// <summary>The glyph with a name, given by the name's number, or null if there is none.</summary>
+    /// <summary>
+    /// The glyph with a name, given by the name's number, or null if there is none. Glyphs of a CID-keyed
+    /// font have no names; the number is then their CID.
+    /// </summary>
     public int? FindNamedGlyph(int name) => Array.IndexOf(_names.Value, name) is >= 0 and var glyph ? glyph : null;
 
     /// <summary>For each glyph the number of its name or, in CID-keyed fonts, its CID.</summary>

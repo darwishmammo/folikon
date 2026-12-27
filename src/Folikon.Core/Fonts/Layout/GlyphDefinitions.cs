@@ -56,6 +56,14 @@ internal static class Coverage
 /// <summary>An OpenType class definition table: a number for each glyph, 0 by default.</summary>
 internal static class ClassDefinition
 {
+    /// <summary>False if part of the table is missing.</summary>
+    public static bool IsComplete(FontData table) => table.Length >= 4 && table.U16(0) switch
+    {
+        1 => table.Length >= 6 && table.Length >= 6 + 2 * table.U16(4),
+        2 => table.Length >= 4 + 6 * table.U16(2),
+        _ => true,
+    };
+
     public static int Get(FontData table, ushort glyph)
     {
         switch (table.U16(0))
@@ -87,12 +95,14 @@ internal sealed class GlyphDefinitions
 
     public GlyphDefinitions(FontFace font)
     {
-        if (!font.File.TryGetData("GDEF", out var table)) return;
-        _classes = Optional(4);
-        _markAttachmentClasses = Optional(10);
-        if (table.U16(2) >= 2) _markSets = Optional(12);
+        const int headerSize = 12, markSetsAt = 12;
+        if (!font.File.TryGetData("GDEF", out var table) || table.Length < headerSize) return;
+        // Some fonts in use contain a cut-off table. Text is still correct without it, so it is ignored, as HarfBuzz does.
+        _classes = Part(4) is { } classes && ClassDefinition.IsComplete(classes) ? classes : null;
+        _markAttachmentClasses = Part(10) is { } marks && ClassDefinition.IsComplete(marks) ? marks : null;
+        if (table.U16(2) >= 2 && table.Length >= markSetsAt + 2) _markSets = Part(markSetsAt);
 
-        FontData? Optional(int offset) => table.U16(offset) is > 0 and var place ? table.Slice(place) : null;
+        FontData? Part(int offset) => table.U16(offset) is > 0 and var place && place < table.Length ? table.Slice(place) : null;
     }
 
     /// <summary>Sets the class of a glyph that comes straight from a character.</summary>

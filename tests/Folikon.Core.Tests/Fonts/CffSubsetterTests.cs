@@ -16,7 +16,7 @@ public class CffSubsetterTests
         Assert.False(Original.IsCidKeyed);
         Assert.True(Subset.IsCidKeyed);
         Assert.Equal(Used.Max + 1, Subset.CharStrings.Count);
-        for (var glyph = 0; glyph < Subset.CharStrings.Count; glyph++) Assert.Equal(glyph, Subset.GetCid(glyph));
+        for (var glyph = 0; glyph < Subset.CharStrings.Count; glyph++) Assert.Equal((int?)glyph, Subset.FindNamedGlyph(glyph));
     }
 
     [Fact]

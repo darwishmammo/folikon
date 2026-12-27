@@ -10,7 +10,7 @@ namespace Folikon.Core.Documents;
 /// </summary>
 internal sealed class DocumentWriter
 {
-    private const double MaxPageSize = 14400; // points, the limit of the PDF standard
+    private const double MinPageSize = 3, MaxPageSize = 14400; // points, the limits of the PDF standard
 
     private readonly Stream _stream;
     private readonly DocumentProperties _properties;
@@ -46,7 +46,7 @@ internal sealed class DocumentWriter
         CheckSize(width, nameof(width));
         CheckSize(height, nameof(height));
         EndPage();
-        return _page = new PageCanvas(_pages.Count, width, height, FindFont);
+        return _page = new PageCanvas(_pages.Count, width, height, Root, FindFont);
     }
 
     /// <summary>Sends all finished pages to the stream. The current page can still be drawn on.</summary>
@@ -63,11 +63,11 @@ internal sealed class DocumentWriter
     }
 
     /// <inheritdoc cref="Finish"/>
-    public Task FinishAsync(CancellationToken ct)
+    public async Task FinishAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         WriteEnd();
-        return FlushAsync(ct);
+        await FlushAsync(ct).ConfigureAwait(false);
     }
 
     private void CheckNotFinished()
@@ -77,8 +77,8 @@ internal sealed class DocumentWriter
 
     private static void CheckSize(double size, string name)
     {
-        if (!(size > 0 && size <= MaxPageSize))
-            throw new ArgumentOutOfRangeException(name, size, $"A page side must be more than 0 and at most {MaxPageSize} points (5 metres).");
+        if (!(size >= MinPageSize && size <= MaxPageSize))
+            throw new ArgumentOutOfRangeException(name, size, $"A page side must be at least {MinPageSize} points (1 millimetre) and at most {MaxPageSize} points (5 metres).");
     }
 
     private (string Name, EmbeddedFont Font) FindFont(FontFace face)

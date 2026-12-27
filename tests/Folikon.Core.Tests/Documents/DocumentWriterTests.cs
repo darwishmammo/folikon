@@ -1,5 +1,6 @@
 using Folikon.Core.Documents;
 using Folikon.Core.Fonts;
+using Folikon.Core.Tests.Fonts;
 using Folikon.Tests.Shared;
 using UglyToad.PdfPig.Tokens;
 
@@ -118,7 +119,11 @@ public class DocumentWriterTests
         var document = new DocumentWriter(new MemoryStream(), SampleDocuments.Properties("Cancelled", "en"));
         document.BeginPage(200, 100);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => document.FinishAsync(new CancellationToken(canceled: true)));
+        // The error is in the task, as callers that start several tasks at once expect.
+        var task = document.FinishAsync(new CancellationToken(canceled: true));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        Assert.True(task.IsCanceled);
     }
 
     [Fact]
@@ -135,7 +140,8 @@ public class DocumentWriterTests
     public void Refuses_misuse_with_a_clear_message()
     {
         var document = new DocumentWriter(new MemoryStream(), SampleDocuments.Properties("A", "en"));
-        Assert.Throws<ArgumentOutOfRangeException>(() => document.BeginPage(0, 100));
+        Assert.Throws<ArgumentOutOfRangeException>(() => document.BeginPage(2.9, 100));
+        document.BeginPage(3, 3);
         Assert.Throws<ArgumentOutOfRangeException>(() => document.BeginPage(100, 14401));
         var first = document.BeginPage(200, 100);
         var paragraph = document.Root.AddChild(StructureType.Paragraph);
@@ -145,6 +151,50 @@ public class DocumentWriterTests
         document.Finish();
         Assert.Throws<InvalidOperationException>(document.Finish);
         Assert.Throws<InvalidOperationException>(() => document.BeginPage(200, 100));
+    }
+
+    [Fact]
+    public void Refuses_an_element_of_another_document()
+    {
+        var other = new DocumentWriter(new MemoryStream(), SampleDocuments.Properties("B", "en")).Root.AddChild(StructureType.Paragraph);
+        var page = new DocumentWriter(new MemoryStream(), SampleDocuments.Properties("A", "en")).BeginPage(200, 100);
+
+        Assert.Contains("another document", Assert.Throws<ArgumentException>(() => page.DrawText(other, 10, 20, 12, Black, Shape("a"))).Message);
+    }
+
+    [Theory, InlineData(double.NaN, 20, 12), InlineData(10, double.PositiveInfinity, 12), InlineData(10, 20, 0), InlineData(10, 20, -1), InlineData(10, 20, double.NaN)]
+    public void A_refused_drawing_leaves_no_trace(double x, double y, double size)
+    {
+        Assert.Equal(Write(stream => WriteWith(stream, _ => { })), Write(stream => WriteWith(stream, page =>
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => page.DrawDecorationText(x, y, size, Black, SampleDocuments.Shape(DefaultFonts.Bold, "a", "en")[0]));
+            if (size != 12) return;
+            Assert.Throws<ArgumentOutOfRangeException>(() => page.FillDecoration(x, y, 10, 10, Black));
+            Assert.Throws<ArgumentOutOfRangeException>(() => page.FillDecoration(10, 10, x, y, Black));
+        })));
+
+        static void WriteWith(Stream stream, Action<PageCanvas> attempt)
+        {
+            var document = new DocumentWriter(stream, SampleDocuments.Properties("A", "en"));
+            var page = document.BeginPage(200, 100);
+            attempt(page);
+            page.DrawText(document.Root.AddChild(StructureType.Paragraph), 10, 20, 12, Black, Shape("Text"));
+            document.Finish();
+        }
+    }
+
+    [Fact]
+    public void A_damaged_glyph_is_reported_when_it_is_drawn_and_not_only_at_the_end()
+    {
+        var data = TestFonts.NotoRegular;
+        var (loca, b) = (TestFonts.Table(data, "loca").Offset, FontFace.Load(data).GetGlyph('b'));
+        data.AsSpan(loca + 4 * (b + 1), 4).Fill(0xFF);
+        var document = new DocumentWriter(new MemoryStream(), SampleDocuments.Properties("A", "en"));
+        var (page, run) = (document.BeginPage(200, 100), SampleDocuments.Shape(FontFace.Load(data), "abc", "en")[0]);
+
+        var error = Assert.Throws<FontException>(() => page.DrawText(document.Root.AddChild(StructureType.Paragraph), 10, 20, 12, Black, run));
+
+        Assert.Contains("'Noto Sans'", error.Message);
     }
 
     private static Core.Text.ShapedRun Shape(string text) => Assert.Single(SampleDocuments.Shape(DefaultFonts.Regular, text, "en"));

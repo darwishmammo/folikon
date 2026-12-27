@@ -22,6 +22,9 @@ internal sealed class PdfName(string value) : PdfObject
 
 internal sealed class PdfString : PdfObject
 {
+    /// <summary>The longest string PDF/A allows, in bytes.</summary>
+    public const int MaxSize = 32_767;
+
     private readonly string _token;
 
     private PdfString(string token) => _token = token;
@@ -29,7 +32,7 @@ internal sealed class PdfString : PdfObject
     /// <summary>Text for people to read: plain ASCII when possible, otherwise UTF-16.</summary>
     public static PdfString FromText(string text)
     {
-        if (text.Any(c => c is not ('\r' or '\n' or '\t') and (< ' ' or > '~')))
+        if (!IsPlain(text))
             return new("<FEFF" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(text)) + ">");
 
         var token = new StringBuilder("(");
@@ -46,6 +49,11 @@ internal sealed class PdfString : PdfObject
         }
         return new(token.Append(')').ToString());
     }
+
+    /// <summary>The number of bytes the text takes in the file.</summary>
+    public static int SizeOf(string text) => IsPlain(text) ? text.Length : 2 + 2 * text.Length;
+
+    private static bool IsPlain(string text) => text.All(c => c is '\r' or '\n' or '\t' or (>= ' ' and <= '~'));
 
     public static PdfString FromBytes(ReadOnlySpan<byte> bytes) => new("<" + Convert.ToHexString(bytes) + ">");
 

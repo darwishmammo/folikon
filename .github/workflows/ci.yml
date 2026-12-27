@@ -65,9 +65,26 @@ jobs:
           name: hashes-${{ matrix.os }}
           path: hashes.txt
 
+  sample-hashes-native:
+    name: Sample files (Native AOT)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: sudo apt-get update && sudo apt-get install --yes clang zlib1g-dev
+      - run: dotnet publish tests/Folikon.Smoke -c Release -p:PublishAot=true -o native
+      # The program is run, not just compiled: missing code only shows at run time.
+      - run: ./native/Folikon.Smoke > hashes.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hashes-native
+          path: hashes.txt
+
   same-files:
     name: Same files on every system
-    needs: sample-hashes
+    needs: [sample-hashes, sample-hashes-native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -76,7 +93,7 @@ jobs:
       - name: Compare
         run: |
           cd hashes
-          test "$(ls | wc -l)" -eq 3
+          test "$(ls | wc -l)" -eq 4
           for folder in *; do
             echo "== $folder"
             tr -d '\r' < "$folder/hashes.txt" | tee "$folder/clean.txt"

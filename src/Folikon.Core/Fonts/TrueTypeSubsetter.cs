@@ -52,6 +52,9 @@ internal static class TrueTypeSubsetter
         return Assemble(tables);
     }
 
+    /// <summary>Throws a <see cref="FontException"/> if the glyph or one of its parts is damaged.</summary>
+    public static void CheckOutline(FontFace font, ushort glyph) => WithParts(new Outlines(font.File), [glyph], font.GlyphCount);
+
     /// <summary>The complete font, for fonts that must not be reduced. Fonts in a collection are taken out of it.</summary>
     public static ReadOnlyMemory<byte> WholeFont(FontFace font)
     {

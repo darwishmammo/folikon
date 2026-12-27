@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Folikon.Core.Fonts;
 using Folikon.Core.Tests.Fonts;
 using Folikon.Core.Text;
@@ -6,6 +7,23 @@ namespace Folikon.Core.Tests.Text;
 
 public class PositioningTests
 {
+    /// <summary>Some fonts contain a cut-off table, which HarfBuzz ignores. The font then works as if it had none.</summary>
+    [Fact]
+    public void A_font_with_a_broken_glyph_definition_table_still_works()
+    {
+        var original = TestFonts.NotoRegular;
+        var (offset, length) = TestFonts.Table(original, "GDEF");
+        var classes = BinaryPrimitives.ReadUInt16BigEndian(original.AsSpan(offset + 4));
+        var withoutDefinitions = Shape([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+
+        Assert.Equal(withoutDefinitions, Shape([0, 1, 0]));
+        Assert.Equal(withoutDefinitions, Shape(original[offset..(offset + classes + 10)]));
+        Assert.NotEqual(0, length);
+
+        IEnumerable<ShapedGlyph> Shape(byte[] definitions) => new OpenTypeShaper()
+            .Shape("Affe e\u0301m\u0303 VA", FontFace.Load(TestFonts.WithTable(original, "GDEF", definitions)), "en", TextDirection.LeftToRight).Glyphs;
+    }
+
     private static readonly OpenTypeShaper Shaper = new();
 
     [Fact]

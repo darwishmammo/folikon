@@ -45,6 +45,25 @@ public class XmpMetadataTests
         Assert.NotEmpty(Value(schema, Property + "description"));
     }
 
+    /// <summary>PDF/A allows 32,767 bytes. Text beyond plain ASCII takes two bytes for each character.</summary>
+    [Fact]
+    public void Refuses_texts_that_are_too_long_for_the_file()
+    {
+        AssertTooLong("title", Full with { Title = new string('a', 32_768) });
+        AssertTooLong("title", Full with { Title = new string('ä', 16_383) });
+        AssertTooLong("author", Full with { Author = new string('a', 40_000) });
+        AssertTooLong("subject", Full with { Subject = new string('a', 40_000) });
+        AssertTooLong("keywords", Full with { Keywords = [.. Enumerable.Repeat(new string('a', 100), 400)] });
+        (Full with { Title = new string('a', 32_767), Author = new string('ä', 16_382) }).Validate();
+
+        static void AssertTooLong(string what, DocumentProperties properties)
+        {
+            var message = Assert.Throws<DocumentException>(properties.Validate).Message;
+            Assert.Contains(what, message);
+            Assert.Contains("32,767 bytes", message);
+        }
+    }
+
     [Fact]
     public void Repeats_the_same_values_in_the_older_information_dictionary()
     {

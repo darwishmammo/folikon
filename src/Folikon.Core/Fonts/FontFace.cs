@@ -15,6 +15,7 @@ internal sealed class FontFace
     private readonly FontData _advances;
     private readonly int _advanceCount;
     private readonly Lazy<FontLayout> _layout;
+    private readonly Lazy<CffFile> _cff;
 
     private FontFace(SfntFile file)
     {
@@ -62,6 +63,7 @@ internal sealed class FontFace
         }
         _characters = CharacterMap.Load(file.Require("cmap"));
         _layout = new(() => new FontLayout(this));
+        _cff = new(() => CffFile.Parse(file.Require("CFF ")), LazyThreadSafetyMode.PublicationOnly);
     }
 
     public SfntFile File { get; }
@@ -85,6 +87,25 @@ internal sealed class FontFace
 
     /// <summary>The font's rules for ligatures, accents and kerning.</summary>
     public FontLayout Layout => _layout.Value;
+
+    /// <summary>The outlines of a font of the kind <see cref="OutlineKind.Cff"/>.</summary>
+    public CffFile Cff => _cff.Value;
+
+    /// <summary>Throws a <see cref="FontException"/> if the glyph cannot be put into a PDF.</summary>
+    public void CheckOutline(ushort glyph)
+    {
+        try
+        {
+            if (Outlines == OutlineKind.TrueType) TrueTypeSubsetter.CheckOutline(this, glyph);
+            else CffSubsetter.CheckOutline(Cff, glyph);
+        }
+        catch (FontException e) { throw Name(e); }
+    }
+
+    /// <summary>Adds the name of this font to an error, if it does not mention it yet.</summary>
+    public FontException Name(FontException error) => error.Message.Contains($"'{FamilyName}'", StringComparison.Ordinal)
+        ? error
+        : new FontException($"The font '{FamilyName}' cannot be used. {error.Message}", error);
 
     /// <summary>Reads a .ttf, .otf or .ttc file. Variable TrueType fonts use their default instance.</summary>
     public static FontFace Load(ReadOnlyMemory<byte> data, int collectionIndex = 0) => new(SfntFile.Parse(data, collectionIndex));

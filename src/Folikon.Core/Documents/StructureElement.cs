@@ -20,6 +20,9 @@ internal sealed class StructureElement
 
     internal bool IsEmpty => _items.All(i => i.Child is { IsEmpty: true });
 
+    /// <summary>True if both elements were made for the same document.</summary>
+    internal bool IsInSameDocumentAs(StructureElement other) => ReferenceEquals(_added, other._added);
+
     internal static StructureElement NewDocument() => new(StructureType.Document, new());
 
     /// <summary>Adds an element at the end of this one. A heading that skips a level is refused.</summary>

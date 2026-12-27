@@ -24,7 +24,6 @@ accessible by default.
 
 - Fonts that keep their kerning only in the old `kern` table, as some older fonts do, are shown without kerning.
 - All text is marked with the language of the document. Text in another language cannot be marked yet.
-- Pages smaller than 3 points, and titles longer than about 32,000 bytes, are accepted but break PDF/A.
 - Variable fonts use their default style, without the letter forms that depend on the style.
 
 ## Build and test

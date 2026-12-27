@@ -7,11 +7,14 @@ namespace Folikon.Core.Fonts.Layout;
 internal sealed class FontLayout(FontFace font)
 {
     private static readonly string[] SubstitutionFeatures = ["ltra", "ltrm", "ccmp", "locl", "rlig", "calt", "clig", "liga", "rclt"];
+    private static readonly string[] PositionFeatures = ["kern", "mark", "mkmk"];
 
     private readonly ConcurrentDictionary<(TextScript, string?), int[]> _substitutionLookups = new();
+    private readonly ConcurrentDictionary<(TextScript, string?), int[]> _positionLookups = new();
 
     public GlyphDefinitions Definitions { get; } = new(font);
     public LayoutTable? Substitutions { get; } = LayoutTable.Substitutions(font);
+    public LayoutTable? Positions { get; } = LayoutTable.Positions(font);
 
     public void Substitute(GlyphBuffer buffer, TextScript script, string language)
     {
@@ -19,6 +22,18 @@ internal sealed class FontLayout(FontFace font)
         var lookups = _substitutionLookups.GetOrAdd((script, LanguageTag(language)),
             key => table.FindLookups(ScriptTag(key.Item1), key.Item2, SubstitutionFeatures));
         new Substitution(table, Definitions, buffer).Run(lookups);
+    }
+
+    public void Position(GlyphBuffer buffer, TextScript script, string language)
+    {
+        for (var i = 0; i < buffer.Count; i++) buffer[i].AdvanceX = font.GetAdvance(buffer[i].Glyph);
+        if (Positions is { } table)
+        {
+            var lookups = _positionLookups.GetOrAdd((script, LanguageTag(language)),
+                key => table.FindLookups(ScriptTag(key.Item1), key.Item2, PositionFeatures));
+            new Positioning(table, Definitions, buffer).Run(lookups);
+        }
+        Positioning.Finish(buffer);
     }
 
     private static string ScriptTag(TextScript script) => script switch

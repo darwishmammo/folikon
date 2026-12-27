@@ -23,6 +23,7 @@ internal sealed class OpenTypeShaper : ITextShaper
         var layout = font.Layout;
         for (var i = 0; i < buffer.Count; i++) layout.Definitions.Classify(buffer[i]);
         layout.Substitute(buffer, script, language);
+        layout.Position(buffer, script, language);
 
         for (var i = buffer.Count - 1; i >= 0; i--)
             if (buffer[i].IsInvisible) buffer.Remove(i);

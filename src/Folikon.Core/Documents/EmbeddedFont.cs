@@ -18,6 +18,7 @@ internal sealed record EncodedCluster(IReadOnlyList<ShapedGlyph> Glyphs, string?
 internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
 {
     private const int MaxEntriesPerBlock = 100;
+    private const string SoftHyphen = "\u00AD";
 
     /// <summary>The used glyphs and the text each one stands for.</summary>
     private readonly SortedDictionary<ushort, string> _texts = [];
@@ -98,7 +99,7 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
     {
         if (glyphs is [var single])
         {
-            _texts.TryAdd(single.GlyphId, text);
+            _texts.TryAdd(single.GlyphId, text == SoftHyphen ? HyphenOf(single.GlyphId) : text);
             return new(glyphs, _texts[single.GlyphId] == text ? null : text);
         }
         // The cluster's real text is what counts, but each glyph still needs an entry in the map.
@@ -112,8 +113,14 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
     }
 
     /// <summary>
+    /// A hyphen that only shows because the line ends there. The map says that the glyph is an ordinary
+    /// hyphen, since most programs apply the map to every hyphen in the document.
+    /// </summary>
+    private string HyphenOf(ushort glyph) => glyph == face.GetGlyph('\u2010') && glyph != face.GetGlyph('-') ? "\u2010" : "-";
+
+    /// <summary>
     /// The text as it is stored in the file. Characters that are never shown, such as soft hyphens, are left
-    /// out. Characters that mean nothing outside one font or program become the replacement character,
+    /// out, unless there is a glyph for one, which is then the hyphen at the end of a line. Characters that mean nothing outside one font or program become the replacement character,
     /// because the standards forbid them.
     /// </summary>
     private static string StoredText(ReadOnlySpan<char> text)
@@ -121,7 +128,7 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
         var stored = new StringBuilder(text.Length);
         foreach (var rune in text.EnumerateRunes())
             if (!ScriptClassifier.IsIgnorable(rune)) stored.Append((ScriptClassifier.HasPublicMeaning(rune) ? rune : Rune.ReplacementChar).ToString());
-        return stored.Length == 0 ? Rune.ReplacementChar.ToString() : stored.ToString();
+        return stored.Length > 0 ? stored.ToString() : text.Contains(SoftHyphen, StringComparison.Ordinal) ? SoftHyphen : Rune.ReplacementChar.ToString();
     }
 
     /// <summary>Six letters that differ for each selection of glyphs, as PDF requires for partial fonts.</summary>

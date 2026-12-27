@@ -13,11 +13,55 @@ internal static class AwkwardDocuments
         ["composed-letters"] = s => Write(s, ComposedLetters.Load(('é', 'e', '´', 101, 0), ('ñ', 'n', '˜', 101, 0)), (StructureType.Paragraph, "Café Núñez, señor")),
         ["empty-page"] = s => Write(s, DefaultFonts.Regular),
         ["heading-levels"] = s => Write(s, DefaultFonts.Regular, [.. "1231233456121".Select(level => (StructureType.Heading1 + (level - '1'), $"Level {level}"))]),
+        ["languages"] = WriteLanguages,
         ["no-heading"] = s => Write(s, DefaultFonts.Regular, (StructureType.Paragraph, "Text")),
         ["substituted-characters"] = s => Write(s, DefaultFonts.Regular,
             (StructureType.Paragraph, "Icon \uE000 end"), (StructureType.Paragraph, "Never a character: \uFFFE \uFDD0 \U0001FFFF"),
             (StructureType.Paragraph, "Invisible \u3164 end"), (StructureType.Paragraph, "Other scripts: 漢字 \U000F0000 عميل \uE000")),
+        ["table"] = WriteTable,
     };
+
+    private static void WriteLanguages(Stream stream)
+    {
+        var document = new DocumentWriter(stream, SampleDocuments.Properties("Languages", "en"));
+        var page = document.BeginPage(400, 200);
+        var paragraph = document.Root.AddChild(StructureType.Paragraph);
+        var quote = paragraph.AddChild(StructureType.Span);
+        quote.Language = "fr-FR";
+        DrawAt(page, quote, 20, 40, "Bonjour ");
+        DrawAt(page, paragraph, 80, 40, "means good day.");
+        document.Finish();
+    }
+
+    private static void WriteTable(Stream stream)
+    {
+        var document = new DocumentWriter(stream, SampleDocuments.Properties("Table", "en"));
+        var page = document.BeginPage(400, 300);
+        page.Decoration = DecorationKind.Header;
+        page.DrawDecorationText(20, 15, 8, default, SampleDocuments.Shape(DefaultFonts.Regular, "Header", "en")[0]);
+        var table = document.Root.AddChild(StructureType.Group).AddChild(StructureType.Table);
+        Row(StructureType.TableHead, 40, ("Item", 1, 1, true), ("Size", 1, 1, true), ("Price", 1, 1, true));
+        Row(StructureType.TableBody, 60, ("Bolt", 1, 2, true), ("", 1, 1, false), ("5", 1, 1, false));
+        Row(StructureType.TableBody, 80, ("M8", 1, 1, false), ("6", 1, 1, false));
+        Row(StructureType.TableBody, 100, ("", 1, 1, false), ("", 1, 1, false), ("", 1, 1, false));
+        Row(StructureType.TableFoot, 120, ("Total", 2, 1, true), ("11", 1, 1, false));
+        document.Finish();
+
+        void Row(StructureType section, double y, params (string Text, int Columns, int Rows, bool IsHeader)[] cells)
+        {
+            var row = table.AddChild(section).AddChild(StructureType.TableRow);
+            foreach (var (i, cell) in cells.Index())
+            {
+                var element = row.AddChild(cell.IsHeader ? StructureType.HeaderCell : StructureType.Cell);
+                (element.ColumnSpan, element.RowSpan) = (cell.Columns, cell.Rows);
+                element.Scope = section == StructureType.TableHead ? HeaderScope.Column : HeaderScope.Row;
+                if (cell.Text.Length > 0) DrawAt(page, element.AddChild(StructureType.Paragraph), 20 + 100 * i, y, cell.Text);
+            }
+        }
+    }
+
+    private static void DrawAt(PageCanvas page, StructureElement element, double x, double y, string text) =>
+        page.DrawText(element, x, y, 10, default, SampleDocuments.Shape(DefaultFonts.Regular, text, "en")[0]);
 
     private static void Write(Stream stream, FontFace font, params (StructureType Type, string Text)[] lines)
     {

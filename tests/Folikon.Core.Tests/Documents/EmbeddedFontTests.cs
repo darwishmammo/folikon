@@ -135,6 +135,20 @@ public class EmbeddedFontTests
         Assert.Equal(stored, string.Concat(clusters.Select(c => c.ActualText ?? map.GetValueOrDefault(Assert.Single(c.Glyphs).GlyphId))));
     }
 
+    /// <summary>Text programs then join the two halves of a word again.</summary>
+    [Fact]
+    public void A_hyphen_at_a_line_break_is_stored_as_a_soft_hyphen()
+    {
+        var hyphen = DefaultFonts.Regular.GetGlyph('-');
+        ShapedRun lineEnd = new(DefaultFonts.Regular, "\u00AD", [new(hyphen, 0, DefaultFonts.Regular.GetAdvance(hyphen), 0, 0)]);
+        var ordinary = new OpenTypeShaper().Shape("a-", DefaultFonts.Regular, "en", TextDirection.LeftToRight);
+        using var pdf = new PdfInspector(EmbedBytes(DefaultFonts.Regular, [lineEnd, ordinary], out var clusters));
+
+        Assert.Equal(["\u00AD", null, null], clusters.Select(c => c.ActualText));
+        // Programs that ignore the real text still find an ordinary hyphen everywhere.
+        Assert.Equal("-", UnicodeMap(pdf)[hyphen]);
+    }
+
     [Fact]
     public void Gives_the_same_bytes_every_time_and_a_new_name_for_other_glyphs()
     {

@@ -1,7 +1,26 @@
+using Folikon.Core.Objects;
+
 namespace Folikon.Core.Documents;
 
 /// <summary>What a piece of content is. Screen readers use this to read and navigate a document.</summary>
-internal enum StructureType { Document, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Paragraph }
+internal enum StructureType
+{
+    Document, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Paragraph,
+
+    /// <summary>Part of a line, for example in another language.</summary>
+    Span,
+
+    /// <summary>Elements that are read together, such as one of several columns.</summary>
+    Group,
+
+    Table, TableHead, TableBody, TableFoot, TableRow, HeaderCell, Cell,
+
+    /// <summary>A picture. It needs a <see cref="StructureElement.Description"/>.</summary>
+    Figure,
+}
+
+/// <summary>What a header cell is the header of.</summary>
+internal enum HeaderScope { Column, Row }
 
 /// <summary>Part of a document's logical structure. Its content is read in the order it was added.</summary>
 internal sealed class StructureElement
@@ -18,7 +37,37 @@ internal sealed class StructureElement
 
     internal IReadOnlyList<Item> Items => _items;
 
+    /// <summary>A BCP 47 code, if the language differs from the surrounding text.</summary>
+    public string? Language
+    {
+        get;
+        set => field = value is null || DocumentProperties.IsLanguageCode(value) ? value : throw DocumentProperties.WrongLanguage(value);
+    }
+
+    /// <summary>What a picture shows, for people who cannot see it.</summary>
+    public string? Description { get; set; }
+
+    /// <summary>How many columns and rows a table cell covers.</summary>
+    public int ColumnSpan { get; set; } = 1;
+
+    /// <inheritdoc cref="ColumnSpan"/>
+    public int RowSpan { get; set; } = 1;
+
+    public HeaderScope Scope { get; set; }
+
+    /// <summary>True if nothing was drawn for this element or the ones inside it.</summary>
     internal bool IsEmpty => _items.All(i => i.Child is { IsEmpty: true });
+
+    /// <summary>
+    /// Empty elements are not written to the file. Rows and cells of a table are: without them the
+    /// other cells would seem to belong to the wrong columns.
+    /// </summary>
+    internal bool IsLeftOut => IsEmpty && Type switch
+    {
+        StructureType.TableRow or StructureType.HeaderCell or StructureType.Cell => false,
+        StructureType.TableHead or StructureType.TableBody or StructureType.TableFoot => _items.Count == 0,
+        _ => true,
+    };
 
     /// <summary>True if both elements were made for the same document.</summary>
     internal bool IsInSameDocumentAs(StructureElement other) => ReferenceEquals(_added, other._added);
@@ -37,20 +86,51 @@ internal sealed class StructureElement
 
     internal void AddContent(int page, int contentId) => _items.Add(new(null, page, contentId));
 
-    /// <summary>Checks the headings that end up in the file, in the order they are read.</summary>
-    internal void CheckHeadings() => CheckHeadings(new());
+    /// <summary>Checks everything that ends up in the file, in the order it is read.</summary>
+    internal void Check() => Check(new());
 
-    private void CheckHeadings(HeadingOrder read)
+    private void Check(HeadingOrder read)
     {
         if (IsEmpty) return;
         read.Add(Type);
-        foreach (var item in _items) item.Child?.CheckHeadings(read);
+        if (Type == StructureType.Figure) CheckDescription();
+        foreach (var item in _items) item.Child?.Check(read);
+    }
+
+    private void CheckDescription()
+    {
+        var page = _items.Where(i => i.Child is null).Select(i => i.Page + 1).FirstOrDefault(1);
+        if (string.IsNullOrWhiteSpace(Description))
+            throw new DocumentException($"The picture on page {page} has no description, so people who cannot see it would miss it. Say what it shows, or mark it as decoration.");
+        if (PdfString.SizeOf(Description) > PdfString.MaxSize)
+            throw new DocumentException($"The description of the picture on page {page} is too long: {Description.Length} characters. The archiving standard allows 32,767 bytes. Use a shorter description, and put long explanations into the text.");
+    }
+
+    /// <summary>What programs need to know about a table cell, or null if there is nothing to say.</summary>
+    internal PdfDictionary? Attributes()
+    {
+        if (Type is not (StructureType.HeaderCell or StructureType.Cell)) return null;
+        var attributes = new PdfDictionary { ["O"] = new PdfName("Table") };
+        if (Type == StructureType.HeaderCell) attributes["Scope"] = new PdfName(Scope == HeaderScope.Row ? "Row" : "Column");
+        if (ColumnSpan != 1) attributes["ColSpan"] = new PdfInteger(ColumnSpan);
+        if (RowSpan != 1) attributes["RowSpan"] = new PdfInteger(RowSpan);
+        return attributes.Keys.Count() > 1 ? attributes : null;
     }
 
     internal string Tag => Type switch
     {
         StructureType.Document => "Document",
         StructureType.Paragraph => "P",
+        StructureType.Span => "Span",
+        StructureType.Group => "Div",
+        StructureType.Table => "Table",
+        StructureType.TableHead => "THead",
+        StructureType.TableBody => "TBody",
+        StructureType.TableFoot => "TFoot",
+        StructureType.TableRow => "TR",
+        StructureType.HeaderCell => "TH",
+        StructureType.Cell => "TD",
+        StructureType.Figure => "Figure",
         _ => $"H{HeadingOrder.LevelOf(Type)}",
     };
 }

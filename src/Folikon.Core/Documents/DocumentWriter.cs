@@ -116,7 +116,7 @@ internal sealed class DocumentWriter
         CheckNotFinished();
         EndPage();
         if (_pages.Count == 0) throw new DocumentException("The document has no pages. Add some content before saving it.");
-        Root.CheckHeadings();
+        Root.Check();
         _finished = true;
 
         _file.Write(_pageTree, new PdfDictionary
@@ -185,7 +185,7 @@ internal sealed class DocumentWriter
         {
             if (item.Child is { } child)
             {
-                if (!child.IsEmpty) content.Add(WriteElement(child, reference, references));
+                if (!child.IsLeftOut) content.Add(WriteElement(child, reference, references));
             }
             else if (item.Page == firstPage) content.Add(new PdfInteger(item.ContentId));
             else
@@ -205,7 +205,10 @@ internal sealed class DocumentWriter
             ["P"] = parent,
         };
         if (firstPage is { } page) dictionary["Pg"] = _pages[page];
-        dictionary["K"] = content;
+        if (content.Count > 0) dictionary["K"] = content;
+        if (element.Attributes() is { } attributes) dictionary["A"] = attributes;
+        if (element.Language is { } language) dictionary["Lang"] = PdfString.FromText(language);
+        if (element.Description is { } description) dictionary["Alt"] = PdfString.FromText(description);
         _file.Write(reference, dictionary);
         return reference;
     }

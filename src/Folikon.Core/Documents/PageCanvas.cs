@@ -6,6 +6,9 @@ namespace Folikon.Core.Documents;
 
 internal readonly record struct RgbColor(byte R, byte G, byte B);
 
+/// <summary>Why something that screen readers skip is on the page.</summary>
+internal enum DecorationKind { Layout, Header, Footer }
+
 /// <summary>
 /// Draws on one page. Positions are in points (1/72 inch) from the top left corner, and text is
 /// placed by its baseline. Everything drawn is either tagged with its meaning or marked as
@@ -27,6 +30,9 @@ internal sealed class PageCanvas
 
     public double Width { get; }
     public double Height => _height;
+
+    /// <summary>Applies to everything drawn as decoration from now on.</summary>
+    public DecorationKind Decoration { get; set; }
 
     internal PdfOutput Content { get; } = new();
     internal IReadOnlyDictionary<string, PdfReference> Fonts => _fonts;
@@ -58,7 +64,7 @@ internal sealed class PageCanvas
     {
         CheckNotFinished();
         var text = Prepare(x, y, size, run);
-        Operator("BMC", new PdfName("Artifact"));
+        BeginDecoration();
         WriteText(x, y, size, color, text);
         Operator("EMC");
     }
@@ -70,11 +76,17 @@ internal sealed class PageCanvas
         CheckPlace(x, y);
         CheckSize(width, nameof(width), mayBeZero: true);
         CheckSize(height, nameof(height), mayBeZero: true);
-        Operator("BMC", new PdfName("Artifact"));
+        BeginDecoration();
         SetColor(color);
         Operator("re", new PdfReal(x), new PdfReal(_height - y - height), new PdfReal(width), new PdfReal(height));
         Operator("f");
         Operator("EMC");
+    }
+
+    private void BeginDecoration()
+    {
+        if (Decoration == DecorationKind.Layout) Operator("BMC", new PdfName("Artifact"));
+        else Operator("BDC", new PdfName("Artifact"), new PdfDictionary { ["Type"] = new PdfName("Pagination"), ["Subtype"] = new PdfName(Decoration.ToString()) });
     }
 
     private void CheckNotFinished()

@@ -26,8 +26,7 @@ internal sealed partial record DocumentProperties
             throw new DocumentException("The document has no title. Set one, for example doc.Title(\"Invoice 2026-001\").");
         if (string.IsNullOrWhiteSpace(Language))
             throw new DocumentException("The document has no language. Set one, for example doc.Culture(\"de-DE\").");
-        if (!LanguageCode().IsMatch(Language))
-            throw new DocumentException($"'{Language}' is not a language code. Use a code such as \"de\" or \"de-DE\", with a hyphen between language and country.");
+        if (!IsLanguageCode(Language)) throw WrongLanguage(Language);
         CheckCharacters("title", Title);
         CheckCharacters("author", Author ?? "");
         CheckCharacters("subject", Subject ?? "");
@@ -37,6 +36,11 @@ internal sealed partial record DocumentProperties
         CheckSize("subject", Subject ?? "");
         CheckSize("keywords", XmpMetadata.Join(Keywords));
     }
+
+    public static bool IsLanguageCode(string text) => LanguageCode().IsMatch(text);
+
+    public static DocumentException WrongLanguage(string text) =>
+        new($"'{text}' is not a language code. Use a code such as \"de\" or \"de-DE\", with a hyphen between language and country.");
 
     private static void CheckSize(string property, string value)
     {

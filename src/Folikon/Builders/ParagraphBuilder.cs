@@ -37,7 +37,7 @@ public sealed class TextBuilder
 
     /// <summary>Says that the last part is in another language, so that screen readers use the right voice.</summary>
     /// <param name="code">A language code such as "fr" or "fr-FR".</param>
-    public TextBuilder Language(string code) => Change(c => c.Language = code);
+    public TextBuilder Language(string code) => Change(c => c.SetLanguage(code));
 
     /// <summary>Turns "Page {0} of {1}" into text, page number and number of pages.</summary>
     internal static TextBuilder ForPageNumbers(string format)
@@ -114,7 +114,7 @@ public sealed class ParagraphBuilder : IBlockSource
 
     /// <summary>Says that the paragraph is in another language, so that screen readers use the right voice.</summary>
     /// <param name="code">A language code such as "fr" or "fr-FR".</param>
-    public ParagraphBuilder Language(string code) => Change(() => _changes.Language = code);
+    public ParagraphBuilder Language(string code) => Change(() => _changes.SetLanguage(code));
 
     /// <summary>Starts all lines on the left. This is the default.</summary>
     public ParagraphBuilder AlignLeft() => Change(() => _alignment = HorizontalAlignment.Left);

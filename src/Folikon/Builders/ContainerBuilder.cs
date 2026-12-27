@@ -29,6 +29,7 @@ public class ContainerBuilder
     /// <param name="level">1 for the title of the document, up to 6.</param>
     public ParagraphBuilder Heading(string text, int level = 1)
     {
+        ArgumentNullException.ThrowIfNull(text);
         if (level is < 1 or > 6) throw new DocumentException($"A heading cannot have level {level}. Use a level from 1 to 6.");
         return Add(new ParagraphBuilder(new TextBuilder().Text(text), level));
     }

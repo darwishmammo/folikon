@@ -16,7 +16,11 @@ public sealed class FreeTableBuilder : IBlockSource
 
     /// <summary>Sets the width of all columns. Without it, they follow their content.</summary>
     /// <param name="sizes">The sizes from left to right.</param>
-    public void Columns(params ColumnSize[] sizes) => _columns = [.. sizes];
+    public void Columns(params ColumnSize[] sizes)
+    {
+        ArgumentNullException.ThrowIfNull(sizes);
+        _columns = [.. sizes];
+    }
 
     /// <summary>Adds a row to the header, which is repeated on every page. A table needs a header, or a header cell in each row.</summary>
     /// <param name="cells">Adds the cells from left to right.</param>

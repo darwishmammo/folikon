@@ -147,6 +147,21 @@ public class TableTests
         Assert.Contains("NaN", Assert.Throws<DocumentException>(() => Create(doc => doc.Table([double.NaN], t => t.Column("A", x => x).AsNumber(2)))).Message);
     }
 
+    private sealed class Address;
+
+    [Fact]
+    public void Values_without_a_format_are_refused()
+    {
+        var flag = Assert.Throws<DocumentException>(() => Create(doc => doc.Table([true], t => t.Column("Paid", x => x)))).Message;
+        Assert.All(["'Paid'", "row 1", "Boolean", "text"], part => Assert.Contains(part, flag));
+        var other = Assert.Throws<DocumentException>(() => Create(doc => doc.Table([1, 2], t => t.Column("Place", x => x == 1 ? null : new Address())))).Message;
+        Assert.All(["'Place'", "row 2", "Address"], part => Assert.Contains(part, other));
+
+        // These have a text that makes sense.
+        using var pdf = Create(doc => doc.Table([1], t => { t.Column("Day", _ => DayOfWeek.Monday); t.Column("Letter", _ => 'x'); t.Column("Link", _ => new Uri("https://a.example/")); t.Column("Time", _ => new TimeOnly(9, 30)); }));
+        Assert.Equal("Monday x https://a.example/ 09:30", Rows(pdf)[1]);
+    }
+
     [Fact]
     public void Reads_the_rows_once()
     {

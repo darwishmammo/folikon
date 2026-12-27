@@ -10,7 +10,11 @@ public sealed class DocumentBuilder : ContainerBuilder
 
     /// <summary>Sets the title, which viewers show in the window and screen readers read first. Every document needs one.</summary>
     /// <param name="title">The title, such as "Invoice 2026-117".</param>
-    public DocumentBuilder Title(string title) => Set(s => s.Title = title);
+    public DocumentBuilder Title(string title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        return Set(s => s.Title = title);
+    }
 
     /// <summary>Sets who wrote the document.</summary>
     /// <param name="author">A person or company.</param>
@@ -22,7 +26,11 @@ public sealed class DocumentBuilder : ContainerBuilder
 
     /// <summary>Sets words for searching.</summary>
     /// <param name="keywords">The words.</param>
-    public DocumentBuilder Keywords(params string[] keywords) => Set(s => s.Keywords = [.. keywords]);
+    public DocumentBuilder Keywords(params string[] keywords)
+    {
+        ArgumentNullException.ThrowIfNull(keywords);
+        return Set(s => s.Keywords = [.. keywords]);
+    }
 
     /// <summary>
     /// Sets the language of the text and how numbers, money and dates are written. Every document needs one.

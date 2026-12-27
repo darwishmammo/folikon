@@ -133,12 +133,12 @@ public sealed class TableColumnBuilder
 
     /// <summary>Writes the values as amounts of money, on the right. They are rounded to the decimals of the currency.</summary>
     /// <param name="currency">The code from ISO 4217, such as "EUR".</param>
-    public TableColumnBuilder AsMoney(string currency) => Change(() => (_kind, _currency, _decimals) = (Kind.Money, currency, null));
+    public TableColumnBuilder AsMoney(string currency) => SetMoney(currency, null);
 
     /// <summary>Writes the values as amounts of money with other decimals than usual, such as unit prices below a cent.</summary>
     /// <param name="currency">The code from ISO 4217, such as "EUR".</param>
     /// <param name="decimals">How many decimals to show. Values with more are rounded.</param>
-    public TableColumnBuilder AsMoney(string currency, int decimals) => Change(() => (_kind, _currency, _decimals) = (Kind.Money, currency, decimals));
+    public TableColumnBuilder AsMoney(string currency, int decimals) => SetMoney(currency, decimals);
 
     /// <summary>Writes fractions as percentages with all the decimals they have, on the right: 0.055 gives "5,5 %".</summary>
     public TableColumnBuilder AsPercent() => Change(() => (_kind, _decimals) = (Kind.Percent, null));
@@ -201,7 +201,8 @@ public sealed class TableColumnBuilder
                 decimal or double or float => culture.Plain(Number()),
                 _ when ToDate(value) is { } date => culture.Date(date),
                 IFormattable other => other.ToString(null, CultureInfo.InvariantCulture),
-                _ => value.ToString() ?? "",
+                // The text of any other object, such as "True" or the name of its type, is not meant for readers.
+                _ => throw new DocumentException($"The column '{Header}' has a value of the type {value.GetType().Name} in {where()}, and there is no way to write it. Return a text instead, for example x => x.IsPaid ? \"yes\" : \"no\"."),
             },
         };
 
@@ -226,6 +227,12 @@ public sealed class TableColumnBuilder
         sbyte n => n, byte n => n, short n => n, ushort n => n, int n => n, uint n => n, long n => n, ulong n => n,
         _ => null,
     };
+
+    private TableColumnBuilder SetMoney(string currency, int? decimals)
+    {
+        ArgumentNullException.ThrowIfNull(currency);
+        return Change(() => (_kind, _currency, _decimals) = (Kind.Money, currency, decimals));
+    }
 
     private TableColumnBuilder Change(Action change)
     {

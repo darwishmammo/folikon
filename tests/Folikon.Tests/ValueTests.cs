@@ -18,6 +18,9 @@ public class ValueTests
     public void Other_colours_are_refused(string text) => Assert.Contains("#1F4E79", Assert.Throws<FormatException>(() => Color.FromHex(text)).Message);
 
     [Fact]
+    public void Negative_spacing_is_refused() => Assert.Contains("negative", Assert.Throws<ArgumentOutOfRangeException>(() => new Theme { ParagraphSpacing = -1 }).Message);
+
+    [Fact]
     public void Formats_work_without_a_document()
     {
         Assert.Equal("1.234,50\u00A0€", Formats.For("de-DE").Money(1234.5m, "EUR"));

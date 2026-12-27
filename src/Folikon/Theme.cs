@@ -17,7 +17,7 @@ public sealed record Theme
     public double LineHeight { get; init => field = value is >= 0.5 and <= 10 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The line height must be between 0.5 and 10 times the text size."); } = 1.4;
 
     /// <summary>The space below a paragraph.</summary>
-    public Length ParagraphSpacing { get; init; } = 8;
+    public Length ParagraphSpacing { get; init => field = value.NotNegative(nameof(value)); } = 8;
 
     /// <summary>The colour of ordinary text.</summary>
     public Color Text { get; init; } = Color.FromHex("#101828");

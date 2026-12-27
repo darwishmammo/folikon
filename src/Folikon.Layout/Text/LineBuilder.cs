@@ -90,9 +90,9 @@ internal sealed partial class LineBuilder
 
     public int Length => _text.Length;
 
-    /// <summary>All kinds of line breaks become \n. Tabs have no meaning in a paragraph and count as a space.</summary>
+    /// <summary>All kinds of line breaks become \n, also those that Word uses. Tabs have no meaning in a paragraph and count as a space.</summary>
     private static string Normalize(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal)
-        .Replace('\r', '\n').Replace('\u0085', '\n').Replace('\u2028', '\n').Replace('\u2029', '\n').Replace('\t', ' ');
+        .Replace('\r', '\n').Replace('\v', '\n').Replace('\f', '\n').Replace('\u0085', '\n').Replace('\u2028', '\n').Replace('\u2029', '\n').Replace('\t', ' ');
 
     /// <summary>The lines from a place in the text up to its end.</summary>
     /// <param name="width">The width no line may exceed.</param>

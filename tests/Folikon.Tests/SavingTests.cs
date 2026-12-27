@@ -47,6 +47,20 @@ public sealed class SavingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_missing_folder_is_named()
+    {
+        var folder = Path.Combine(_folder, "missing");
+        var path = Path.Combine(folder, "a.pdf");
+        Exception[] errors = [Assert.Throws<DirectoryNotFoundException>(() => Good.Save(path)),
+            await Assert.ThrowsAsync<DirectoryNotFoundException>(() => Good.SaveAsync(path, TestContext.Current.CancellationToken))];
+        Assert.All(errors, e =>
+        {
+            Assert.Contains($"'{folder}'", e.Message);
+            Assert.DoesNotContain(".tmp", e.Message);
+        });
+    }
+
+    [Fact]
     public void The_same_document_can_be_saved_by_many_threads()
     {
         var document = Good;

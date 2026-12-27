@@ -45,6 +45,40 @@ public class DocumentTests
     }
 
     [Fact]
+    public void Margins_must_leave_room()
+    {
+        var wide = Assert.Throws<DocumentException>(() => Create(doc => doc.Margins(top: 10.Mm, right: 110.Mm, bottom: 10.Mm, left: 110.Mm).Paragraph("a"))).Message;
+        Assert.All(["margins", "220 mm", "210 mm"], part => Assert.Contains(part, wide));
+        var high = Assert.Throws<DocumentException>(() => Create(doc => doc.Margins(top: 150.Mm, right: 10.Mm, bottom: 150.Mm, left: 10.Mm).Paragraph("a"))).Message;
+        Assert.All(["margins", "300 mm", "297 mm"], part => Assert.Contains(part, high));
+    }
+
+    [Fact]
+    public void Null_arguments_are_named()
+    {
+        AssertNamed("title", doc => doc.Title(null!));
+        AssertNamed("text", doc => doc.Heading(null!));
+        AssertNamed("format", doc => doc.PageNumbers(null!));
+        AssertNamed("keywords", doc => doc.Keywords(null!));
+        AssertNamed("path", doc => doc.Image((string)null!, "a"));
+        AssertNamed("sizes", doc => doc.Table(t => t.Columns(null!)));
+        AssertNamed("code", doc => doc.Paragraph("a").Language(null!));
+        AssertNamed("currency", doc => doc.Table([1], t => t.Column("A", x => x).AsMoney(null!)));
+        AssertNamed("label", doc => doc.Table([1], t => t.Total(null!)));
+        Create(doc => doc.Author(null).Subject(null).Paragraph("a"));
+
+        static void AssertNamed(string name, Action<DocumentBuilder> build) =>
+            Assert.Equal(name, Assert.Throws<ArgumentNullException>(() => Pdf.Create(doc => { Start(doc); build(doc); })).ParamName);
+    }
+
+    [Fact]
+    public void Special_line_breaks_start_a_new_line()
+    {
+        var expected = Pdf.Create(doc => Start(doc).Paragraph("a\nb")).ToArray();
+        Assert.All(["a\vb", "a\fb", "a\u2028b", "a\u2029b", "a\u0085b", "a\r\nb"], text => Assert.Equal(expected, Pdf.Create(doc => Start(doc).Paragraph(text)).ToArray()));
+    }
+
+    [Fact]
     public void Text_can_have_several_styles_and_languages()
     {
         using var pdf = Create(doc =>

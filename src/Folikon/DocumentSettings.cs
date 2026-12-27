@@ -48,7 +48,13 @@ internal sealed class TextChanges
     public bool Italic { get; set; }
     public double? Size { get; set => field = value is > 0 and <= 1000 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "A text size must be above 0 and at most 1000 points."); }
     public Color? Color { get; set; }
-    public string? Language { get; set => field = Core.Documents.DocumentProperties.IsLanguageCode(value!) ? value : throw Core.Documents.DocumentProperties.WrongLanguage(value!); }
+    public string? Language { get; private set; }
+
+    public void SetLanguage(string code)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        Language = Core.Documents.DocumentProperties.IsLanguageCode(code) ? code : throw Core.Documents.DocumentProperties.WrongLanguage(code);
+    }
 
     public TextStyle Apply(TextStyle style) => style with
     {

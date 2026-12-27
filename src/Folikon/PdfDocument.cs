@@ -1,3 +1,4 @@
+using System.Globalization;
 using Folikon.Core.Documents;
 using Folikon.Layout;
 using Folikon.Layout.Pages;
@@ -92,7 +93,24 @@ public sealed class PdfDocument
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         var full = Path.GetFullPath(path);
-        return Path.Combine(Path.GetDirectoryName(full)!, $".{Path.GetFileName(full)}.{Guid.NewGuid():N}.tmp");
+        var folder = Path.GetDirectoryName(full) ?? throw new ArgumentException($"'{path}' is not a file name. Add one, such as \"invoice.pdf\".", nameof(path));
+        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException($"The folder '{folder}' does not exist. Create it before saving the document, for example with Directory.CreateDirectory.");
+        return Path.Combine(folder, $".{Path.GetFileName(full)}.{Guid.NewGuid():N}.tmp");
+    }
+
+    private static void CheckMargins(DocumentSettings settings)
+    {
+        var (page, margins) = (settings.PageSize, settings.Margins);
+        Check("left and right", margins.Left + margins.Right, page.Width.Points, "wide");
+        Check("top and bottom", margins.Top + margins.Bottom, page.Height.Points, "high");
+
+        static void Check(string sides, double margins, double size, string direction)
+        {
+            const double pointsPerMm = 72 / 25.4;
+            if (margins >= size)
+                throw new DocumentException(string.Create(CultureInfo.InvariantCulture,
+                    $"The {sides} margins are {margins / pointsPerMm:0.#} mm together, but the page is only {size / pointsPerMm:0.#} mm {direction}. Use smaller margins or a larger page."));
+        }
     }
 
     private (DocumentLayout Layout, DocumentWriter Writer, List<Diagnostic> Warnings) Prepare(Stream stream)
@@ -109,6 +127,7 @@ public sealed class PdfDocument
             Subject = settings.Subject,
             Keywords = settings.Keywords,
         });
+        CheckMargins(settings);
         if (_content.IsEmpty) throw new DocumentException("The document is empty. Add content, for example doc.Paragraph(\"Hello\").");
 
         List<Diagnostic> warnings = [.. settings.Warnings.Distinct()];

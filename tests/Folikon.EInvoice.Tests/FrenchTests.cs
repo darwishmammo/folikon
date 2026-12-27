@@ -28,7 +28,10 @@ public class FrenchTests
     {
         Assert.Equal("B1", Code(Good with { France = Good.France! with { Sale = FrenchSale.Goods } }));
         Assert.Equal("S1", Code(Good with { France = Good.France! with { Sale = FrenchSale.Services } }));
-        Assert.Equal("S2", Code(Good with { France = Good.France! with { Sale = FrenchSale.Services }, Prepaid = Good.GetTotals().Gross }));
+        var paid = Good with { France = Good.France! with { Sale = FrenchSale.Services, PaidOn = new(2026, 12, 19) }, Prepaid = Good.GetTotals().Gross };
+        Assert.Equal("S2", Code(paid));
+        // The rule BR-FR-CO-09 wants the day of payment where other invoices have the due date.
+        Assert.Equal("20261219", Parse(paid).Descendants(Ram + "SpecifiedTradePaymentTerms").Single().Value.Trim());
         Assert.Equal("B4", Code(Good with { France = Good.France! with { Framework = "b4" } }));
 
         static string Code(Invoice invoice) => Parse(invoice).Descendants(Ram + "BusinessProcessSpecifiedDocumentContextParameter").Single().Value.Trim();
@@ -51,31 +54,15 @@ public class FrenchTests
         Assert.Equal("Frais : 40 €", notes[1].Text);
     }
 
-    [Fact]
-    public void Missing_French_details_are_named()
-    {
-        AssertError("BR-FR-01", "Number", Good with { Number = new string('1', 36) });
-        AssertError("BR-FR-02", "Number", Good with { Number = "2026 1" });
-        AssertError("BR-FR-02", "PrecedingInvoices[0]", Good with { PrecedingInvoices = [new("A#1")] });
-        AssertError("BR-FR-05", "LatePaymentPenalties", Good with { France = Good.France! with { LatePaymentPenalties = " " } });
-        AssertError("BR-FR-05", "RecoveryCosts", Good with { France = Good.France! with { RecoveryCosts = "" } });
-        AssertError("BR-FR-08", "Framework", Good with { France = Good.France! with { Framework = "X1" } });
-        AssertError("BR-FR-10", "Seller.CompanyId", Good with { Seller = Good.Seller with { CompanyId = null } });
-        AssertError("BR-FR-10", "Seller.CompanyId", Good with { Seller = Good.Seller with { CompanyId = CompanyId.Siren("12345678") } });
-        AssertError("BR-FR-10", "Seller.CompanyId", Good with { Seller = Good.Seller with { CompanyId = new("123456789") } });
-        AssertError("BR-FR-32", "Buyer.CompanyId", Good with { Buyer = Good.Buyer with { CompanyId = CompanyId.Siren("98765432A") } });
-        AssertError("BR-FR-12", "Buyer.ElectronicAddress", Good with { Buyer = Good.Buyer with { ElectronicAddress = null } });
-        AssertError("BR-FR-13", "Seller.ElectronicAddress", Good with { Seller = Good.Seller with { ElectronicAddress = null } });
-        AssertError("BR-FR-DEC-03", "Lines[0].UnitPrice", Good with { Lines = [Good.Lines[0] with { UnitPrice = 0.0123456m }, Good.Lines[1] with { UnitPrice = 0.123456m }] });
-        AssertError("BR-FR-DEC-02", "Lines[1].Quantity", Good with { Lines = [Good.Lines[0] with { Quantity = 0.1234m }, Good.Lines[1] with { Quantity = 0.12345m }] });
-        AssertError("BR-FR-16", "19", Good with { Lines = [Good.Lines[0] with { Vat = Vat.Standard(0.19m) }] });
+    public static IEnumerable<TheoryDataRow<int>> Mistakes => BrokenInvoices.French.Select((b, i) => new TheoryDataRow<int>(i) { TestDisplayName = $"{b.Code} {b.Name}".Trim() });
 
-        static void AssertError(string code, string hint, Invoice invoice)
-        {
-            var error = Assert.Single(invoice.Check(), p => !p.IsWarning);
-            Assert.Equal(code, error.Code);
-            Assert.Contains(hint, error.Message);
-        }
+    [Theory, MemberData(nameof(Mistakes))]
+    public void Each_mistake_is_reported_with_its_rule(int index)
+    {
+        var (code, hint, invoice, _, _) = BrokenInvoices.French[index];
+        var error = Assert.Single(invoice.Check(), p => !p.IsWarning);
+        Assert.Equal(code, error.Code);
+        Assert.Contains(hint, error.Message);
     }
 
     [Fact]

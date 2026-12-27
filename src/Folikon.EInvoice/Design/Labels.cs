@@ -15,6 +15,7 @@ internal sealed record Labels
         AmountDue = "Zu zahlen",
         AmountCredited = "Gutschriftbetrag",
         PayBy = "Bitte zahlen bis",
+        PaidOn = "Bezahlt am",
         InvoiceDate = "Rechnungsdatum",
         Date = "Datum",
         BillTo = "Rechnung an",
@@ -56,7 +57,7 @@ internal sealed record Labels
         AccountHolder = "Kontoinhaber",
         PaymentReference = "Verwendungszweck",
         TermsDue = "Zahlbar bis {0} ohne Abzug.",
-        TermsEarly = "Bei Zahlung bis {0} gewähren wir {1} Skonto ({2}).",
+        TermsEarly = "Bei Zahlung bis {0} gewähren wir {1} Skonto, zu zahlen sind dann {2}.",
         ReverseCharge = "Steuerschuldnerschaft des Leistungsempfängers",
         IntraEuSupply = "Steuerfreie innergemeinschaftliche Lieferung",
         Export = "Steuerfreie Ausfuhrlieferung",
@@ -71,6 +72,7 @@ internal sealed record Labels
         AmountDue = "À payer",
         AmountCredited = "Montant crédité",
         PayBy = "À payer au plus tard le",
+        PaidOn = "Payé le",
         InvoiceDate = "Date de facture",
         Date = "Date",
         BillTo = "Facturé à",
@@ -127,6 +129,7 @@ internal sealed record Labels
         AmountDue = "Amount due",
         AmountCredited = "Amount credited",
         PayBy = "Please pay by",
+        PaidOn = "Paid on",
         InvoiceDate = "Invoice date",
         Date = "Date",
         BillTo = "Bill to",
@@ -183,6 +186,7 @@ internal sealed record Labels
     public required string AmountDue { get; init; }
     public required string AmountCredited { get; init; }
     public required string PayBy { get; init; }
+    public required string PaidOn { get; init; }
     public required string InvoiceDate { get; init; }
     public required string Date { get; init; }
     public required string BillTo { get; init; }

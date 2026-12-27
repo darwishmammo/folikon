@@ -101,6 +101,9 @@ public class ModelTests
     }
 
     [Fact]
+    public void Addresses_are_not_changed() => Assert.Equal(("987654321_abc-Def", "0225"), (ElectronicAddress.French(" 987 654 321_abc-Def ").Value, ElectronicAddress.French("1").Scheme));
+
+    [Fact]
     public void Missing_parts_are_refused_when_they_are_set()
     {
         Assert.Equal("Lines", Assert.Throws<ArgumentNullException>(() => Example with { Lines = null! }).ParamName);

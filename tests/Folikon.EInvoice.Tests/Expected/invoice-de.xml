@@ -284,7 +284,7 @@ Amtsgericht Köln, HRB 12345</ram:Description>
         <ram:RateApplicablePercent>7.00</ram:RateApplicablePercent>
       </ram:ApplicableTradeTax>
       <ram:SpecifiedTradePaymentTerms>
-        <ram:Description>Zahlbar bis 27.01.2027 ohne Abzug. Bei Zahlung bis 07.01.2027 gewähren wir 2 % Skonto (1.333,41 €).</ram:Description>
+        <ram:Description>Zahlbar bis 27.01.2027 ohne Abzug. Bei Zahlung bis 07.01.2027 gewähren wir 2 % Skonto, zu zahlen sind dann 1.333,41 €.</ram:Description>
         <ram:DueDateDateTime>
           <udt:DateTimeString format="102">20270127</udt:DateTimeString>
         </ram:DueDateDateTime>

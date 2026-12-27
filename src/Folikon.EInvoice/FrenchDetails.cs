@@ -26,6 +26,12 @@ public sealed record FrenchDetails
     /// <summary>The "cadre de facturation" for special cases, such as "B4" for the final invoice after a deposit. It replaces the usual code.</summary>
     public string? Framework { get; init => field = Given.OptionalCode(value); }
 
+    /// <summary>
+    /// The day on which the buyer paid, for an invoice that was already paid in full (see <see cref="Invoice.Prepaid"/>).
+    /// It is needed then, and takes the place of the due date in the data (BT-9).
+    /// </summary>
+    public DateOnly? PaidOn { get; init; }
+
     /// <summary>Your penalties for late payment, such as "Pénalités de retard : trois fois le taux d’intérêt légal." (note PMD).</summary>
     public required string LatePaymentPenalties { get; init => field = Given.Text(value); }
 
@@ -36,11 +42,14 @@ public sealed record FrenchDetails
     public string? EarlyPayment { get; init => field = Given.Optional(value); }
 
     /// <summary>The code for the kind of transaction (BT-23).</summary>
-    internal string CodeFor(InvoiceTotals totals)
+    internal string CodeFor(Invoice invoice, InvoiceTotals totals)
     {
         var letter = Sale switch { FrenchSale.Goods => "B", FrenchSale.Services => "S", _ => "M" };
-        return Framework ?? letter + (totals.Prepaid != 0 && totals.Due == 0 ? "2" : "1");
+        return Framework ?? letter + (invoice.Kind == InvoiceKind.Invoice && totals.Prepaid != 0 && totals.Due == 0 ? "2" : "1");
     }
+
+    /// <summary>True for the codes that mean "already paid".</summary>
+    internal bool IsPaid(Invoice invoice, InvoiceTotals totals) => CodeFor(invoice, totals) is "B2" or "S2" or "M2";
 
     /// <summary>All notes of an invoice: those that were given, and the three that French law asks for unless one was given with the same subject.</summary>
     internal static IReadOnlyList<InvoiceNote> AllNotes(Invoice invoice, PaymentDetails payment)

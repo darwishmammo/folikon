@@ -98,6 +98,8 @@ public sealed record CompanyId(string Value, string? Scheme = null)
 /// <param name="Scheme">What kind of address it is, as a code from the list of Electronic Address Schemes.</param>
 public sealed record ElectronicAddress(string Value, string Scheme)
 {
+    internal const string FrenchScheme = "0225";
+
     /// <summary>The address.</summary>
     public string Value { get; init => field = Given.Text(value); } = Given.Text(Value);
 
@@ -110,7 +112,12 @@ public sealed record ElectronicAddress(string Value, string Scheme)
 
     /// <summary>An address in the French directory of companies.</summary>
     /// <param name="address">The SIREN, or a longer address that starts with it.</param>
-    public static ElectronicAddress French(string address) => new(Given.Code(address, nameof(address)), "0225");
+    public static ElectronicAddress French(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        // Capital and small letters stay as they are, because the directory may tell them apart.
+        return new(string.Concat(address.Where(c => !char.IsWhiteSpace(c))), FrenchScheme);
+    }
 }
 
 /// <summary>Where goods were sent to, if that is not the buyer's address (BG-13).</summary>

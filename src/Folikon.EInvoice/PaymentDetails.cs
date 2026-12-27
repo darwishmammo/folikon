@@ -9,13 +9,15 @@ namespace Folikon.EInvoice;
 /// <param name="Bic">Its bank (BT-86).</param>
 /// <param name="AccountName">Whose account it is (BT-85).</param>
 /// <param name="Reference">What to write into the transfer (BT-83).</param>
-internal sealed record PaymentDetails(string? Terms, DateOnly? DueDate = null, string? Iban = null, string? Bic = null, string? AccountName = null, string? Reference = null)
+/// <param name="PaidOn">When it was paid. In France, this takes the place of the due date (BT-9).</param>
+internal sealed record PaymentDetails(string? Terms, DateOnly? DueDate = null, string? Iban = null, string? Bic = null, string? AccountName = null, string? Reference = null, DateOnly? PaidOn = null)
 {
     public static PaymentDetails Of(Invoice invoice, InvoiceTotals totals)
     {
         var payment = invoice.Payment ?? new Payment();
         // Nobody should be asked to pay by mistake.
-        if (invoice.Kind == InvoiceKind.CreditNote || totals.Due <= 0) return new(payment.Terms);
+        if (invoice.Kind == InvoiceKind.CreditNote || totals.Due <= 0)
+            return new(payment.Terms, PaidOn: invoice.France is { } france && france.IsPaid(invoice, totals) ? france.PaidOn : null);
         return new(payment.Terms ?? Describe(invoice, payment, totals.Due), payment.DueDate, payment.Iban, payment.Bic, payment.AccountName,
             payment.Reference ?? (payment.Iban is null ? null : invoice.Number));
     }

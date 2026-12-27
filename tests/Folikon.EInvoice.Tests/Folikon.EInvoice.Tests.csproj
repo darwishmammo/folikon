@@ -9,6 +9,7 @@
     <Compile Include="../Folikon.Core.Tests/PdfInspector.cs" LinkBase="Shared" />
     <Using Include="Xunit" />
     <Compile Include="../Samples/EInvoice/*.cs" LinkBase="Samples" />
+    <None Include="../assets/*.otf" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../assets/sample-logo.png" Link="sample-logo.png" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Folikon.EInvoice/README.md;ReadmeExample.cs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Expected/*.xml" Link="expected/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

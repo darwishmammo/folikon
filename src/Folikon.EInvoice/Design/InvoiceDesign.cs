@@ -12,6 +12,15 @@ public sealed record InvoiceDesign
     /// <summary>The font. It needs a bold style.</summary>
     public FontFamily Font { get; init => field = Given.NotNull(value); } = FontFamily.BuiltIn;
 
+    /// <summary>Fonts for characters that <see cref="Font"/> does not contain, such as arrows. The built-in font is always the last one.</summary>
+    public IReadOnlyList<FontFamily> Fallbacks { get; init => field = Given.List(value); } = [];
+
+    /// <summary>
+    /// Shows a replacement sign for characters that no font contains, and adds a warning to the document. Without this, saving
+    /// stops with a <see cref="MissingCharacterException"/>, so that no faulty invoice goes out unnoticed.
+    /// </summary>
+    public bool ReplacesMissingCharacters { get; init; }
+
     /// <summary>The seller's website, which appears at the bottom of the pages.</summary>
     public string? Website { get; init => field = Given.Optional(value); }
 

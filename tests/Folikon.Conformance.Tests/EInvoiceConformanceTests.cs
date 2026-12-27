@@ -17,18 +17,21 @@ public class EInvoiceConformanceTests
     };
 
     [Fact]
-    public async Task The_French_sample_passes_the_official_French_rules()
+    public async Task French_invoices_follow_the_official_French_rules()
     {
         var folder = TestDirectory.Create();
-        var good = EInvoiceSamples.French();
-        File.WriteAllBytes(Path.Combine(folder, "good.xml"), good.ToXml());
-        // The rules must be able to fail: without details, they miss the notes and the code.
-        File.WriteAllBytes(Path.Combine(folder, "bad.xml"), (good with { France = null }).ToXml());
+        File.WriteAllBytes(Path.Combine(folder, "sample.xml"), EInvoiceSamples.French().ToXml());
+        for (var seed = 0; seed < 45; seed++) File.WriteAllBytes(Path.Combine(folder, $"random-{seed}.xml"), RandomInvoice.CreateFrench(seed).ToXml());
+        // The same mistakes that our checks find, written without them.
+        var mistakes = BrokenInvoices.French.Where(b => b.Official is not null).Index().ToDictionary(c => $"mistake-{c.Index}.xml", c => c.Item);
+        foreach (var (name, broken) in mistakes) File.WriteAllBytes(Path.Combine(folder, name), Folikon.EInvoice.Xml.CiiWriter.Write(broken.Invoice));
 
-        var (errors, wanted) = (Mustang.FindFrenchErrorsAsync(folder, "good.xml", Cancellation), Mustang.FindFrenchErrorsAsync(folder, "bad.xml", Cancellation));
+        var errors = await Mustang.FindFrenchErrorsAsync(folder, Cancellation);
 
-        Assert.Empty(await errors);
-        Assert.Equal(["BR-FR-05_BT-22_AAB", "BR-FR-05_BT-22_PMD", "BR-FR-05_BT-22_PMT", "BR-FR-08_BT-23"], (await wanted).Select(e => e.Split(':')[0]).Order(StringComparer.Ordinal));
+        var wrong = errors.Where(e => !mistakes.ContainsKey(e.Key) && e.Value.Count > 0).Select(e => $"{e.Key}: {string.Join("\n    ", e.Value)}");
+        Assert.True(!wrong.Any(), string.Join("\n", wrong));
+        var missed = mistakes.Where(m => !errors[m.Key].Any(e => e.StartsWith(m.Value.Official + "_", StringComparison.Ordinal) || e.StartsWith(m.Value.Official + "-", StringComparison.Ordinal))).Select(m => $"{m.Value.Code} {m.Value.Name}: the official rules report {string.Join("\n    ", errors[m.Key])}");
+        Assert.True(!missed.Any(), string.Join("\n", missed));
     }
 
     [Fact]

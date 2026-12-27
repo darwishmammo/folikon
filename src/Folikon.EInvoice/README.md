@@ -41,7 +41,8 @@ BR-CO-25: The invoice does not say when to pay. Set Payment.DueDate, or describe
 
 - Invoices and credit notes, discounts and charges on lines and on the whole invoice, deposits, discounts for paying early.
 - VAT at any rate, zero rate, exemptions, reverse charge, supplies within the EU, exports, and things outside the scope of VAT.
-- What invoices between French companies need since September 2026: see `Invoice.France`.
+- What invoices between French companies need since September 2026: see `Invoice.France`. French credit notes and
+  invoices that are already paid are covered as well.
 - The PDF conforms to PDF/A-3a (archiving) and PDF/UA-1 (accessibility).
 - On an ordinary desktop computer, a one-page invoice takes about 20 ms of one processor core, and one with 300 lines on
   13 pages about 140 ms.
@@ -51,7 +52,7 @@ The tests check every kind of invoice with [Mustang](https://www.mustangproject.
 
 ## What it does not cover yet
 
-Payments to somebody other than the seller (factoring), tax representatives, direct debit and cards, supporting documents
+Payments to somebody other than the seller (factoring), bank accounts without an IBAN, tax representatives, direct debit and cards, supporting documents
 inside the data, invoices written by the buyer, VAT in a second currency, Italian split payment, the taxes of the Canary
 Islands, texts in other languages, and formats without a PDF such as XRechnung as XML or Peppol. Sending invoices to a
 platform or an authority is not part of it either.

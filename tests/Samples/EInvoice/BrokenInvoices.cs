@@ -21,6 +21,9 @@ internal static class BrokenInvoices
 
     public static IReadOnlyList<BrokenInvoice> All { get; } = Create();
 
+    /// <summary>Mistakes against the rules for invoices between French companies.</summary>
+    public static IReadOnlyList<BrokenInvoice> French { get; } = CreateFrench();
+
     private static List<BrokenInvoice> Create()
     {
         var good = EInvoiceSamples.German();
@@ -107,7 +110,7 @@ internal static class BrokenInvoices
         Other("FOL102", null, "Lines[1].Quantity", Line(line with { Quantity = 1_000_000_000_001 }), "quantity");
         Other("FOL102", null, "Lines[1].UnitPrice", Line(line with { UnitPrice = decimal.MaxValue }), "price");
         Other("FOL102", null, "Prepaid", good with { Prepaid = decimal.MinValue }, "prepaid");
-        Other("FOL102", null, "PriceQuantity", Line(line with { UnitPrice = 1_000_000_000_000, Quantity = 1_000_000_000_000, PriceQuantity = 0.0000000000001m }), "price quantity");
+        Other("FOL102", null, "PriceQuantity", good with { Lines = [.. Enumerable.Repeat(line with { UnitPrice = 1_000_000_000_000, Quantity = 1_000_000_000_000, PriceQuantity = 0.0001m }, 10)] }, "price quantity");
         Other("FOL102", null, "Discounts[0]", Line(line with { Discounts = [Adjustment.Fixed(2_000_000_000_000, "a")] }), "discount");
         Other("FOL103", null, "Lines[1].Description", Line(line with { Description = "a\u0002b" }));
         Other("FOL105", null, "Lines[1].Discounts[0]", Line(line with { Discounts = [Adjustment.Percent(0.1m, "a", Reduced)] }));
@@ -115,6 +118,55 @@ internal static class BrokenInvoices
         Other("FOL108", null, "Notes[0].Text", good with { Notes = [new(" ")] }, "note");
         Other("FOL108", null, "Seller.CompanyId", good with { Seller = seller with { CompanyId = new("") } }, "company");
         Other("FOL108", null, "Buyer.ElectronicAddress", good with { Buyer = buyer with { ElectronicAddress = new(" ", "EM") } }, "address");
+        Other("FOL109", null, "Date", good with { Date = default }, "invoice");
+        Other("FOL109", null, "Lines[1].Period", Line(line with { Period = new(default(DateOnly), null) }), "period");
+        Other("FOL109", null, "Payment.EarlyPayments[0]", good with { Payment = payment with { EarlyPayments = [new(new(26, 1, 7), 0.02m)] } }, "early payment");
+        Other("FOL113", null, "Prepaid", good with { Prepaid = -100 });
+        Other("FOL114", null, "Discounts[0]", good with { Discounts = [Adjustment.Percent(0.1m, "Rabatt", Vat.Standard(0.2m))] }, "discount");
+        Other("FOL114", null, "Charges[0]", good with { Charges = [Adjustment.Percent(0.1m, "Porto", Vat.Zero)] }, "charge");
+        Other("FOL115", null, "Lines[1].Quantity", Line(line with { Quantity = 20 / 60m }), "quantity");
+        Other("FOL115", null, "Lines[1].PriceQuantity", Line(line with { PriceQuantity = 0.12345m }), "price quantity");
+        Other("FOL115", null, "Lines[1].UnitPrice", Line(line with { UnitPrice = 100 / 3m }), "price");
+        return list;
+    }
+
+    private static List<BrokenInvoice> CreateFrench()
+    {
+        var good = EInvoiceSamples.French(6);
+        var (seller, buyer, france, payment) = (good.Seller, good.Buyer, good.France!, good.Payment!);
+        var list = new List<BrokenInvoice>();
+        void Add(string code, string hint, Invoice invoice, string name = "", string? official = "same") => list.Add(new(code, hint, invoice, name, official == "same" ? code : official));
+
+        Add("BR-FR-01", "Number", good with { Number = new string('1', 36) });
+        Add("BR-FR-02", "Number", good with { Number = "2026 1" });
+        Add("BR-FR-02", "PrecedingInvoices[0]", good with { PrecedingInvoices = [new("A#1", good.Date)] }, "earlier invoice");
+        Add("BR-FR-03", "Date", good with { Date = new(1999, 12, 31) }, "invoice");
+        Add("BR-FR-03", "Payment.DueDate", good with { Payment = payment with { DueDate = new(2100, 1, 1) } }, "due date");
+        Add("BR-FR-05", "LatePaymentPenalties", good with { France = france with { LatePaymentPenalties = " " } }, "penalties", official: null);
+        Add("BR-FR-05", "RecoveryCosts", good with { France = france with { RecoveryCosts = "" } }, "costs", official: null);
+        Add("BR-FR-06", "PMD", good with { Notes = [new("a", "PMD"), new("b", "PMD")] });
+        Add("BR-FR-08", "Framework", good with { France = france with { Framework = "X1" } });
+        Add("BR-FR-10", "Seller.CompanyId", good with { Seller = seller with { CompanyId = null } }, "none");
+        Add("BR-FR-10", "Seller.CompanyId", good with { Seller = seller with { CompanyId = CompanyId.Siren("12345678") } }, "too short");
+        Add("BR-FR-10", "Seller.CompanyId", good with { Seller = seller with { CompanyId = new("123456789") } }, "other register", official: null);
+        Add("BR-FR-32", "Buyer.CompanyId", good with { Buyer = buyer with { CompanyId = CompanyId.Siren("98765432A") } });
+        Add("BR-FR-12", "Buyer.ElectronicAddress", good with { Buyer = buyer with { ElectronicAddress = null } });
+        Add("BR-FR-13", "Seller.ElectronicAddress", good with { Seller = seller with { ElectronicAddress = null } });
+        Add("BR-FR-16", "19", good with { Lines = [good.Lines[0] with { Vat = Vat.Standard(0.19m) }] });
+        Add("BR-FR-20", "Notes[0]", good with { Notes = [new("Business", "BAR")] });
+        Add("BR-FR-21", "Buyer.ElectronicAddress", good with { Notes = [new("B2B", "BAR")], Buyer = buyer with { ElectronicAddress = ElectronicAddress.French("111222333") } });
+        Add("BR-FR-23", "Buyer.ElectronicAddress", good with { Buyer = buyer with { ElectronicAddress = ElectronicAddress.French("987654321_é") } });
+        Add("BR-FR-25", "Seller.ElectronicAddress", good with { Seller = seller with { ElectronicAddress = ElectronicAddress.French("123456789_" + new string('a', 120)) } });
+        Add("BR-FR-DEC-03", "Lines[0].UnitPrice", good with { Lines = [good.Lines[0] with { UnitPrice = 0.0123456m }] });
+        var credit = good with { Kind = InvoiceKind.CreditNote, Payment = new() { Terms = "Nous vous rembourserons." } };
+        Add("BR-FR-CO-05", "PrecedingInvoices", credit, "no invoice");
+        Add("BR-FR-CO-05", "PrecedingInvoices", credit with { PrecedingInvoices = [new("2026-0300")] }, "no date");
+        Add("BR-FR-CO-07", "Payment.DueDate", good with { Payment = payment with { DueDate = good.Date.AddDays(-1) } });
+        Add("BR-FR-CO-12", "Currency", good with { Currency = "CHF" });
+        // Platforms want to know when it was paid, and that it really was.
+        Add("BR-FR-CO-09", "France.PaidOn", good with { Prepaid = good.GetTotals().Gross }, "no date");
+        Add("BR-FR-CO-09", "Prepaid", good with { France = france with { Framework = "M2", PaidOn = good.Date } }, "not paid");
+        Add("BR-FR-CO-09", "Prepaid", good with { France = france with { PaidOn = good.Date } }, "date without payment", official: null);
         return list;
     }
 }

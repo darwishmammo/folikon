@@ -96,7 +96,8 @@ public sealed record Invoice
 
     /// <summary>
     /// Looks for everything that is missing or wrong by the rules of EN 16931. Writing the invoice does this as well, and
-    /// stops if there are errors. That an invoice passes does not mean that its taxes are right.
+    /// stops if there are errors. That an invoice passes does not mean that its taxes are right, or that a font has all of its
+    /// characters, which only shows when a document is saved.
     /// </summary>
     /// <returns>The errors first, and then warnings, which do not stop the invoice.</returns>
     public IReadOnlyList<InvoiceProblem> Check() => InvoiceChecks.Run(this);

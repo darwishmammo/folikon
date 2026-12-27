@@ -54,7 +54,8 @@ internal sealed class ModernDesign
         if (_design.Created is { } created) doc.Created(created);
         doc.AttachInvoice(_invoice, _design.Relationship);
         // All distances are given where they belong, so the theme adds none.
-        doc.Theme(new Theme { Font = _design.Font, TextSize = TextSize, ParagraphSpacing = 0, Accent = _accentText, TableHeader = White, StrongLines = _accentText, Lines = Hairline });
+        doc.Theme(new Theme { Font = _design.Font, Fallbacks = _design.Fallbacks, TextSize = TextSize, ParagraphSpacing = 0, Accent = _accentText, TableHeader = White, StrongLines = _accentText, Lines = Hairline });
+        if (_design.ReplacesMissingCharacters) doc.ReplaceMissingCharacters();
         doc.Margins(top: 16.Mm, right: 18.Mm, bottom: 11.Mm, left: 18.Mm);
         doc.FirstPageHeader(_ => { });
         doc.Header(h => h.Row(r =>
@@ -102,6 +103,7 @@ internal sealed class ModernDesign
             r.Gap(Spacing);
             Card(_isCredit ? _labels.AmountCredited : _labels.AmountDue, _formats.Money(_totals.Due, _invoice.Currency), isStrong: true);
             if (_payment.DueDate is { } due) Card(_labels.PayBy, _formats.Date(due));
+            if (_payment.PaidOn is { } paid) Card(_labels.PaidOn, _formats.Date(paid));
             Card(_isCredit ? _labels.Date : _labels.InvoiceDate, _formats.Date(_invoice.Date));
 
             void Card(string label, string value, bool isStrong = false) => r.Item(c => c.Box(b =>

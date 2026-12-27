@@ -33,9 +33,10 @@ internal static class RandomInvoice
                 _ => Vat.Standard(Pick(Rates)),
             }).Distinct()];
 
-        IReadOnlyList<Adjustment> Adjustments(double share, bool isOnLine) => [.. Enumerable.Range(0, Chance(share) ? random.Next(1, 4) : 0).Select(_ => Chance(0.5)
-            ? Adjustment.Percent(random.Next(1, 4000) / 10_000m, Text(2), isOnLine || Chance(0.5) ? null : Pick(kinds))
-            : Adjustment.Fixed(Number(50, 3), Text(2), isOnLine ? null : Pick(kinds)))];
+        // Without lines, they are for a line.
+        IReadOnlyList<Adjustment> Adjustments(double share, IReadOnlyList<InvoiceLine>? of = null) => [.. Enumerable.Range(0, Chance(share) ? random.Next(1, 4) : 0).Select(_ => Chance(0.5)
+            ? Adjustment.Percent(random.Next(1, 4000) / 10_000m, Text(2), of is null || Chance(0.5) ? null : Pick(of).Vat)
+            : Adjustment.Fixed(Number(50, 3), Text(2), of is null ? null : Pick(kinds)))];
 
         var lines = Enumerable.Range(0, Chance(0.2) ? random.Next(1, 41) : random.Next(1, 6)).Select(_ => new InvoiceLine(Text(5), Chance(0.1) ? -Number(20, 4) : Number(2000, 4), Pick(Units), Number(500, 6), Pick(kinds))
         {
@@ -47,8 +48,8 @@ internal static class RandomInvoice
             Gtin = Chance(0.1) ? "4012345001235" : null,
             OrderLine = Chance(0.1) ? $"{random.Next(100)}" : null,
             Period = Chance(0.1) ? new(new(2026, 3, 1), Chance(0.5) ? new(2026, 3, 31) : null) : null,
-            Discounts = Adjustments(0.2, isOnLine: true),
-            Charges = Adjustments(0.1, isOnLine: true),
+            Discounts = Adjustments(0.2),
+            Charges = Adjustments(0.1),
         }).ToList();
 
         var isCredit = Chance(0.2);
@@ -75,8 +76,8 @@ internal static class RandomInvoice
             DeliveryPlace = new(new(Text(2), "5020", Text(1), Pick(["AT", "FR"]))) { Name = Maybe(0.5) },
             Period = Chance(0.3) ? new(new(2026, 1, 1), new(2026, 12, 31)) : null,
             Lines = lines,
-            Discounts = Adjustments(0.3, isOnLine: false),
-            Charges = Adjustments(0.3, isOnLine: false),
+            Discounts = Adjustments(0.3, lines),
+            Charges = Adjustments(0.3, lines),
             Prepaid = Chance(0.2) ? Number(5000, 2) : 0,
             References = new() { Order = Chance(0.5) ? $"PO-{random.Next(10_000)}" : null, Buyer = Maybe(0.2), Contract = Maybe(0.1), Project = Maybe(0.1), DeliveryNote = Maybe(0.1), SalesOrder = Maybe(0.1) },
             PrecedingInvoices = isCredit || Chance(0.1) ? [new("R-1", Chance(0.7) ? Day() : null)] : [],
@@ -84,6 +85,29 @@ internal static class RandomInvoice
             Payment = isCredit || Chance(0.2)
                 ? new() { Terms = Text(8), Iban = iban }
                 : new() { DueDate = Day(), Iban = iban, Bic = iban is null ? null : "MUSTDEFFXXX", AccountName = iban is null ? null : Maybe(0.2), EarlyPayments = Chance(0.3) ? [new(Day(), 0.02m)] : [] },
+        };
+    }
+
+    /// <summary>Between French companies: invoices, credit notes, and invoices that are already paid.</summary>
+    public static Invoice CreateFrench(int seed)
+    {
+        var random = new Random(seed);
+        var good = EInvoiceSamples.French(random.Next(1, 9));
+        var date = new DateOnly(2026, 9, 1).AddDays(random.Next(500));
+        var invoice = Create(seed * 31) with
+        {
+            Number = $"F{seed}-2026/{random.Next(100)}", Date = date, Culture = random.Next(4) == 0 ? "en-GB" : "fr-FR", Currency = "EUR",
+            Seller = good.Seller, Buyer = good.Buyer, Lines = good.Lines, Discounts = random.Next(2) == 0 ? good.Discounts : [], Charges = random.Next(2) == 0 ? good.Charges : [],
+            PrecedingInvoices = [new("F-1", date.AddDays(-20)), new("F-2")], Prepaid = 0, Kind = InvoiceKind.Invoice,
+            Notes = random.Next(2) == 0 ? [new("B2B", "BAR"), new("Frais : 40 €", "PMT")] : [],
+            Payment = good.Payment! with { DueDate = date.AddDays(random.Next(60)) },
+            France = good.France! with { Sale = (FrenchSale)random.Next(3) },
+        };
+        return (seed % 3) switch
+        {
+            0 => invoice,
+            1 => invoice with { Kind = InvoiceKind.CreditNote, Payment = new() { Terms = "Nous vous rembourserons." } },
+            _ => invoice with { Prepaid = invoice.GetTotals().Gross, France = invoice.France! with { PaidOn = date.AddDays(random.Next(40) - 20) } },
         };
     }
 }

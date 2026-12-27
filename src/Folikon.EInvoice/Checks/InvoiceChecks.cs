@@ -11,10 +11,18 @@ namespace Folikon.EInvoice.Checks;
 internal sealed class InvoiceChecks
 {
     private const decimal MaxNumber = 1_000_000_000_000;
+
+    /// <summary>The first is from section 7.1.5 of Factur-X. For prices, it names no limit that anybody follows; more decimals come from a division.</summary>
+    internal const int MaxQuantityDecimals = 4, MaxPriceDecimals = 10;
+
+    /// <summary>A year before this comes from a date that was never set, or from one with two digits.</summary>
+    private const int FirstYear = 1900;
+
     private const string Greece = "EL";
 
     private readonly Invoice _invoice;
     private readonly List<InvoiceProblem> _errors = [], _warnings = [];
+    private InvoiceTotals? _totals;
 
     private InvoiceChecks(Invoice invoice) => _invoice = invoice;
 
@@ -22,6 +30,7 @@ internal sealed class InvoiceChecks
     {
         var checks = new InvoiceChecks(invoice);
         checks.CheckTexts();
+        checks.CheckDates();
         checks.CheckNeeded();
         checks.CheckCodes();
         checks.CheckLines();
@@ -31,7 +40,7 @@ internal sealed class InvoiceChecks
         checks.CheckPayment();
         checks.CheckAmounts();
         checks.LookForWarnings();
-        foreach (var problem in FrenchChecks.Run(invoice)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
+        foreach (var problem in FrenchChecks.Run(invoice, checks._totals)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
         return [.. checks._errors, .. checks._warnings];
     }
 
@@ -47,7 +56,7 @@ internal sealed class InvoiceChecks
         if (buyer.Name.Length == 0) Error("BR-07", "The buyer has no name. Set Buyer.Name.");
         if (_invoice.Lines.Count == 0) Error("BR-16", "The invoice has no lines. Add at least one to Lines.");
         if (seller.VatId is null && seller.CompanyId is null && seller.Number is null)
-            Error("BR-CO-26", "The buyer's software cannot recognise the seller. Set Seller.VatId, Seller.CompanyId or Seller.Number.");
+            Error("BR-CO-26", "The buyer's software cannot recognise the seller. Set Seller.VatId, Seller.CompanyId or Seller.Number. If you only have a tax number, as many small businesses do, repeat it in Seller.Number.");
         foreach (var (i, preceding) in _invoice.PrecedingInvoices.Index())
             if (preceding.Number.Length == 0) Error("BR-55", $"PrecedingInvoices[{i}].Number is empty. Give the number of the earlier invoice.");
         foreach (var (i, note) in _invoice.Notes.Index())
@@ -100,6 +109,15 @@ internal sealed class InvoiceChecks
             if (!CodeLists.IsUnit(line.Unit.Code))
                 Error("BR-CL-23", $"{where}.Unit has the code '{line.Unit.Code}', which is not in UN/ECE Recommendation 20 or 21. Use one of the units of the class Unit, or look up the code.");
             CheckPeriod(line.Period, "BR-CO-20", "BR-30", $"{where}.Period");
+            CheckDecimals(line.Quantity, MaxQuantityDecimals, $"{where}.Quantity");
+            CheckDecimals(line.PriceQuantity, MaxQuantityDecimals, $"{where}.PriceQuantity");
+            CheckDecimals(line.UnitPrice, MaxPriceDecimals, $"{where}.UnitPrice");
+        }
+
+        void CheckDecimals(decimal number, int most, string where)
+        {
+            if (HasMoreDecimals(number, most))
+                Error("FOL115", $"{where} has more than {most} decimals, probably from a division. Round it before you create the invoice, for example with Math.Round(value, {Math.Min(most, 4)}).");
         }
     }
 
@@ -114,6 +132,8 @@ internal sealed class InvoiceChecks
         foreach (var (where, adjustment, rule, isOnLine) in AllAdjustments())
         {
             if (adjustment.Reason.Length == 0) Error(rule, $"{where} has no reason. Say what it is for, such as \"Rabatt\" or \"Shipping\".");
+            if (!isOnLine && adjustment is { Fraction: not null, Vat: { } vat } && _invoice.Lines.All(l => l.Vat != vat))
+                Error("FOL114", $"{where} is a percentage of the lines with one kind of VAT, but no line has it, so it would be lost. Name the VAT of a line, or leave it out to include all lines.");
             if (isOnLine && adjustment.Vat is not null) Error("FOL105", $"{where} names a VAT rate, but it always has the one of its line. Leave the rate out, or put it on the invoice instead of the line.");
         }
     }
@@ -162,7 +182,11 @@ internal sealed class InvoiceChecks
     {
         if (_invoice.Payment is not { } payment) return;
         if (payment.Iban is { } iban && !IsIban(iban))
-            Error("FOL101", $"Payment.Iban is '{iban}', which has a typing mistake: the length or the check digits are wrong.");
+        {
+            Error("FOL101", iban.Length >= 4 && iban[..2].All(char.IsAsciiLetter) && iban[2..4].All(char.IsAsciiDigit)
+                ? $"Payment.Iban is '{iban}', which has a typing mistake: the length or the check digits are wrong."
+                : $"Payment.Iban is '{iban}', which is not an IBAN. Folikon can only write accounts with an IBAN into the data. Leave Payment.Iban out, and describe the account in Payment.Terms.");
+        }
         if (payment.Iban is null && (payment.Bic ?? payment.AccountName) is not null)
             Error("BR-50", "There are details of a bank account, but not its number. Set Payment.Iban.");
         if (payment.EarlyPayments.Count == 0) return;
@@ -183,10 +207,11 @@ internal sealed class InvoiceChecks
         }
         foreach (var (where, adjustment, _, _) in AllAdjustments()) CheckNumber(adjustment.Amount ?? 0, where);
         CheckNumber(_invoice.Prepaid, "Prepaid");
+        if (_invoice.Prepaid is < 0 and >= -MaxNumber) Error("FOL113", "Prepaid is negative, which would raise the amount to pay. Write what the buyer has already paid as a positive amount.");
         if (_errors.Count > count || !CodeLists.IsCurrency(_invoice.Currency)) return;
 
         InvoiceTotals totals;
-        try { totals = _invoice.GetTotals(); }
+        try { totals = _totals = _invoice.GetTotals(); }
         catch (InvoiceException e)
         {
             _errors.AddRange(e.Problems);
@@ -197,6 +222,7 @@ internal sealed class InvoiceChecks
             Error("FOL102", "An amount is too large to be calculated. Check the quantities and prices, and whether a PriceQuantity is almost 0.");
             return;
         }
+        LookForContradictions(totals);
         if (totals.Due <= 0) return;
         if (_invoice.Kind == InvoiceKind.CreditNote)
         {
@@ -209,6 +235,42 @@ internal sealed class InvoiceChecks
         void CheckNumber(decimal number, string where)
         {
             if (Math.Abs(number) > MaxNumber) Error("FOL102", $"{where} is above 1,000,000,000,000, which must be a mistake.");
+        }
+    }
+
+    /// <summary>Things that are allowed, but hardly ever meant.</summary>
+    private void LookForContradictions(InvoiceTotals totals)
+    {
+        foreach (var (i, line) in _invoice.Lines.Index())
+        {
+            foreach (var (j, a) in line.Discounts.Index()) CheckSign(a, line.UnitPrice * line.Quantity, $"Lines[{i}].Discounts[{j}]");
+            foreach (var (j, a) in line.Charges.Index()) CheckSign(a, line.UnitPrice * line.Quantity, $"Lines[{i}].Charges[{j}]");
+        }
+        foreach (var (i, a) in _invoice.Discounts.Index()) CheckSign(a, totals.LineTotal, $"Discounts[{i}]");
+        foreach (var (i, a) in _invoice.Charges.Index()) CheckSign(a, totals.LineTotal, $"Charges[{i}]");
+
+        if (_invoice.Kind == InvoiceKind.CreditNote)
+        {
+            if (totals.Gross < 0)
+                Warn("FOL119", "The amounts of this credit note are negative, which turns it around: the buyer would have to pay. Write each Quantity as on the invoice that is credited, usually positive. This is only right if that invoice was negative itself.");
+            // This happens when a credit note is made as a copy of an invoice that was already paid.
+            if (totals.Prepaid > 0)
+                Warn("FOL122", "The credit note has a Prepaid amount, so it says that this part was already paid back. Set Prepaid to 0 if the buyer still gets all of the money.");
+            return;
+        }
+        // After payment, these dates are not used.
+        if (totals.Due <= 0 || _invoice.Payment is not { } payment) return;
+        if (payment.DueDate < _invoice.Date && _invoice.France is null) Warn("FOL116", "Payment.DueDate is before the date of the invoice.");
+        foreach (var (i, early) in payment.EarlyPayments.Index())
+        {
+            if (early.Until < _invoice.Date) Warn("FOL117", $"Payment.EarlyPayments[{i}] ends before the date of the invoice, so nobody can use it.");
+            else if (early.Until > payment.DueDate) Warn("FOL117", $"Payment.EarlyPayments[{i}] ends after Payment.DueDate, so the invoice offers a discount for paying late.");
+        }
+
+        void CheckSign(Adjustment adjustment, decimal basis, string where)
+        {
+            if (adjustment.Amount is { } amount && Math.Sign(amount) * Math.Sign(basis) < 0)
+                Warn("FOL118", $"{where} (\"{adjustment.Reason}\") has another sign than the amount it belongs to, so a discount makes it larger and a charge makes it smaller. Discounts and charges are positive, except when something is taken back with a negative quantity.");
         }
     }
 
@@ -266,6 +328,27 @@ internal sealed class InvoiceChecks
         }
         return rest == 1;
     }
+
+    private void CheckDates()
+    {
+        foreach (var (where, date) in DatesOf(_invoice).Where(d => d.Date.Year < FirstYear))
+            Error("FOL109", $"{where} has the year {date.Year}. It was probably never set, or has a year with two digits.");
+    }
+
+    /// <summary>Every date of an invoice.</summary>
+    internal static IEnumerable<(string Where, DateOnly Date)> DatesOf(Invoice invoice)
+    {
+        IEnumerable<(string, DateOnly?)> all =
+        [
+            ("Date", invoice.Date), ("DeliveryDate", invoice.DeliveryDate), ("Period", invoice.Period?.From), ("Period", invoice.Period?.To), ("Payment.DueDate", invoice.Payment?.DueDate), ("France.PaidOn", invoice.France?.PaidOn),
+            .. invoice.Lines.Index().SelectMany(l => new[] { ($"Lines[{l.Index}].Period", l.Item.Period?.From), ($"Lines[{l.Index}].Period", l.Item.Period?.To) }),
+            .. invoice.PrecedingInvoices.Index().Select(p => ($"PrecedingInvoices[{p.Index}].Date", p.Item.Date)),
+            .. (invoice.Payment?.EarlyPayments ?? []).Index().Select(e => ($"Payment.EarlyPayments[{e.Index}]", (DateOnly?)e.Item.Until)),
+        ];
+        return all.Where(d => d.Item2 is not null).Select(d => (d.Item1, d.Item2!.Value));
+    }
+
+    internal static bool HasMoreDecimals(decimal value, int decimals) => decimal.Round(value, decimals) != value;
 
     private void CheckTexts()
     {

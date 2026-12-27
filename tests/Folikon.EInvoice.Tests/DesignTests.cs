@@ -49,6 +49,19 @@ public class DesignTests
     }
 
     [Fact]
+    public void A_paid_French_invoice_says_when_it_was_paid()
+    {
+        var invoice = EInvoiceSamples.French(3);
+        invoice = invoice with { Prepaid = invoice.GetTotals().Gross, France = invoice.France! with { PaidOn = new(2026, 12, 19) } };
+        var text = Text(invoice);
+        Assert.All(["Payé le", "19/12/2026", "Déjà réglé"], t => Assert.Contains(t, text));
+        Assert.All(["À payer au plus tard le", "Règlement", "AGRIFRPP", "27/01/2027"], t => Assert.DoesNotContain(t, text));
+        Assert.Empty(PageCheck.FindMissing(invoice, invoice.ToPdf(Fixed).ToArray()));
+        Assert.Contains("Paid on", Text(invoice with { Culture = "en-IE" }));
+        Assert.Contains("Bezahlt am", Text(invoice with { Culture = "de-DE" }));
+    }
+
+    [Fact]
     public void A_credit_note_says_who_gets_the_money()
     {
         var credit = EInvoiceSamples.EnglishCreditNote();
@@ -67,7 +80,7 @@ public class DesignTests
         {
             foreach (var currency in new[] { "EUR", "SEK" })
             {
-                var invoice = everything with { Culture = culture, Currency = currency, Lines = [.. Enumerable.Repeat(line, 12)] };
+                var invoice = everything with { Culture = culture, Currency = currency, Lines = [.. Enumerable.Repeat(line, 12), everything.Lines[0]] };
                 using var pdf = new PdfInspector(invoice.ToPdf(Fixed).ToArray());
                 var totals = invoice.GetTotals();
                 var formats = Formats.For(culture);
@@ -110,6 +123,25 @@ public class DesignTests
         var message = Assert.Throws<InvoiceException>(() => italian.ToPdf()).Message;
         Assert.All(["'it-IT'", "German", "French", "English", "AttachInvoice"], part => Assert.Contains(part, message));
         Assert.All([("de-AT", "Rechnung"), ("fr-BE", "Facture"), ("en-IE", "Invoice"), ("de", "Rechnung")], c => Assert.Contains(c.Item2, Text(EInvoiceSamples.German() with { Culture = c.Item1 })));
+    }
+
+    /// <summary>The built-in font has no arrows or check marks, which are common in descriptions.</summary>
+    [Fact]
+    public void Missing_characters_can_be_added_or_replaced()
+    {
+        var invoice = EInvoiceSamples.German() with { Notes = [new("Größe ≥ 5 → geprüft ✓")] };
+        var error = Assert.Throws<MissingCharacterException>(() => invoice.ToPdf(Fixed).ToArray());
+        Assert.Contains("U+", error.Message);
+
+        var replaced = invoice.ToPdf(Fixed with { ReplacesMissingCharacters = true });
+        Assert.NotEmpty(replaced.ToArray());
+        Assert.Contains(replaced.Warnings, w => w.Code == "FOL001");
+
+        // Any font can help out. This one shows that it is asked, although it has none of these characters either.
+        var other = FontFamily.FromFiles(Path.Combine(AppContext.BaseDirectory, "fonts", "SourceSans3-Regular.otf"));
+        Assert.Equal([other], (Fixed with { Fallbacks = [other] }).Fallbacks);
+        using var pdf = new PdfInspector((EInvoiceSamples.German() with { Notes = [new("Größe ≥ 5")] }).ToPdf(Fixed with { Fallbacks = [other] }).ToArray());
+        Assert.Contains(pdf.Pdf.GetPage(1).Letters, l => l.Value == "≥" && l.FontName!.Contains("SourceSans", StringComparison.Ordinal));
     }
 
     [Fact]

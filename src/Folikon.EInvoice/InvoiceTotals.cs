@@ -4,23 +4,48 @@ namespace Folikon.EInvoice;
 /// All amounts of an invoice, calculated by the rules of EN 16931. Use them for your own layout, so that the page
 /// shows the same amounts as the data.
 /// </summary>
-/// <param name="Lines">The amounts of each line, in the order of <see cref="Invoice.Lines"/>.</param>
-/// <param name="Discounts">Discounts on the invoice, divided by VAT if necessary.</param>
-/// <param name="Charges">Charges on the invoice, divided by VAT if necessary.</param>
-/// <param name="LineTotal">The sum of the lines (BT-106).</param>
-/// <param name="DiscountTotal">The sum of the discounts (BT-107).</param>
-/// <param name="ChargeTotal">The sum of the charges (BT-108).</param>
-/// <param name="Net">The amount without VAT (BT-109).</param>
-/// <param name="VatAmounts">The VAT for each rate, the highest first (BG-23).</param>
-/// <param name="Vat">The sum of the VAT (BT-110).</param>
-/// <param name="Gross">The amount with VAT (BT-112).</param>
-/// <param name="Prepaid">What was already paid (BT-113).</param>
-/// <param name="Due">What is still to be paid (BT-115).</param>
-public sealed record InvoiceTotals(IReadOnlyList<LineAmounts> Lines, IReadOnlyList<AdjustmentAmount> Discounts, IReadOnlyList<AdjustmentAmount> Charges,
-    decimal LineTotal, decimal DiscountTotal, decimal ChargeTotal, decimal Net, IReadOnlyList<VatAmount> VatAmounts, decimal Vat, decimal Gross, decimal Prepaid, decimal Due)
+public sealed record InvoiceTotals
 {
     /// <summary>The standard allows no more, also for currencies that have three.</summary>
     private const int MaxDecimals = 2;
+
+    private InvoiceTotals() { }
+
+    /// <summary>The amounts of each line, in the order of <see cref="Invoice.Lines"/>.</summary>
+    public required IReadOnlyList<LineAmounts> Lines { get; init; }
+
+    /// <summary>Discounts on the invoice, divided by VAT if necessary.</summary>
+    public required IReadOnlyList<AdjustmentAmount> Discounts { get; init; }
+
+    /// <summary>Charges on the invoice, divided by VAT if necessary.</summary>
+    public required IReadOnlyList<AdjustmentAmount> Charges { get; init; }
+
+    /// <summary>The sum of the lines (BT-106).</summary>
+    public required decimal LineTotal { get; init; }
+
+    /// <summary>The sum of the discounts (BT-107).</summary>
+    public required decimal DiscountTotal { get; init; }
+
+    /// <summary>The sum of the charges (BT-108).</summary>
+    public required decimal ChargeTotal { get; init; }
+
+    /// <summary>The amount without VAT (BT-109).</summary>
+    public decimal Net => LineTotal - DiscountTotal + ChargeTotal;
+
+    /// <summary>The VAT for each rate, the highest first (BG-23).</summary>
+    public required IReadOnlyList<VatAmount> VatAmounts { get; init; }
+
+    /// <summary>The sum of the VAT (BT-110).</summary>
+    public decimal Vat => VatAmounts.Sum(v => v.Amount);
+
+    /// <summary>The amount with VAT (BT-112).</summary>
+    public decimal Gross => Net + Vat;
+
+    /// <summary>What was already paid (BT-113).</summary>
+    public required decimal Prepaid { get; init; }
+
+    /// <summary>What is still to be paid (BT-115).</summary>
+    public decimal Due => Gross - Prepaid;
 
     internal static InvoiceTotals Of(Invoice invoice)
     {
@@ -47,11 +72,14 @@ public sealed record InvoiceTotals(IReadOnlyList<LineAmounts> Lines, IReadOnlyLi
             return new VatAmount(g.Key, amount, Round(amount * g.Key.Rate));
         }).ToList();
 
-        var (lineTotal, discountTotal, chargeTotal) = (lines.Sum(l => l.Net), Sum(invoiceDiscounts), Sum(invoiceCharges));
-        var net = lineTotal - discountTotal + chargeTotal;
-        var vat = vatAmounts.Sum(v => v.Amount);
-        var prepaid = Round(invoice.Prepaid);
-        return new(lines.AsReadOnly(), invoiceDiscounts.AsReadOnly(), invoiceCharges.AsReadOnly(), lineTotal, discountTotal, chargeTotal, net, vatAmounts.AsReadOnly(), vat, net + vat, prepaid, net + vat - prepaid);
+        var totals = new InvoiceTotals
+        {
+            Lines = lines.AsReadOnly(), Discounts = invoiceDiscounts.AsReadOnly(), Charges = invoiceCharges.AsReadOnly(), VatAmounts = vatAmounts.AsReadOnly(),
+            LineTotal = lines.Sum(l => l.Net), DiscountTotal = Sum(invoiceDiscounts), ChargeTotal = Sum(invoiceCharges), Prepaid = Round(invoice.Prepaid),
+        };
+        // If an amount is too large, it has to show here and not when somebody reads it.
+        _ = totals.Due;
+        return totals;
 
         // A discount or charge on the invoice needs a VAT rate, because it changes the amount that is taxed.
         IEnumerable<AdjustmentAmount> Divide(Adjustment a, string rule, string kind, string list)
@@ -69,24 +97,62 @@ public sealed record InvoiceTotals(IReadOnlyList<LineAmounts> Lines, IReadOnlyLi
 }
 
 /// <summary>The amounts of a line.</summary>
-/// <param name="Line">The line.</param>
-/// <param name="Id">Its number on the invoice, from 1 (BT-126).</param>
-/// <param name="Base">Quantity times price.</param>
-/// <param name="Discounts">Its discounts (BG-27).</param>
-/// <param name="Charges">Its charges (BG-28).</param>
-/// <param name="Net">The amount without VAT, after discounts and charges (BT-131).</param>
-public sealed record LineAmounts(InvoiceLine Line, string Id, decimal Base, IReadOnlyList<AdjustmentAmount> Discounts, IReadOnlyList<AdjustmentAmount> Charges, decimal Net);
+public sealed record LineAmounts
+{
+    internal LineAmounts(InvoiceLine line, string id, decimal basis, IReadOnlyList<AdjustmentAmount> discounts, IReadOnlyList<AdjustmentAmount> charges, decimal net) =>
+        (Line, Id, Base, Discounts, Charges, Net) = (line, id, basis, discounts, charges, net);
+
+    /// <summary>The line.</summary>
+    public InvoiceLine Line { get; }
+
+    /// <summary>Its number on the invoice, from 1 (BT-126).</summary>
+    public string Id { get; }
+
+    /// <summary>Quantity times price.</summary>
+    public decimal Base { get; }
+
+    /// <summary>Its discounts (BG-27).</summary>
+    public IReadOnlyList<AdjustmentAmount> Discounts { get; }
+
+    /// <summary>Its charges (BG-28).</summary>
+    public IReadOnlyList<AdjustmentAmount> Charges { get; }
+
+    /// <summary>The amount without VAT, after discounts and charges (BT-131).</summary>
+    public decimal Net { get; }
+}
 
 /// <summary>The amount of a discount or charge.</summary>
-/// <param name="Reason">What it is for.</param>
-/// <param name="Fraction">The percentage as a fraction, or null if it is a fixed amount.</param>
-/// <param name="Base">What the percentage refers to.</param>
-/// <param name="Amount">The amount without VAT.</param>
-/// <param name="Vat">The VAT that applies to it.</param>
-public sealed record AdjustmentAmount(string Reason, decimal? Fraction, decimal Base, decimal Amount, Vat Vat);
+public sealed record AdjustmentAmount
+{
+    internal AdjustmentAmount(string reason, decimal? fraction, decimal basis, decimal amount, Vat vat) => (Reason, Fraction, Base, Amount, Vat) = (reason, fraction, basis, amount, vat);
+
+    /// <summary>What it is for.</summary>
+    public string Reason { get; }
+
+    /// <summary>The percentage as a fraction, or null if it is a fixed amount.</summary>
+    public decimal? Fraction { get; }
+
+    /// <summary>What the percentage refers to.</summary>
+    public decimal Base { get; }
+
+    /// <summary>The amount without VAT.</summary>
+    public decimal Amount { get; }
+
+    /// <summary>The VAT that applies to it.</summary>
+    public Vat Vat { get; }
+}
 
 /// <summary>The VAT of everything with the same rate.</summary>
-/// <param name="Vat">The rate, or why there is none.</param>
-/// <param name="Base">The amount without VAT (BT-116).</param>
-/// <param name="Amount">The VAT (BT-117).</param>
-public sealed record VatAmount(Vat Vat, decimal Base, decimal Amount);
+public sealed record VatAmount
+{
+    internal VatAmount(Vat vat, decimal basis, decimal amount) => (Vat, Base, Amount) = (vat, basis, amount);
+
+    /// <summary>The rate, or why there is none.</summary>
+    public Vat Vat { get; }
+
+    /// <summary>The amount without VAT (BT-116).</summary>
+    public decimal Base { get; }
+
+    /// <summary>The VAT (BT-117).</summary>
+    public decimal Amount { get; }
+}

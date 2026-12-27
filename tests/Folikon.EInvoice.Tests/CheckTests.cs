@@ -49,6 +49,60 @@ public class CheckTests
         Assert.NotEmpty(credit.ToXml());
     }
 
+    /// <summary>The page would then say the opposite of the amounts, or make no sense.</summary>
+    [Fact]
+    public void Contradictions_are_pointed_out()
+    {
+        var good = EInvoiceSamples.German();
+        var (line, payment) = (good.Lines[1], good.Payment!);
+        AssertWarning("FOL116", "Payment.DueDate", good with { Payment = new() { DueDate = good.Date.AddDays(-1) } });
+        AssertWarning("FOL117", "Payment.EarlyPayments[0]", good with { Payment = payment with { EarlyPayments = [new(payment.DueDate!.Value.AddDays(1), 0.02m)] } });
+        AssertWarning("FOL117", "Payment.EarlyPayments[0]", good with { Payment = payment with { EarlyPayments = [new(good.Date.AddDays(-1), 0.02m)] } });
+        AssertWarning("FOL118", "Lines[0].Discounts[0]", good with { Lines = [line with { Discounts = [Adjustment.Fixed(-5, "Rabatt")] }] });
+        AssertWarning("FOL118", "Charges[0]", good with { Charges = [Adjustment.Fixed(-5, "Porto", line.Vat)] });
+        AssertWarning("FOL118", "Lines[0].Discounts[0]", good with { Payment = null, Lines = [line with { Quantity = -1, Discounts = [Adjustment.Fixed(5, "Rabatt")] }] });
+        AssertWarning("FOL119", "Quantity", EInvoiceSamples.EnglishCreditNote() with { Lines = [EInvoiceSamples.EnglishCreditNote().Lines[0] with { Quantity = -12 }] });
+
+        // The usual way to make a credit note is a copy, which keeps what was paid.
+        AssertWarning("FOL122", "Prepaid", EInvoiceSamples.EnglishCreditNote() with { Prepaid = 2544 });
+
+        // Taking back something with its discount is right.
+        Assert.Empty((good with { Payment = null, Lines = [line with { Quantity = -1, Discounts = [Adjustment.Fixed(-5, "Rabatt"), Adjustment.Percent(0.1m, "Rabatt")] }] }).Check());
+        Assert.Empty((good with { Payment = new() { DueDate = good.Date, EarlyPayments = [new(good.Date, 0.02m)] } }).Check());
+
+        static void AssertWarning(string code, string hint, Invoice invoice)
+        {
+            var problem = Assert.Single(invoice.Check());
+            Assert.Equal((code, true), (problem.Code, problem.IsWarning));
+            Assert.Contains(hint, problem.Message);
+        }
+    }
+
+    /// <summary>In Germany, many small businesses have no VAT ID. The standard still wants something that identifies the seller.</summary>
+    [Fact]
+    public void Sellers_with_only_a_tax_number_are_told_what_to_do()
+    {
+        var small = EInvoiceSamples.German() with
+        {
+            Seller = EInvoiceSamples.German().Seller with { VatId = null, TaxNumber = "22/815/08154" },
+            Lines = [EInvoiceSamples.German().Lines[1] with { Vat = Vat.Exempt("Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG") }],
+        };
+        var error = Assert.Single(small.Check());
+        Assert.Equal("BR-CO-26", error.Code);
+        Assert.Contains("only have a tax number", error.Message);
+        Assert.Contains("Seller.Number", error.Message);
+        Assert.Empty((small with { Seller = small.Seller with { Number = small.Seller.TaxNumber } }).Check());
+    }
+
+    [Fact]
+    public void Accounts_without_an_iban_are_not_called_a_typing_mistake()
+    {
+        string Message(string account) => Assert.Single((Example with { Payment = Example.Payment! with { Iban = account } }).Check()).Message;
+        Assert.Contains("Payment.Terms", Message("021000021 123456789"));
+        Assert.DoesNotContain("typing mistake", Message("021000021 123456789"));
+        Assert.Contains("typing mistake", Message("DE88 3704 0044 0532 0130 00"));
+    }
+
     [Theory, InlineData("EL123456789"), InlineData("XI123456789"), InlineData("ATU12345678")]
     public void Special_country_codes_are_accepted(string vatId) => Assert.Empty((Example with { Buyer = Example.Buyer with { VatId = vatId } }).Check());
 

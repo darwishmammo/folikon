@@ -47,7 +47,7 @@ internal sealed class CiiWriter
         foreach (var (prefix, uri) in new[] { ("rsm", Rsm), ("ram", Ram), ("qdt", Qdt), ("udt", Udt) }) _xml.WriteAttributeString("xmlns", prefix, null, uri);
         Part("rsm:ExchangedDocumentContext", () =>
         {
-            if (_invoice.France is { } france) Part("ram:BusinessProcessSpecifiedDocumentContextParameter", () => Text("ram:ID", france.CodeFor(_totals)));
+            if (_invoice.France is { } france) Part("ram:BusinessProcessSpecifiedDocumentContextParameter", () => Text("ram:ID", france.CodeFor(_invoice, _totals)));
             Part("ram:GuidelineSpecifiedDocumentContextParameter", () => Text("ram:ID", Profile));
         });
         Part("rsm:ExchangedDocument", () =>
@@ -181,12 +181,13 @@ internal sealed class CiiWriter
         WritePeriod(_invoice.Period);
         foreach (var discount in _totals.Discounts) WriteAdjustment(discount, isCharge: false, hasVat: true);
         foreach (var charge in _totals.Charges) WriteAdjustment(charge, isCharge: true, hasVat: true);
-        if (_payment.Terms is not null || _payment.DueDate is not null)
+        var payday = _payment.DueDate ?? _payment.PaidOn;
+        if (_payment.Terms is not null || payday is not null)
         {
             Part("ram:SpecifiedTradePaymentTerms", () =>
             {
                 Text("ram:Description", _payment.Terms);
-                if (_payment.DueDate is { } date) Date("ram:DueDateDateTime", date);
+                if (payday is { } date) Date("ram:DueDateDateTime", date);
             });
         }
         Part("ram:SpecifiedTradeSettlementHeaderMonetarySummation", () =>

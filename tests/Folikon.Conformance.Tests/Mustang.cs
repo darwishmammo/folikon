@@ -51,16 +51,24 @@ internal static partial class Mustang
         return results.Select(r => r.File).Order().SequenceEqual(expected) ? results : throw NoReport(output, log);
     }
 
-    /// <summary>The additional rules for invoices between French companies that an XML file breaks. Mustang itself does not apply them to this profile.</summary>
-    public static async Task<IReadOnlyList<string>> FindFrenchErrorsAsync(string folder, string fileName, CancellationToken ct)
+    /// <summary>
+    /// The additional rules for invoices between French companies that each XML file of a folder breaks. Mustang itself does not
+    /// apply them to this profile.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FindFrenchErrorsAsync(string folder, CancellationToken ct)
     {
         XNamespace svrl = "http://purl.oclc.org/dsdl/svrl";
-        var (output, log) = await RunAsync(folder, f => $"-cp {{jar}} net.sf.saxon.Transform -s:{f}/{fileName} -xsl:jar:{{jarUri}}!/{FrenchRules}", ct);
-        var place = output.IndexOf("<?xml", StringComparison.Ordinal);
-        if (place < 0) throw NoReport(output, log);
-        var report = XElement.Parse(output[place..].Trim());
-        if (!report.Descendants(svrl + "fired-rule").Any()) throw new InvalidOperationException("No French rule was applied.");
-        return [.. report.Descendants(svrl + "failed-assert").Select(e => $"{e.Attribute("id")?.Value}: {string.Join(' ', e.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}")];
+        // The reports of all files are written next to each other.
+        var reports = Directory.CreateDirectory(folder + "-reports").FullName;
+        var (output, log) = await RunAsync(folder, f => $"-cp {{jar}} net.sf.saxon.Transform -s:{f} -o:{{reports}} -xsl:jar:{{jarUri}}!/{FrenchRules}", ct, reports);
+        var names = Directory.GetFiles(folder).Select(f => Path.GetFileName(f)).ToList();
+        if (names.Exists(n => !File.Exists(Path.Combine(reports, n)))) throw NoReport(output, log);
+        return names.ToDictionary(n => n, n =>
+        {
+            var report = XElement.Load(Path.Combine(reports, n));
+            if (!report.Descendants(svrl + "fired-rule").Any()) throw new InvalidOperationException("No French rule was applied.");
+            return (IReadOnlyList<string>)[.. report.Descendants(svrl + "failed-assert").Select(e => $"{e.Attribute("id")?.Value}: {string.Join(' ', e.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}")];
+        });
     }
 
     [GeneratedRegex(@"Testing file \d+:\s+(?<result>\w+) \((?:[^()\n]*[/\\])?(?<name>[^()/\\\n]+)\)")]
@@ -74,7 +82,8 @@ internal static partial class Mustang
 
     /// <param name="folder">The folder with the files.</param>
     /// <param name="command">Makes the arguments for Java from the place where the program sees the folder. {jar} and {jarUri} stand for the place of the program.</param>
-    private static async Task<(string Output, string Log)> RunAsync(string folder, Func<string, string> command, CancellationToken ct)
+    /// <param name="reports">A folder for what the program writes, which {reports} stands for, or null.</param>
+    private static async Task<(string Output, string Log)> RunAsync(string folder, Func<string, string> command, CancellationToken ct, string? reports = null)
     {
         var jar = await Jar.Value.WaitAsync(ct);
         var java = Environment.GetEnvironmentVariable("FOLIKON_JAVA");
@@ -83,12 +92,13 @@ internal static partial class Mustang
         {
             const string inside = "/tmp/mustang.jar";
             var line = $"cp /mustang/{Path.GetFileName(jar)} {inside} && java {string.Join(' ', Options)} {Fill(command("/data"), inside, "file:" + inside)}";
-            start = new("docker", ["run", "--rm", "-v", $"{Path.GetDirectoryName(jar)}:/mustang:ro", "-v", $"{folder}:/data:ro", Image, "sh", "-c", line]);
+            string[] output = reports is null ? [] : ["-v", $"{reports}:/reports"];
+            start = new("docker", ["run", "--rm", "-v", $"{Path.GetDirectoryName(jar)}:/mustang:ro", "-v", $"{folder}:/data:ro", .. output, Image, "sh", "-c", line.Replace("{reports}", "/reports", StringComparison.Ordinal)]);
         }
         else
         {
             // Each argument on its own, so that spaces in paths do no harm.
-            start = new(java, [.. Options, .. command("{folder}").Split(' ').Select(a => Fill(a, jar, new Uri(jar).AbsoluteUri).Replace("{folder}", folder, StringComparison.Ordinal))]);
+            start = new(java, [.. Options, .. command("{folder}").Split(' ').Select(a => Fill(a, jar, new Uri(jar).AbsoluteUri).Replace("{folder}", folder, StringComparison.Ordinal).Replace("{reports}", reports, StringComparison.Ordinal))]);
         }
         start.RedirectStandardOutput = start.RedirectStandardError = true;
         start.StandardOutputEncoding = start.StandardErrorEncoding = Encoding.UTF8;

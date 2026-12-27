@@ -6,7 +6,10 @@ public sealed record Vat
     private Vat(string category, decimal rate, string? reason = null, string? reasonCode = null) =>
         (Category, Rate, Reason, ReasonCode) = (category, rate, reason, reasonCode);
 
-    /// <summary>A rate of 0 % that a country has for certain goods. Germany and France have none; there, use <see cref="Exempt"/>.</summary>
+    /// <summary>
+    /// A rate of 0 % that a country has for certain things, such as Germany for photovoltaic systems on homes (§ 12 (3) UStG).
+    /// This is not the same as <see cref="Exempt"/>, which is for things that are not taxed. France has no such rate.
+    /// </summary>
     public static Vat Zero { get; } = new("Z", 0);
 
     /// <summary>The buyer pays the VAT instead of the seller, for example for services to a company in another EU country.</summary>

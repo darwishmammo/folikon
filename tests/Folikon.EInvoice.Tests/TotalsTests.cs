@@ -95,6 +95,14 @@ public class TotalsTests
         Assert.Equal(1.23m, (Example with { Currency = "KWD", Lines = [Line(1, 1.234m, Full)] }).GetTotals().Net);
     }
 
+    /// <summary>With a public constructor, a new amount could not be added later without breaking programs that were already compiled.</summary>
+    [Fact]
+    public void Results_can_get_more_amounts_later() => Assert.All([typeof(InvoiceTotals), typeof(LineAmounts), typeof(AdjustmentAmount), typeof(VatAmount)], type =>
+    {
+        Assert.Empty(type.GetConstructors());
+        Assert.Null(type.GetMethod("Deconstruct"));
+    });
+
     [Fact]
     public void Categories_without_vat_are_listed_as_well()
     {

@@ -2,7 +2,11 @@
   <PropertyGroup>
     <RootNamespace>Folikon.Core</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
-    <!-- Ships inside the Folikon package from stage 2 on. -->
+    <!-- For the exception types, which are public. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Internal members may describe only those parameters that need it. -->
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+    <!-- Ships inside the Folikon package. -->
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>

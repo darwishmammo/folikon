@@ -75,6 +75,10 @@ internal sealed class CultureFormat
         return isNegative ? _data.Minus + digits : digits;
     }
 
+    /// <summary>A number with all its decimals and without groups, for values whose meaning is not known.</summary>
+    public string Plain(decimal value) => value.ToString(CultureInfo.InvariantCulture)
+        .Replace(".", _data.Decimal, StringComparison.Ordinal).Replace("-", _data.Minus, StringComparison.Ordinal);
+
     /// <summary>An amount of money, with the decimals that its currency has.</summary>
     /// <param name="value">The amount.</param>
     /// <param name="currency">The code from ISO 4217, such as "EUR".</param>

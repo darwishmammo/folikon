@@ -276,7 +276,7 @@ public class ParagraphTests
     [Fact]
     public void Missing_characters_are_reported_once_for_each_document()
     {
-        var reported = new List<Core.Diagnostic>();
+        var reported = new List<Diagnostic>();
         var context = Context(reported);
         for (var i = 0; i < 3; i++) Paragraph($"{i} 漢").Place(new(100, 100, true), context);
         Paragraph("漢", style: Style with { Bold = true }).Place(new(100, 100, true), context);

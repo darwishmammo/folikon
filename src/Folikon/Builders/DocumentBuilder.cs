@@ -1,0 +1,101 @@
+using Folikon.Core.Formatting;
+using Folikon.Core.Text;
+
+namespace Folikon;
+
+/// <summary>Describes a document: its settings, and its content from top to bottom. The order of settings does not matter.</summary>
+public sealed class DocumentBuilder : ContainerBuilder
+{
+    internal DocumentBuilder() : base(new DocumentSettings(), place: null) { }
+
+    /// <summary>Sets the title, which viewers show in the window and screen readers read first. Every document needs one.</summary>
+    /// <param name="title">The title, such as "Invoice 2026-117".</param>
+    public DocumentBuilder Title(string title) => Set(s => s.Title = title);
+
+    /// <summary>Sets who wrote the document.</summary>
+    /// <param name="author">A person or company.</param>
+    public DocumentBuilder Author(string? author) => Set(s => s.Author = author);
+
+    /// <summary>Sets what the document is about.</summary>
+    /// <param name="subject">A short description.</param>
+    public DocumentBuilder Subject(string? subject) => Set(s => s.Subject = subject);
+
+    /// <summary>Sets words for searching.</summary>
+    /// <param name="keywords">The words.</param>
+    public DocumentBuilder Keywords(params string[] keywords) => Set(s => s.Keywords = [.. keywords]);
+
+    /// <summary>
+    /// Sets the language of the text and how numbers, money and dates are written. Every document needs one.
+    /// The settings of the computer are never used.
+    /// </summary>
+    /// <param name="name">A language and country, such as "de-DE" or "fr-BE".</param>
+    /// <exception cref="DocumentException">The culture is not known. The message lists all of them.</exception>
+    public DocumentBuilder Culture(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var culture = CultureFormat.Get(name);
+        return Set(s => s.Culture = culture);
+    }
+
+    /// <summary>Sets when the document was made. Without it, that is now. With a fixed date, the same content always gives the same file.</summary>
+    /// <param name="date">The date and time.</param>
+    public DocumentBuilder Created(DateTimeOffset date) => Set(s => s.Created = date);
+
+    /// <summary>Sets fonts, colours and sizes.</summary>
+    /// <param name="theme">The theme.</param>
+    public DocumentBuilder Theme(Theme theme)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        return Set(s => s.Theme = theme);
+    }
+
+    /// <summary>Sets the size of the pages. Without it, they are A4.</summary>
+    /// <param name="size">The size, such as <see cref="PageSize.A4"/> or <c>PageSize.A4.Landscape()</c>.</param>
+    public DocumentBuilder Page(PageSize size)
+    {
+        ArgumentNullException.ThrowIfNull(size);
+        return Set(s => s.PageSize = size);
+    }
+
+    /// <summary>Sets the same margin on all sides. Without it, it is 20 mm.</summary>
+    /// <param name="all">The margin.</param>
+    public DocumentBuilder Margins(Length all) => Margins(all, all, all, all);
+
+    /// <summary>Sets the margins of all pages.</summary>
+    /// <param name="top">Above the header or content.</param>
+    /// <param name="right">On the right.</param>
+    /// <param name="bottom">Below the footer or content.</param>
+    /// <param name="left">On the left.</param>
+    public DocumentBuilder Margins(Length top, Length right, Length bottom, Length left) =>
+        Set(s => s.Margins = new(top.NotNegative(nameof(top)), right.NotNegative(nameof(right)), bottom.NotNegative(nameof(bottom)), left.NotNegative(nameof(left))));
+
+    /// <summary>
+    /// Sets what is at the top of every page. Screen readers skip it, so information that is only there,
+    /// such as the address of the sender, should also be in the document.
+    /// </summary>
+    /// <param name="content">Adds the content.</param>
+    public DocumentBuilder Header(Action<ContainerBuilder> content) => Set(s => s.Header = Nested("the header", content));
+
+    /// <summary>Sets another header for the first page. Without content, the first page has none.</summary>
+    /// <param name="content">Adds the content.</param>
+    public DocumentBuilder FirstPageHeader(Action<ContainerBuilder> content) => Set(s => s.FirstHeader = Nested("the header", content));
+
+    /// <summary>Sets what is at the bottom of every page. Screen readers skip it.</summary>
+    /// <param name="content">Adds the content.</param>
+    public DocumentBuilder Footer(Action<ContainerBuilder> content) => Set(s => s.Footer = Nested("the footer", content));
+
+    /// <summary>
+    /// Shows a replacement sign for characters that no font contains, and adds a warning. Without this, saving
+    /// stops with a <see cref="MissingCharacterException"/>, so that no faulty document goes out unnoticed.
+    /// </summary>
+    public DocumentBuilder ReplaceMissingCharacters() => Set(s => s.MissingCharacters = MissingCharacterPolicy.Substitute);
+
+    /// <summary>Draws a thin line around each block, to see why something is where it is. Only for development.</summary>
+    public DocumentBuilder ShowOutlines() => Set(s => s.ShowsOutlines = true);
+
+    private DocumentBuilder Set(Action<DocumentSettings> change)
+    {
+        change(Settings);
+        return this;
+    }
+}

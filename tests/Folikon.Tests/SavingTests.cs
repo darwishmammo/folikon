@@ -1,0 +1,58 @@
+using static Folikon.Tests.DocumentTests;
+
+namespace Folikon.Tests;
+
+public class SavingTests
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("folikon").FullName;
+
+    private static PdfDocument Good => Pdf.Create(doc => Start(doc).Table(Enumerable.Range(0, 500), t => t.Column("Number", x => x)));
+
+    [Fact]
+    public async Task All_ways_to_save_give_the_same_file()
+    {
+        var expected = Good.ToArray();
+        var ct = TestContext.Current.CancellationToken;
+
+        Good.Save(Path.Combine(_folder, "a.pdf"));
+        await Good.SaveAsync(Path.Combine(_folder, "b.pdf"), ct);
+        var (stream, asyncStream) = (new MemoryStream(), new MemoryStream());
+        Good.Save(stream);
+        await Good.SaveAsync(asyncStream, ct);
+
+        Assert.All([File.ReadAllBytes(Path.Combine(_folder, "a.pdf")), File.ReadAllBytes(Path.Combine(_folder, "b.pdf")), stream.ToArray(), asyncStream.ToArray()], b => Assert.Equal(expected, b));
+    }
+
+    [Fact]
+    public async Task A_failed_save_leaves_the_old_file_alone()
+    {
+        var path = Path.Combine(_folder, "invoice.pdf");
+        File.WriteAllText(path, "old");
+        // Each value is asked for twice: for the column width, and when its page is made. By then, other pages have been written.
+        var calls = 0;
+        var bad = Pdf.Create(doc => Start(doc).Table(Enumerable.Range(0, 500), t => t.Column("Number", x => x == 400 && ++calls % 2 == 0 ? throw new InvalidOperationException("no data") : x)));
+
+        Assert.Throws<InvalidOperationException>(() => bad.Save(path));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bad.SaveAsync(path, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Good.SaveAsync(path, new CancellationToken(canceled: true)));
+
+        Assert.Equal("old", File.ReadAllText(path));
+        Assert.Equal([path], Directory.GetFiles(_folder));
+
+        Good.Save(path);
+        Assert.Equal(Good.ToArray(), File.ReadAllBytes(path));
+        Assert.Equal([path], Directory.GetFiles(_folder));
+    }
+
+    [Fact]
+    public void The_same_document_can_be_saved_by_many_threads()
+    {
+        var document = Good;
+        var expected = document.ToArray();
+        var results = new byte[8][];
+
+        Parallel.For(0, results.Length, i => results[i] = document.ToArray());
+
+        Assert.All(results, r => Assert.Equal(expected, r));
+    }
+}

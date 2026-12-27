@@ -19,6 +19,14 @@ public class ColumnWidthsTests
     public void Content_columns_come_before_shares(double available, double first, double second) =>
         AssertWidths([first, second], available, (new ColumnWidth.Content(), Small), (new ColumnWidth.Share(1), Large));
 
+    /// <summary>Numbers stay narrow, so that they end close to the edge and not far from the text next to them.</summary>
+    [Fact]
+    public void Only_growing_columns_take_what_is_left_over()
+    {
+        AssertWidths([500, 100], 600, (new ColumnWidth.Content(), Large), (new ColumnWidth.Content(Grows: false), Small));
+        AssertWidths([200, 400], 600, (new ColumnWidth.Content(Grows: false), Small), (new ColumnWidth.Content(Grows: false), Large));
+    }
+
     [Fact]
     public void Columns_that_need_nothing_share_equally() =>
         AssertWidths([50, 50], 100, (new ColumnWidth.Content(), None), (new ColumnWidth.Content(), None));

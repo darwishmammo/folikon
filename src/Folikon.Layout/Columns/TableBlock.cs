@@ -190,18 +190,18 @@ internal sealed class TableBlock : Block
                 {
                     case Section.Header:
                         page.IsRepeated = isContinued;
-                        rows.Draw(page, x, y + top, _ => style.HeaderBackground, style.HeaderLine, style.LineColor);
+                        rows.Draw(page, x, y + top, _ => style.HeaderBackground, style.HeaderLine, style.HeaderLineColor);
                         page.IsRepeated = false;
                         break;
                     case Section.Body:
                         table.AddStructure(group);
                         // Totals have their own line above them.
                         var isBeforeTotals = i + 1 < parts.Count && parts[i + 1].Section == Section.Footer;
-                        rows.Draw(page, x, y + top, r => r % 2 == 1 ? style.AlternateBackground : null, isBeforeTotals ? 0 : style.RowLine, style.LineColor);
+                        rows.Draw(page, x, y + top, r => r % 2 == 1 ? style.AlternateBackground : null, isBeforeTotals ? 0 : style.RowLine, style.RowLineColor);
                         break;
                     default:
-                        if (style.HeaderLine > 0) page.FillDecoration(x, y + top, rows.Width, style.HeaderLine, style.LineColor);
-                        rows.Draw(page, x, y + top, _ => null, 0, style.LineColor);
+                        if (style.HeaderLine > 0) page.FillDecoration(x, y + top, rows.Width, style.HeaderLine, style.HeaderLineColor);
+                        rows.Draw(page, x, y + top, _ => null, 0, style.RowLineColor);
                         break;
                 }
             }

@@ -45,7 +45,9 @@ internal sealed record TableStyle
     /// <summary>The thickness of the line below each row.</summary>
     public double RowLine { get; init; }
 
-    public RgbColor LineColor { get; init; }
+    public RgbColor HeaderLineColor { get; init; }
+
+    public RgbColor RowLineColor { get; init; }
 
     /// <summary>The background of every second row.</summary>
     public RgbColor? AlternateBackground { get; init; }

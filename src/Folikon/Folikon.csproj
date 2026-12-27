@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Folikon</PackageId>
+    <Description>Creates invoices and reports as PDF files that are correct, archivable (PDF/A-3a) and accessible (PDF/UA-1) by default. Pure C#, no native files and no dependencies.</Description>
+    <PackageTags>pdf;pdfa;pdfua;invoice;report;accessibility</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);AddParts</TargetsForTfmSpecificBuildOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Folikon.Core/Folikon.Core.csproj" PrivateAssets="all" />
+    <ProjectReference Include="../Folikon.Layout/Folikon.Layout.csproj" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../README.md;../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+    <None Include="../Folikon.Core/Assets/Fonts/OFL.txt;../Folikon.Core/Text/UNICODE-LICENSE.txt" Pack="true" PackagePath="/licenses" />
+  </ItemGroup>
+  <!-- Core and Layout are separate assemblies but part of the same package. -->
+  <Target Name="AddParts" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <BuildOutputInPackage Include="@(ReferenceCopyLocalPaths->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference'))" />
+      <!-- The documentation of the public exception types is next to their assembly. -->
+      <BuildOutputInPackage Include="@(ReferenceCopyLocalPaths->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference')->'%(RootDir)%(Directory)%(Filename).xml'->Exists())" />
+    </ItemGroup>
+  </Target>
+</Project>

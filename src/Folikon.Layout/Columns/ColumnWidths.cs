@@ -14,7 +14,8 @@ internal abstract record ColumnWidth
     internal sealed record Share(double Weight) : ColumnWidth;
 
     /// <summary>As wide as its content, if there is enough room for all columns.</summary>
-    internal sealed record Content : ColumnWidth;
+    /// <param name="Grows">True if it takes a part of the width that is left over. If no column does, all of them grow.</param>
+    internal sealed record Content(bool Grows = true) : ColumnWidth;
 }
 
 internal static class ColumnWidths
@@ -41,10 +42,16 @@ internal static class ColumnWidths
         // Not everybody can have what they want. All get a common minimum, and the rest goes to those who lack most.
         var comfortable = flexible.Sum(i => needs[i].Comfortable);
         var full = flexible.Sum(i => needs[i].Full);
-        if (full <= free) Divide(free - full, i => needs[i].Full, i => needs[i].Full);
+        if (full <= free)
+        {
+            var anyGrows = flexible.Exists(Grows);
+            Divide(free - full, i => needs[i].Full, i => anyGrows && !Grows(i) ? 0 : needs[i].Full);
+        }
         else if (comfortable <= free) Divide(free - comfortable, i => needs[i].Comfortable, i => needs[i].Full - needs[i].Comfortable);
         else Divide(free - flexible.Sum(i => needs[i].Least), i => needs[i].Least, i => needs[i].Comfortable - needs[i].Least);
         return widths;
+
+        bool Grows(int i) => columns[i] is not ColumnWidth.Content { Grows: false };
 
         void Divide(double rest, Func<int, double> minimum, Func<int, double> weight)
         {

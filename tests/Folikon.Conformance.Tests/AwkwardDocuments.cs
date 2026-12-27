@@ -43,7 +43,7 @@ internal static class AwkwardDocuments
         WriteBlock(stream, 300, 200, new TableBlock([new ColumnWidth.Fixed(80), new ColumnWidth.Share(1), new ColumnWidth.Content()],
             [new([TextCell("Group", HeaderScope.Column), TextCell("Item", HeaderScope.Column), TextCell("Count", HeaderScope.Column)])], new RowList(rows),
             [new([TextCell("Total", HeaderScope.Row) with { ColumnSpan = 2 }, TextCell("66")])],
-            new TableStyle { CellPadding = new(3), HeaderBackground = new(230, 230, 230), HeaderLine = 1, RowLine = 0.5, LineColor = new(100, 100, 100) }));
+            new TableStyle { CellPadding = new(3), HeaderBackground = new(230, 230, 230), HeaderLine = 1, RowLine = 0.5, HeaderLineColor = new(100, 100, 100), RowLineColor = new(100, 100, 100) }));
     }
 
     private static TableCell TextCell(string text, HeaderScope? header = null) =>

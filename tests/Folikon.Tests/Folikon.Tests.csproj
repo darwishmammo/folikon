@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <PackageReference Include="PdfPig" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Only the public API: these tests see what a user of the package sees. -->
+    <ProjectReference Include="../../src/Folikon/Folikon.csproj" />
+    <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
+    <Compile Include="../Folikon.Core.Tests/PdfInspector.cs;../Folikon.Core.Tests/Images/TestImages.cs" LinkBase="Shared" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../README.md;ReadmeExample.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Folikon.Core/Assets/Fonts/*.ttf;../assets/*.otf" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

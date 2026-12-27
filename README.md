@@ -3,9 +3,28 @@
 A .NET library for creating invoices and reports as PDF files that are correct, archivable and
 accessible by default.
 
-> **Status: early foundation.** There is no public API or NuGet package yet. The core can write
-> tagged text documents. Layout, tables and the C# API come next, then e-invoices
-> (Factur-X / ZUGFeRD).
+> **Status: in development.** Folikon can create complete invoices with text, tables and images. It is
+> not published yet, and the API can still change. E-invoices (Factur-X / ZUGFeRD) come next.
+
+```csharp
+Pdf.Create(doc =>
+{
+    doc.Title("Rechnung 2026-117");
+    doc.Culture("de-DE");
+    doc.Footer(f => f.PageNumbers("Seite {0} von {1}"));
+
+    doc.Paragraph("Kunde GmbH\nHauptstraße 1\n10115 Berlin");
+    doc.Heading("Rechnung 2026-117");
+    doc.Table(lines, t =>
+    {
+        t.Column("Leistung", x => x.Text);
+        t.Column("Menge", x => x.Quantity).AsNumber(decimals: 2);
+        t.Column("Betrag", x => x.Total).AsMoney("EUR");
+        t.Total("Gesamtbetrag", lines.Sum(x => x.Total));
+    });
+    doc.Paragraph(p => p.Text("Zahlbar bis ").Text(doc.Format.LongDate(due)).Bold());
+}).Save(path);
+```
 
 ## What works today
 

@@ -1,0 +1,129 @@
+using Folikon.Core.Documents;
+using Folikon.Layout;
+using Folikon.Layout.Pages;
+using Folikon.Layout.Text;
+
+namespace Folikon;
+
+/// <summary>A document that can be saved, several times and by several threads if needed.</summary>
+/// <remarks>
+/// Pages are written as soon as they are finished, so long documents need little memory. If an error occurs
+/// halfway, a stream has already received the first pages. Files are only replaced when everything went well.
+/// </remarks>
+public sealed class PdfDocument
+{
+    private readonly DocumentBuilder _content;
+    private volatile IReadOnlyList<Diagnostic> _warnings = [];
+
+    internal PdfDocument(DocumentBuilder content) => _content = content;
+
+    /// <summary>What was not quite right when the document was last saved, such as characters that had to be replaced.</summary>
+    public IReadOnlyList<Diagnostic> Warnings => _warnings;
+
+    /// <summary>Saves the document as a file. An existing file is replaced, but only if there is no error.</summary>
+    /// <param name="path">The file.</param>
+    /// <exception cref="FolikonException">The document cannot be created. The message says why and what to do.</exception>
+    public void Save(string path)
+    {
+        var temporary = TemporaryPath(path);
+        try
+        {
+            using (var file = File.Create(temporary)) Save(file);
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temporary);
+            throw;
+        }
+    }
+
+    /// <summary>Writes the document to a stream, which stays open. The stream only has to accept data.</summary>
+    /// <param name="stream">Where to write.</param>
+    /// <exception cref="FolikonException">The document cannot be created. The message says why and what to do.</exception>
+    public void Save(Stream stream)
+    {
+        var (layout, writer, warnings) = Prepare(stream);
+        layout.Write(writer);
+        _warnings = warnings;
+    }
+
+    /// <inheritdoc cref="Save(string)"/>
+    /// <param name="path">The file.</param>
+    /// <param name="cancellationToken">Stops between two pages.</param>
+    public async Task SaveAsync(string path, CancellationToken cancellationToken = default)
+    {
+        var temporary = TemporaryPath(path);
+        try
+        {
+            var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 1, FileOptions.Asynchronous);
+            await using (file.ConfigureAwait(false)) await SaveAsync(file, cancellationToken).ConfigureAwait(false);
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temporary);
+            throw;
+        }
+    }
+
+    /// <inheritdoc cref="Save(Stream)"/>
+    /// <param name="stream">Where to write.</param>
+    /// <param name="cancellationToken">Stops between two pages.</param>
+    public async Task SaveAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        var (layout, writer, warnings) = Prepare(stream);
+        await layout.WriteAsync(writer, cancellationToken).ConfigureAwait(false);
+        _warnings = warnings;
+    }
+
+    /// <summary>Creates the document in memory.</summary>
+    /// <returns>The content of the PDF file.</returns>
+    /// <exception cref="FolikonException">The document cannot be created. The message says why and what to do.</exception>
+    public byte[] ToArray()
+    {
+        var stream = new MemoryStream();
+        Save(stream);
+        return stream.ToArray();
+    }
+
+    /// <summary>In the same folder, because only then can a finished file replace the old one in a single step.</summary>
+    private static string TemporaryPath(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var full = Path.GetFullPath(path);
+        return Path.Combine(Path.GetDirectoryName(full)!, $".{Path.GetFileName(full)}.{Guid.NewGuid():N}.tmp");
+    }
+
+    private (DocumentLayout Layout, DocumentWriter Writer, List<Diagnostic> Warnings) Prepare(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        const double marginTextSize = 0.8, gap = 14;
+        var settings = _content.Settings;
+        var writer = new DocumentWriter(stream, new()
+        {
+            Title = settings.Title,
+            Language = settings.Culture?.Name,
+            Created = settings.Created!.Value,
+            Author = settings.Author,
+            Subject = settings.Subject,
+            Keywords = settings.Keywords,
+        });
+        if (_content.IsEmpty) throw new DocumentException("The document is empty. Add content, for example doc.Paragraph(\"Hello\").");
+
+        var warnings = new List<Diagnostic>();
+        var theme = settings.Theme;
+        var style = new TextStyle(theme.Font.Fonts, theme.TextSize, theme.Text.Rgb, settings.Culture!.Name, LineHeight: theme.LineHeight);
+        var body = new BuildContext(theme, settings.Culture, style, Report);
+        var margins = body with { Style = style with { Size = marginTextSize * theme.TextSize, Color = theme.Muted.Rgb } };
+        var template = new PageTemplate(settings.PageSize.Width.Points, settings.PageSize.Height.Points, settings.Margins,
+            settings.Header?.Build(margins), settings.FirstHeader?.Build(margins), settings.Footer?.Build(margins), gap, settings.ShowsOutlines);
+        var context = new LayoutContext([.. theme.Fallbacks.Select(f => f.Fonts)], settings.MissingCharacters, Report);
+        return (new DocumentLayout(_content.Build(body), template, context), writer, warnings);
+
+        void Report(Diagnostic warning)
+        {
+            if (!warnings.Contains(warning)) warnings.Add(warning);
+        }
+    }
+}

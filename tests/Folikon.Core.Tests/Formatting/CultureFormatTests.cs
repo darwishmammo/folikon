@@ -28,6 +28,7 @@ public class CultureFormatTests
         Assert.Equal(["0,00", "2,35", "-2,35", "3", "1.000"], [german.Number(-0.004m, 2), german.Number(2.345m, 2), german.Number(-2.345m, 2), german.Number(2.5m, 0), german.Number(999.5m, 0)]);
         Assert.Equal("79.228.162.514.264.337.593.543.950.335", german.Number(decimal.MaxValue, 0));
         Assert.Equal(("19%", "\u221219\u00A0%"), (CultureFormat.Get("en-IE").Percent(0.19m), CultureFormat.Get("sv-SE").Percent(-0.19m)));
+        Assert.Equal(["-1234,50", "7"], [german.Plain(-1234.50m), german.Plain(7)]);
         Assert.Throws<ArgumentOutOfRangeException>(() => german.Number(1, -1));
         Assert.Throws<ArgumentOutOfRangeException>(() => german.Number(1, 29));
     }

@@ -1,3 +1,4 @@
+using Folikon.Samples;
 using Folikon.Tests.Shared;
 
 namespace Folikon.Conformance.Tests;
@@ -7,7 +8,13 @@ public class ConformanceTests
     [Fact]
     public async Task All_documents_pass_both_standards()
     {
-        var documents = SampleDocuments.All.Concat(AwkwardDocuments.All).ToList();
+        var invoices = new Dictionary<string, Action<Stream>>
+        {
+            ["invoice-de-5"] = InvoiceSample.German(5).Save,
+            ["invoice-de-60"] = InvoiceSample.German(60).Save,
+            ["invoice-fr-300"] = InvoiceSample.French(300).Save,
+        };
+        var documents = SampleDocuments.All.Concat(AwkwardDocuments.All).Concat(invoices).ToList();
         var folder = TestDirectory.Create();
         var paths = new List<string>();
         foreach (var (name, write) in documents)

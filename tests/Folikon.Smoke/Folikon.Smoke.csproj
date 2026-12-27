@@ -4,6 +4,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
+    <ProjectReference Include="../../src/Folikon/Folikon.csproj" />
+    <Compile Include="../Samples/*.cs" LinkBase="Samples" />
+    <None Include="../assets/sample-logo.png" Link="sample-logo.png" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../Shared/**/*.cs" LinkBase="Shared" />
     <None Include="../assets/*.otf" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

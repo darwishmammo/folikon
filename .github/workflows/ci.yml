@@ -13,8 +13,8 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  core:
-    name: Core tests (${{ matrix.name }})
+  tests:
+    name: Tests (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
@@ -30,13 +30,28 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      - run: dotnet build tests/Folikon.Core.Tests
-      - run: dotnet test --project tests/Folikon.Core.Tests --no-build
+      - run: dotnet build Folikon.slnx
+      - name: Core, layout and API tests
+        shell: bash
+        run: |
+          for project in Folikon.Core.Tests Folikon.Layout.Tests Folikon.Tests; do
+            dotnet test --project tests/$project --no-build
+          done
         env:
           DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: ${{ matrix.invariant }}
 
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: pwsh eng/check-package.ps1
+
   conformance:
-    name: PDF/A, PDF/UA and rendering
+    name: PDF/A, PDF/UA and pictures
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

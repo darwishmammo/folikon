@@ -47,7 +47,7 @@ internal static class AwkwardDocuments
     }
 
     private static TableCell TextCell(string text, HeaderScope? header = null) =>
-        new(new ParagraphBlock([new TextInline(text, new TextStyle(FontFamily.BuiltIn, 10, default, "en"))], HorizontalAlignment.Left), Header: header);
+        new(new ParagraphBlock([new TextInline(text, new TextStyle(Layout.Text.FontFamily.BuiltIn, 10, default, "en"))], HorizontalAlignment.Left), Header: header);
 
     private static void WriteBlock(Stream stream, double width, double height, Block block)
     {

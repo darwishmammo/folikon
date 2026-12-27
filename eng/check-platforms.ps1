@@ -19,7 +19,7 @@ $buildNative = @'
 set -e
 mkdir /work
 cd /repo
-tar --exclude=bin --exclude=obj -cf - global.json Directory.Build.props Directory.Packages.props .editorconfig src tests/Directory.Build.props tests/Folikon.Smoke tests/Shared tests/assets | tar -xf - -C /work
+tar --exclude=bin --exclude=obj -cf - global.json Directory.Build.props Directory.Packages.props .editorconfig src tests/Directory.Build.props tests/Folikon.Smoke tests/Shared tests/Samples tests/assets README.md THIRD-PARTY-NOTICES.md | tar -xf - -C /work
 cd /work
 dotnet publish tests/Folikon.Smoke -c Release -p:PublishAot=true -o /out --nologo -v quiet >&2
 /out/Folikon.Smoke

@@ -11,6 +11,9 @@ namespace Folikon.Core.Documents;
 /// </summary>
 internal sealed class DocumentWriter
 {
+    /// <summary>How much of the end of a document is collected before it is sent. For long tables the structure alone has many megabytes.</summary>
+    private const int MaxWaitingAtEnd = 256 * 1024;
+
     private const double MinPageSize = 3, MaxPageSize = 14400; // points, the limits of the PDF standard
 
     private readonly Stream _stream;
@@ -65,7 +68,7 @@ internal sealed class DocumentWriter
     /// <summary>Completes the document. The stream stays open.</summary>
     public void Finish()
     {
-        WriteEnd();
+        foreach (var _ in WriteEnd()) Flush();
         Flush();
     }
 
@@ -73,7 +76,7 @@ internal sealed class DocumentWriter
     public async Task FinishAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        WriteEnd();
+        foreach (var _ in WriteEnd()) await FlushAsync(ct).ConfigureAwait(false);
         await FlushAsync(ct).ConfigureAwait(false);
     }
 
@@ -125,7 +128,8 @@ internal sealed class DocumentWriter
         _page = null;
     }
 
-    private void WriteEnd()
+    /// <summary>Writes everything after the pages. Returns now and then, so that the caller can send what is ready.</summary>
+    private IEnumerable<int> WriteEnd()
     {
         CheckNotFinished();
         EndPage();
@@ -140,6 +144,9 @@ internal sealed class DocumentWriter
             ["Count"] = new PdfInteger(_pages.Count),
         });
         foreach (var (_, font) in _fonts.Values) font.Finish();
+        yield return _output.BufferedBytes;
+        var structure = _file.Reserve();
+        foreach (var waiting in WriteStructure(structure)) yield return waiting;
 
         var catalog = _file.Add(new PdfDictionary
         {
@@ -148,7 +155,7 @@ internal sealed class DocumentWriter
             ["Lang"] = PdfString.FromText(_properties.Language!),
             ["MarkInfo"] = new PdfDictionary { ["Marked"] = new PdfBoolean(true) },
             ["ViewerPreferences"] = new PdfDictionary { ["DisplayDocTitle"] = new PdfBoolean(true) },
-            ["StructTreeRoot"] = WriteStructure(),
+            ["StructTreeRoot"] = structure,
             ["Metadata"] = _file.Add(new PdfStream(new PdfDictionary { ["Type"] = new PdfName("Metadata"), ["Subtype"] = new PdfName("XML") },
                 XmpMetadata.BuildXmp(_properties))),
             ["OutputIntents"] = new PdfArray(WriteOutputIntent()),
@@ -166,11 +173,11 @@ internal sealed class DocumentWriter
         ["DestOutputProfile"] = _file.AddCompressed(new PdfDictionary { ["N"] = new PdfInteger(3) }, Resources.Read("sRGB-v2-magic.icc")),
     });
 
-    private PdfReference WriteStructure()
+    private IEnumerable<int> WriteStructure(PdfReference root)
     {
-        var root = _file.Reserve();
         var references = new Dictionary<StructureElement, PdfReference>();
-        var document = WriteElement(Root, root, references);
+        var document = references[Root] = _file.Reserve();
+        foreach (var waiting in WriteElement(Root, document, root, references)) yield return waiting;
 
         // Leads from the content of each page back to its element.
         var byPage = new PdfArray();
@@ -179,6 +186,7 @@ internal sealed class DocumentWriter
             if (owners.Count == 0) continue;
             byPage.Add(new PdfInteger(page));
             byPage.Add(_file.Add(new PdfArray(owners.Select(o => references[o]))));
+            if (_output.BufferedBytes > MaxWaitingAtEnd) yield return _output.BufferedBytes;
         }
         _file.Write(root, new PdfDictionary
         {
@@ -187,19 +195,20 @@ internal sealed class DocumentWriter
             ["ParentTree"] = _file.Add(new PdfDictionary { ["Nums"] = byPage }),
             ["ParentTreeNextKey"] = new PdfInteger(_pages.Count),
         });
-        return root;
     }
 
-    private PdfReference WriteElement(StructureElement element, PdfReference parent, Dictionary<StructureElement, PdfReference> references)
+    private IEnumerable<int> WriteElement(StructureElement element, PdfReference reference, PdfReference parent, Dictionary<StructureElement, PdfReference> references)
     {
-        var reference = references[element] = _file.Reserve();
         var firstPage = element.Items.Where(i => i.Child is null).Select(i => (int?)i.Page).FirstOrDefault();
         var content = new PdfArray();
         foreach (var item in element.Items)
         {
             if (item.Child is { } child)
             {
-                if (!child.IsLeftOut) content.Add(WriteElement(child, reference, references));
+                if (child.IsLeftOut) continue;
+                var childReference = references[child] = _file.Reserve();
+                foreach (var waiting in WriteElement(child, childReference, reference, references)) yield return waiting;
+                content.Add(childReference);
             }
             else if (item.Page == firstPage) content.Add(new PdfInteger(item.ContentId));
             else
@@ -224,6 +233,6 @@ internal sealed class DocumentWriter
         if (element.Language is { } language) dictionary["Lang"] = PdfString.FromText(language);
         if (element.Description is { } description) dictionary["Alt"] = PdfString.FromText(description);
         _file.Write(reference, dictionary);
-        return reference;
+        if (_output.BufferedBytes > MaxWaitingAtEnd) yield return _output.BufferedBytes;
     }
 }

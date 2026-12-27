@@ -8,5 +8,7 @@
     <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
     <Compile Include="../Folikon.Core.Tests/PdfInspector.cs" LinkBase="Shared" />
     <Using Include="Xunit" />
+    <Compile Include="../Samples/EInvoice/*.cs" LinkBase="Samples" />
+    <None Include="Expected/*.xml" Link="expected/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

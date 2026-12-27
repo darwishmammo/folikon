@@ -6,14 +6,16 @@ namespace Folikon.EInvoice;
 internal static class Given
 {
     /// <summary>A text without spaces around it, or null if nothing is left.</summary>
-    public static string? Optional(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    public static string? Optional(string? text) => string.IsNullOrWhiteSpace(text) ? null : Tidy(text);
 
     /// <summary>A text without spaces around it. It can be empty, which the checks of the invoice report.</summary>
     public static string Text(string text, [CallerMemberName] string name = "")
     {
         ArgumentNullException.ThrowIfNull(text, name);
-        return text.Trim();
+        return Tidy(text);
     }
+
+    private static string Tidy(string text) => text.Trim().Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 
     /// <summary>A code in capital letters. People like to write long ones in groups, such as an IBAN.</summary>
     public static string? OptionalCode(string? code) => string.IsNullOrWhiteSpace(code) ? null : Code(code);

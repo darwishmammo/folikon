@@ -1,0 +1,34 @@
+using Folikon.EInvoice.Design;
+
+namespace Folikon.EInvoice;
+
+/// <summary>What the invoice says about paying. The page and the data both use this, so that they say the same.</summary>
+/// <param name="Terms">The terms (BT-20).</param>
+/// <param name="DueDate">The last day for paying (BT-9).</param>
+/// <param name="Iban">The account (BT-84).</param>
+/// <param name="Bic">Its bank (BT-86).</param>
+/// <param name="AccountName">Whose account it is (BT-85).</param>
+/// <param name="Reference">What to write into the transfer (BT-83).</param>
+internal sealed record PaymentDetails(string? Terms, DateOnly? DueDate = null, string? Iban = null, string? Bic = null, string? AccountName = null, string? Reference = null)
+{
+    public static PaymentDetails Of(Invoice invoice, InvoiceTotals totals)
+    {
+        var payment = invoice.Payment ?? new Payment();
+        // Nobody should be asked to pay by mistake.
+        if (invoice.Kind == InvoiceKind.CreditNote || totals.Due <= 0) return new(payment.Terms);
+        return new(payment.Terms ?? Describe(invoice, payment, totals.Due), payment.DueDate, payment.Iban, payment.Bic, payment.AccountName,
+            payment.Reference ?? (payment.Iban is null ? null : invoice.Number));
+    }
+
+    /// <summary>The due date and the discounts for paying earlier in words, or null if there are none, or no texts in this language.</summary>
+    private static string? Describe(Invoice invoice, Payment payment, decimal due)
+    {
+        if (Labels.Get(invoice.Culture) is not { } labels) return null;
+        var formats = Formats.For(invoice.Culture);
+        var sentences = new List<string>();
+        if (payment.DueDate is { } date) sentences.Add(Labels.Fill(labels.TermsDue, formats.Date(date)));
+        foreach (var early in payment.EarlyPayments)
+            sentences.Add(Labels.Fill(labels.TermsEarly, formats.Date(early.Until), formats.Percent(early.Discount), formats.Money(due * (1 - early.Discount), invoice.Currency)));
+        return sentences.Count > 0 ? string.Join(' ', sentences) : null;
+    }
+}

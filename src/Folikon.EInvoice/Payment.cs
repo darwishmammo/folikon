@@ -1,6 +1,10 @@
 namespace Folikon.EInvoice;
 
 /// <summary>When and how the invoice is paid.</summary>
+/// <remarks>
+/// If nothing is due any more, and for credit notes, only <see cref="Terms"/> is used. Nobody should be asked to pay
+/// by mistake, for example because a credit note was made as a copy of its invoice.
+/// </remarks>
 public sealed record Payment
 {
     /// <summary>The last day for paying (BT-9).</summary>

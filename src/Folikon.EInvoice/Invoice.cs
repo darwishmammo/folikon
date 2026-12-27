@@ -1,3 +1,5 @@
+using Folikon.EInvoice.Xml;
+
 namespace Folikon.EInvoice;
 
 /// <summary>What kind of document it is (BT-3).</summary>
@@ -77,4 +79,8 @@ public sealed record Invoice
     /// <summary>Calculates all amounts.</summary>
     /// <exception cref="InvoiceException">A fixed discount or charge on the invoice does not say which VAT applies to it, although there are several.</exception>
     public InvoiceTotals GetTotals() => InvoiceTotals.Of(this);
+
+    /// <summary>Writes the data for the buyer's software: UN/CEFACT Cross Industry Invoice in the EN 16931 profile of Factur-X 1.10.</summary>
+    /// <returns>An XML file in UTF-8.</returns>
+    public byte[] ToXml() => CiiWriter.Write(this);
 }

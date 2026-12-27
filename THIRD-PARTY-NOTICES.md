@@ -16,3 +16,5 @@ Folikon itself is MIT-licensed. It includes the following material under its own
 
 - **Source Sans 3**, Copyright 2010-2024 Adobe. SIL Open Font License 1.1, see
   [SourceSans3-LICENSE.md](tests/assets/SourceSans3-LICENSE.md).
+- **PngSuite**, Copyright Willem van Schaik 1996, 2011. Free to use, copy, modify and distribute, see
+  [PngSuite.LICENSE](tests/assets/PngSuite/PngSuite.LICENSE).

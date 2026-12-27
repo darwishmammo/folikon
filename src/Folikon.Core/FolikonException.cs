@@ -14,6 +14,13 @@ public sealed class FontException : FolikonException
     public FontException(string message, Exception inner) : base(message, inner) { }
 }
 
+/// <summary>An image cannot be read, or PDF cannot hold it.</summary>
+public sealed class ImageException : FolikonException
+{
+    public ImageException(string message) : base(message) { }
+    public ImageException(string message, Exception inner) : base(message, inner) { }
+}
+
 /// <summary>Text contains a character that no available font, or this version of Folikon, can show.</summary>
 public sealed class MissingCharacterException : FolikonException
 {

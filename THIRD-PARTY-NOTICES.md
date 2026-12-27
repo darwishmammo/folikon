@@ -7,6 +7,8 @@ Folikon itself is MIT-licensed. It includes the following material under its own
 - **Noto Sans** (Regular, Bold, Italic, Bold Italic), Copyright 2022 The Noto Project Authors
   (https://github.com/notofonts/latin-greek-cyrillic). SIL Open Font License 1.1, see
   [OFL.txt](src/Folikon.Core/Assets/Fonts/OFL.txt). The files are unmodified.
+- **Unicode Character Database** 17.0.0, as tables in `UnicodeData.g.cs`. Unicode License v3, see
+  [UNICODE-LICENSE.txt](src/Folikon.Core/Text/UNICODE-LICENSE.txt).
 
 ## Used only by the tests
 

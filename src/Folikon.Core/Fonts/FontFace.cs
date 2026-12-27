@@ -1,4 +1,5 @@
 using System.Text;
+using Folikon.Core.Fonts.Layout;
 
 namespace Folikon.Core.Fonts;
 
@@ -12,6 +13,7 @@ internal sealed class FontFace
     private readonly CharacterMap _characters;
     private readonly FontData _advances;
     private readonly int _advanceCount;
+    private readonly Lazy<FontLayout> _layout;
 
     private FontFace(SfntFile file)
     {
@@ -58,6 +60,7 @@ internal sealed class FontFace
             IsFixedPitch = post.U32(12) != 0;
         }
         _characters = CharacterMap.Load(file.Require("cmap"));
+        _layout = new(() => new FontLayout(this));
     }
 
     public SfntFile File { get; }
@@ -78,6 +81,9 @@ internal sealed class FontFace
     public double ItalicAngle { get; }
     public bool IsFixedPitch { get; }
     public (int XMin, int YMin, int XMax, int YMax) Bounds { get; }
+
+    /// <summary>The font's rules for ligatures, accents and kerning.</summary>
+    public FontLayout Layout => _layout.Value;
 
     /// <summary>Reads a .ttf, .otf or .ttc file. Variable TrueType fonts use their default instance.</summary>
     public static FontFace Load(ReadOnlyMemory<byte> data, int collectionIndex = 0) => new(SfntFile.Parse(data, collectionIndex));

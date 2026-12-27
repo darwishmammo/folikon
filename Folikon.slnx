@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/eng/">
+    <Project Path="eng/UnicodeTables/UnicodeTables.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Folikon.Core/Folikon.Core.csproj" />
   </Folder>

@@ -1,0 +1,42 @@
+using System.Collections.Concurrent;
+using Folikon.Core.Text;
+
+namespace Folikon.Core.Fonts.Layout;
+
+/// <summary>Everything a font says about combining its glyphs. Shared by threads; only remembers what it looked up.</summary>
+internal sealed class FontLayout(FontFace font)
+{
+    private static readonly string[] SubstitutionFeatures = ["ltra", "ltrm", "ccmp", "locl", "rlig", "calt", "clig", "liga", "rclt"];
+
+    private readonly ConcurrentDictionary<(TextScript, string?), int[]> _substitutionLookups = new();
+
+    public GlyphDefinitions Definitions { get; } = new(font);
+    public LayoutTable? Substitutions { get; } = LayoutTable.Substitutions(font);
+
+    public void Substitute(GlyphBuffer buffer, TextScript script, string language)
+    {
+        if (Substitutions is not { } table) return;
+        var lookups = _substitutionLookups.GetOrAdd((script, LanguageTag(language)),
+            key => table.FindLookups(ScriptTag(key.Item1), key.Item2, SubstitutionFeatures));
+        new Substitution(table, Definitions, buffer).Run(lookups);
+    }
+
+    private static string ScriptTag(TextScript script) => script switch
+    {
+        TextScript.Latin => "latn",
+        TextScript.Greek => "grek",
+        TextScript.Cyrillic => "cyrl",
+        _ => "DFLT",
+    };
+
+    /// <summary>OpenType's own language codes, for languages that fonts may treat differently.</summary>
+    private static string? LanguageTag(string language) => language.Split('-', '_')[0].ToLowerInvariant() switch
+    {
+        "bg" => "BGR ", "ca" => "CAT ", "cs" => "CSY ", "da" => "DAN ", "de" => "DEU ", "el" => "ELL ", "en" => "ENG ",
+        "es" => "ESP ", "et" => "ETI ", "fi" => "FIN ", "fr" => "FRA ", "ga" => "IRI ", "hr" => "HRV ", "hu" => "HUN ",
+        "is" => "ISL ", "it" => "ITA ", "lt" => "LTH ", "lv" => "LVI ", "mk" => "MKD ", "mt" => "MTS ", "nb" => "NOR ",
+        "nl" => "NLD ", "nn" => "NYN ", "no" => "NOR ", "pl" => "PLK ", "pt" => "PTG ", "ro" => "ROM ", "sk" => "SKY ",
+        "sl" => "SLV ", "sr" => "SRB ", "sv" => "SVE ", "tr" => "TRK ", "uk" => "UKR ",
+        _ => null,
+    };
+}

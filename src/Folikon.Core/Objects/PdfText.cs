@@ -53,6 +53,9 @@ internal sealed class PdfString : PdfObject
     /// <summary>The number of bytes the text takes in the file.</summary>
     public static int SizeOf(string text) => IsPlain(text) ? text.Length : 2 + 2 * text.Length;
 
+    /// <summary>The bytes that readers compare when they look for a name.</summary>
+    public static byte[] BytesOf(string text) => IsPlain(text) ? Encoding.ASCII.GetBytes(text) : [0xFE, 0xFF, .. Encoding.BigEndianUnicode.GetBytes(text)];
+
     private static bool IsPlain(string text) => text.All(c => c is '\r' or '\n' or '\t' or (>= ' ' and <= '~'));
 
     public static PdfString FromBytes(ReadOnlySpan<byte> bytes) => new("<" + Convert.ToHexString(bytes) + ">");

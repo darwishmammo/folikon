@@ -18,6 +18,13 @@ internal static class AwkwardDocuments
 {
     public static IReadOnlyDictionary<string, Action<Stream>> All { get; } = new SortedDictionary<string, Action<Stream>>(StringComparer.Ordinal)
     {
+        ["attachments"] = s => Pdf.Create(doc =>
+        {
+            doc.Title("Attachments").Culture("en-GB").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero)).Paragraph("Two files");
+            doc.Attach(new Attachment("data.xml", "<a>ä</a>"u8.ToArray(), "text/xml", "Data") { Relationship = AttachmentRelationship.Data });
+            doc.Attach(new Attachment("Überblick & mehr.txt", [], "text/plain", "Empty – but there"));
+            doc.Metadata(new("Example <schema>", "urn:example#", "ex", [new("Kind", "A & B", "What it is"), new("Empty", "", "Nothing")]));
+        }).Save(s),
         ["composed-letters"] = s => Write(s, ComposedLetters.Load(('é', 'e', '´', 101, 0), ('ñ', 'n', '˜', 101, 0)), (StructureType.Paragraph, "Café Núñez, señor")),
         ["empty-table"] = Table(0, hasTotal: false),
         ["empty-table-with-total"] = Table(0, hasTotal: true),

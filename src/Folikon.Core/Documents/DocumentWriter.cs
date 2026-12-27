@@ -148,7 +148,7 @@ internal sealed class DocumentWriter
         var structure = _file.Reserve();
         foreach (var waiting in WriteStructure(structure)) yield return waiting;
 
-        var catalog = _file.Add(new PdfDictionary
+        var catalog = new PdfDictionary
         {
             ["Type"] = new PdfName("Catalog"),
             ["Pages"] = _pageTree,
@@ -159,8 +159,43 @@ internal sealed class DocumentWriter
             ["Metadata"] = _file.Add(new PdfStream(new PdfDictionary { ["Type"] = new PdfName("Metadata"), ["Subtype"] = new PdfName("XML") },
                 XmpMetadata.BuildXmp(_properties))),
             ["OutputIntents"] = new PdfArray(WriteOutputIntent()),
-        });
-        _file.Finish(catalog, _file.Add(XmpMetadata.BuildInfo(_properties)));
+        };
+        if (_properties.Files.Count > 0) AddFiles(catalog);
+        _file.Finish(_file.Add(catalog), _file.Add(XmpMetadata.BuildInfo(_properties)));
+    }
+
+    /// <summary>
+    /// Adds the attachments. The catalog mentions each of them twice: as belonging to the document, which PDF/A
+    /// asks for, and by name, which is where most programs look.
+    /// </summary>
+    private void AddFiles(PdfDictionary catalog)
+    {
+        var date = XmpMetadata.BuildInfo(_properties)["ModDate"];
+        PdfArray associated = [], names = [];
+        foreach (var file in _properties.Files.OrderBy(f => PdfString.BytesOf(f.Name), Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b))))
+        {
+            var content = _file.AddCompressed(new PdfDictionary
+            {
+                ["Type"] = new PdfName("EmbeddedFile"),
+                ["Subtype"] = new PdfName(file.MediaType),
+                ["Params"] = new PdfDictionary { ["Size"] = new PdfInteger(file.Content.Length), ["ModDate"] = date },
+            }, file.Content);
+            var name = PdfString.FromText(file.Name);
+            var specification = _file.Add(new PdfDictionary
+            {
+                ["Type"] = new PdfName("Filespec"),
+                ["F"] = name,
+                ["UF"] = name,
+                ["Desc"] = PdfString.FromText(file.Description),
+                ["AFRelationship"] = new PdfName(file.Relationship),
+                ["EF"] = new PdfDictionary { ["F"] = content, ["UF"] = content },
+            });
+            associated.Add(specification);
+            names.Add(name);
+            names.Add(specification);
+        }
+        catalog["AF"] = associated;
+        catalog["Names"] = new PdfDictionary { ["EmbeddedFiles"] = new PdfDictionary { ["Names"] = names } };
     }
 
     /// <summary>Says which kind of RGB the colours are, so that they look the same everywhere.</summary>

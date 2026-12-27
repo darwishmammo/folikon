@@ -98,6 +98,22 @@ public sealed class DocumentBuilder : ContainerBuilder
     /// </summary>
     public DocumentBuilder ReplaceMissingCharacters() => Set(s => s.MissingCharacters = MissingCharacterPolicy.Substitute);
 
+    /// <summary>Puts a file into the document, such as the data of an invoice or the terms of delivery.</summary>
+    /// <param name="attachment">The file.</param>
+    public DocumentBuilder Attach(Attachment attachment)
+    {
+        ArgumentNullException.ThrowIfNull(attachment);
+        return Set(s => s.Attachments.Add(attachment));
+    }
+
+    /// <summary>Adds metadata that another standard asks for. Title, author and the like have their own methods.</summary>
+    /// <param name="schema">The metadata.</param>
+    public DocumentBuilder Metadata(MetadataSchema schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        return Set(s => s.Metadata.Add(schema));
+    }
+
     /// <summary>Adds a warning to <see cref="PdfDocument.Warnings"/>. This is for libraries that build on Folikon and find something that is not quite right.</summary>
     /// <param name="warning">The warning.</param>
     public DocumentBuilder Warn(Diagnostic warning)

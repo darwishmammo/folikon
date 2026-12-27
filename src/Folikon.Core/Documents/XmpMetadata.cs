@@ -38,7 +38,22 @@ internal static class XmpMetadata
         if (p.Keywords.Count > 0)
             optional += $"\n   <pdf:Keywords>{Escape(Join(p.Keywords))}</pdf:Keywords>";
 
-        // PDF/A only knows its own metadata, so the PDF/UA marker has to be declared as an extension.
+        // PDF/A only knows its own metadata, so everything else has to be declared as an extension: the PDF/UA marker, and what others need.
+        string values = "", schemas = "";
+        foreach (var extension in p.Extensions)
+        {
+            values += $"\n  <rdf:Description rdf:about=\"\"\n    xmlns:{extension.Prefix}=\"{Escape(extension.NamespaceUri)}\">";
+            foreach (var v in extension.Values) values += $"\n   <{extension.Prefix}:{v.Name}>{Escape(v.Value)}</{extension.Prefix}:{v.Name}>";
+            values += "\n  </rdf:Description>";
+            schemas += $"\n     <rdf:li rdf:parseType=\"Resource\">\n      <pdfaSchema:schema>{Escape(extension.Name)}</pdfaSchema:schema>\n      <pdfaSchema:namespaceURI>{Escape(extension.NamespaceUri)}</pdfaSchema:namespaceURI>" +
+                $"\n      <pdfaSchema:prefix>{extension.Prefix}</pdfaSchema:prefix>\n      <pdfaSchema:property>\n       <rdf:Seq>";
+            foreach (var v in extension.Values)
+            {
+                schemas += $"\n        <rdf:li rdf:parseType=\"Resource\">\n         <pdfaProperty:name>{v.Name}</pdfaProperty:name>\n         <pdfaProperty:valueType>Text</pdfaProperty:valueType>" +
+                    $"\n         <pdfaProperty:category>external</pdfaProperty:category>\n         <pdfaProperty:description>{Escape(v.Description)}</pdfaProperty:description>\n        </rdf:li>";
+            }
+            schemas += "\n       </rdf:Seq>\n      </pdfaSchema:property>\n     </rdf:li>";
+        }
         return Encoding.UTF8.GetBytes($"""
             <?xpacket begin="{'\uFEFF'}" id="W5M0MpCehiHzreSzNTczkc9d"?>
             <x:xmpmeta xmlns:x="adobe:ns:meta/">
@@ -57,7 +72,7 @@ internal static class XmpMetadata
                <xmp:CreateDate>{date}</xmp:CreateDate>
                <xmp:ModifyDate>{date}</xmp:ModifyDate>
                <pdf:Producer>{Producer}</pdf:Producer>
-              </rdf:Description>
+              </rdf:Description>{values}
               <rdf:Description rdf:about=""
                 xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/"
                 xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#"
@@ -78,7 +93,7 @@ internal static class XmpMetadata
                     </rdf:li>
                    </rdf:Seq>
                   </pdfaSchema:property>
-                 </rdf:li>
+                 </rdf:li>{schemas}
                 </rdf:Bag>
                </pdfaExtension:schemas>
               </rdf:Description>

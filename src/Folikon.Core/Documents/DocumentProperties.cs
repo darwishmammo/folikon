@@ -19,6 +19,8 @@ internal sealed partial record DocumentProperties
     public string? Author { get; init; }
     public string? Subject { get; init; }
     public IReadOnlyList<string> Keywords { get; init; } = [];
+    public IReadOnlyList<EmbeddedFile> Files { get; init; } = [];
+    public IReadOnlyList<MetadataExtension> Extensions { get; init; } = [];
 
     public void Validate()
     {
@@ -35,6 +37,21 @@ internal sealed partial record DocumentProperties
         CheckSize("author", Author ?? "");
         CheckSize("subject", Subject ?? "");
         CheckSize("keywords", XmpMetadata.Join(Keywords));
+        foreach (var file in Files) file.Validate();
+        foreach (var extension in Extensions) extension.Validate();
+        if (FindTwice(Files, f => f.Name, StringComparer.OrdinalIgnoreCase) is { } name)
+            throw new DocumentException($"Two attachments have the name '{name}'. Give each its own name; capital and small letters count as equal.");
+        if (FindTwice(Extensions, e => e.Prefix, StringComparer.Ordinal) is { } prefix)
+            throw new DocumentException($"Two metadata schemas have the prefix '{prefix}'. Each needs its own.");
+        if (FindTwice(Extensions, e => e.NamespaceUri, StringComparer.Ordinal) is { } uri)
+            throw new DocumentException($"Two metadata schemas have the namespace '{uri}'. Put their properties into one.");
+    }
+
+    /// <summary>The key of the first item whose key an earlier item has as well.</summary>
+    private static string? FindTwice<T>(IEnumerable<T> items, Func<T, string> key, StringComparer comparer)
+    {
+        var known = new HashSet<string>(comparer);
+        return items.Select(key).FirstOrDefault(k => !known.Add(k));
     }
 
     public static bool IsLanguageCode(string text) => LanguageCode().IsMatch(text);
@@ -48,7 +65,7 @@ internal sealed partial record DocumentProperties
             throw new DocumentException($"The document's {property} is too long: {value.Length} characters. The archiving standard allows 32,767 bytes, which is about 16,000 characters if some of them are not plain ASCII. Use a shorter text.");
     }
 
-    private static void CheckCharacters(string property, string value)
+    public static void CheckCharacters(string property, string value)
     {
         for (var i = 0; i < value.Length;)
         {

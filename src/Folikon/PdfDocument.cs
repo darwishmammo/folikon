@@ -126,6 +126,8 @@ public sealed class PdfDocument
             Author = settings.Author,
             Subject = settings.Subject,
             Keywords = settings.Keywords,
+            Files = [.. settings.Attachments.Select(a => a.File)],
+            Extensions = [.. settings.Metadata.Select(m => new MetadataExtension(m.Name, m.NamespaceUri, m.Prefix, [.. m.Properties.Select(p => new MetadataValue(p.Name, p.Value, p.Description))]))],
         });
         CheckMargins(settings);
         if (_content.IsEmpty) throw new DocumentException("The document is empty. Add content, for example doc.Paragraph(\"Hello\").");

@@ -6,6 +6,26 @@ namespace Folikon.Conformance.Tests;
 
 public class EInvoiceMistakeTests
 {
+    [Fact]
+    public async Task Mustang_accepts_random_invoices()
+    {
+        var folder = TestDirectory.Create();
+        for (var seed = 0; seed < 60; seed++) File.WriteAllBytes(Path.Combine(folder, $"{seed}.xml"), RandomInvoice.Create(seed).ToXml());
+        for (var seed = 60; seed < 70; seed++) RandomInvoice.Create(seed).SavePdf(Path.Combine(folder, $"{seed}.pdf"));
+
+        var (mustang, vera) = (Mustang.ValidateAsync(folder, TestContext.Current.CancellationToken), VeraPdf.ValidateAsync(Directory.GetFiles(folder, "*.pdf"), TestContext.Current.CancellationToken));
+
+        var results = await mustang;
+        Assert.Equal(70, results.Count(r => r.IsValid));
+        // Mustang calculates every invoice again, but always with two decimals. Yen have none.
+        var problems = results.SelectMany(r => r.Errors.Concat(r.Warnings.Where(w => !(w.StartsWith("Arithmetical issue", StringComparison.Ordinal) && IsInYen(r.File)))).Select(text => (text, r.File))).ToLookup(p => p.text, p => p.File);
+        Assert.Contains(results, r => IsInYen(r.File) && r.Warnings.Count > 0);
+        Assert.True(problems.Count == 0, string.Join("\n\n", problems.Select(p => $"{string.Join(", ", p)}: {p.Key}")));
+        Assert.All(await vera, r => Assert.True(r.Compliant, $"{r.File} fails {r.Flavour}:\n{r.Details}"));
+
+        static bool IsInYen(string file) => RandomInvoice.Create(int.Parse(Path.GetFileNameWithoutExtension(file), System.Globalization.CultureInfo.InvariantCulture)).Currency == "JPY";
+    }
+
     /// <summary>This proves that our codes are the official ones, that each mistake really is one, and that the tests would notice mistakes at all.</summary>
     [Fact]
     public async Task Mustang_sees_the_same_mistakes()

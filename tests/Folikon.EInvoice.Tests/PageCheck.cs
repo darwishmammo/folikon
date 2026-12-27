@@ -46,7 +46,8 @@ internal static class PageCheck
             var (name, path) = (element.Name.LocalName, $"{element.Parent!.Name.LocalName}/{element.Name.LocalName}");
             if (Exceptions.ContainsKey(name) || Exceptions.ContainsKey(path)) continue;
             if (name == "CountryID" && isDomestic) continue;
-            // Something outside the scope of VAT has no row with a rate. Its amount is the net amount.
+            // Something outside the scope of VAT has no row with a rate and an amount of VAT, only a reason.
+            if (path == "ApplicableTradeTax/CalculatedAmount" && element.Parent.Elements().Any(e => e.Name.LocalName == "CategoryCode" && e.Value == "O")) continue;
             var number = decimal.TryParse(element.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
             var expected = name switch
             {

@@ -40,6 +40,9 @@ internal sealed class DocumentWriter
     /// <summary>The element that all headings and paragraphs belong to.</summary>
     public StructureElement Root { get; }
 
+    /// <summary>The number of pages so far.</summary>
+    public int PageCount => _pages.Count + (_page is null ? 0 : 1);
+
     /// <summary>Bytes waiting to be sent to the stream.</summary>
     internal int BufferedBytes => _output.BufferedBytes;
 

@@ -3,6 +3,9 @@ using Folikon.Core.Fonts;
 using Folikon.Core.Images;
 using Folikon.Core.Tests.Images;
 using Folikon.Core.Text;
+using Folikon.Layout;
+using Folikon.Layout.Columns;
+using Folikon.Layout.Text;
 using Folikon.Tests.Shared;
 
 namespace Folikon.Conformance.Tests;
@@ -17,12 +20,48 @@ internal static class AwkwardDocuments
         ["heading-levels"] = s => Write(s, DefaultFonts.Regular, [.. "1231233456121".Select(level => (StructureType.Heading1 + (level - '1'), $"Level {level}"))]),
         ["images"] = WriteImages,
         ["languages"] = WriteLanguages,
+        ["long-table"] = WriteLongTable,
         ["no-heading"] = s => Write(s, DefaultFonts.Regular, (StructureType.Paragraph, "Text")),
+        ["row-headers"] = s => WriteBlock(s, 300, 200, new TableBlock([new ColumnWidth.Content(), new ColumnWidth.Share(1)], [],
+            new RowList([.. new[] { ("Net", "100"), ("VAT", ""), ("Total", "119") }.Select(r => new TableRow([TextCell(r.Item1, HeaderScope.Row), TextCell(r.Item2)]))]), [], new TableStyle())),
         ["substituted-characters"] = s => Write(s, DefaultFonts.Regular,
             (StructureType.Paragraph, "Icon \uE000 end"), (StructureType.Paragraph, "Never a character: \uFFFE \uFDD0 \U0001FFFF"),
             (StructureType.Paragraph, "Invisible \u3164 end"), (StructureType.Paragraph, "Other scripts: 漢字 \U000F0000 عميل \uE000")),
         ["table"] = WriteTable,
     };
+
+    /// <summary>With cells over several columns and rows, empty cells, totals, and a row that is taller than a page.</summary>
+    private static void WriteLongTable(Stream stream)
+    {
+        var rows = new List<TableRow>();
+        for (var i = 0; i < 12; i++)
+        {
+            rows.Add(new([TextCell($"Group {i}") with { RowSpan = 2 }, TextCell("First"), TextCell("")]));
+            rows.Add(new([TextCell(i == 5 ? string.Join(" ", Enumerable.Repeat("A very long description.", 60)) : "Second"), TextCell($"{i}")]));
+            rows.Add(new([TextCell("Over all columns") with { ColumnSpan = 3 }]));
+        }
+        WriteBlock(stream, 300, 200, new TableBlock([new ColumnWidth.Fixed(80), new ColumnWidth.Share(1), new ColumnWidth.Content()],
+            [new([TextCell("Group", HeaderScope.Column), TextCell("Item", HeaderScope.Column), TextCell("Count", HeaderScope.Column)])], new RowList(rows),
+            [new([TextCell("Total", HeaderScope.Row) with { ColumnSpan = 2 }, TextCell("66")])],
+            new TableStyle { CellPadding = new(3), HeaderBackground = new(230, 230, 230), HeaderLine = 1, RowLine = 0.5, LineColor = new(100, 100, 100) }));
+    }
+
+    private static TableCell TextCell(string text, HeaderScope? header = null) =>
+        new(new ParagraphBlock([new TextInline(text, new TextStyle(FontFamily.BuiltIn, 10, default, "en"))], HorizontalAlignment.Left), Header: header);
+
+    private static void WriteBlock(Stream stream, double width, double height, Block block)
+    {
+        var document = new DocumentWriter(stream, SampleDocuments.Properties("Awkward", "en"));
+        block.AddStructure(document.Root);
+        var context = new LayoutContext([], MissingCharacterPolicy.Fail, _ => { });
+        for (Block? rest = block; rest is not null;)
+        {
+            var placement = rest.Place(new(width - 40, height - 40, IsFresh: true), context);
+            placement.Part!.Draw(document.BeginPage(width, height), 20, 20);
+            rest = placement.Rest;
+        }
+        document.Finish();
+    }
 
     private static void WriteImages(Stream stream)
     {

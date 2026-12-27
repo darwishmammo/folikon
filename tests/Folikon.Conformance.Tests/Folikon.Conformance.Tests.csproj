@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
+    <ProjectReference Include="../../src/Folikon.Layout/Folikon.Layout.csproj" />
     <Compile Include="../Shared/**/*.cs" LinkBase="Shared" />
     <Compile Include="../Folikon.Core.Tests/Images/TestImages.cs" LinkBase="Shared" />
     <Using Include="Xunit" />

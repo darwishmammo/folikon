@@ -37,6 +37,12 @@ internal sealed class PageCanvas
     /// <summary>Applies to everything drawn as decoration from now on.</summary>
     public DecorationKind Decoration { get; set; }
 
+    /// <summary>
+    /// True while something is drawn that was already read before, such as the header of a table on its second
+    /// page. Everything is then decoration, even if it has an element.
+    /// </summary>
+    public bool IsRepeated { get; set; }
+
     internal PdfOutput Content { get; } = new();
     internal IReadOnlyDictionary<string, PdfReference> Fonts => _fonts;
     internal IReadOnlyDictionary<string, PdfReference> Images => _images;
@@ -54,7 +60,8 @@ internal sealed class PageCanvas
         CheckDocument(element);
         CheckNotFinished();
         var text = Prepare(x, y, size, run);
-        BeginContent(element);
+        if (IsRepeated) BeginDecoration();
+        else BeginContent(element);
         WriteText(x, y, size, color, text);
         Operator("EMC");
     }
@@ -73,7 +80,7 @@ internal sealed class PageCanvas
         _images[name] = reference;
 
         double left = x, bottom = _height - y - height, right = x + width, top = _height - y;
-        if (figure is null) BeginDecoration();
+        if (figure is null || IsRepeated) BeginDecoration();
         else
         {
             BeginContent(figure);

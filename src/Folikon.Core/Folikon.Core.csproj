@@ -6,7 +6,10 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Folikon" />
+    <InternalsVisibleTo Include="Folikon.Layout" />
     <InternalsVisibleTo Include="Folikon.Core.Tests" />
+    <InternalsVisibleTo Include="Folikon.Layout.Tests" />
     <InternalsVisibleTo Include="Folikon.Conformance.Tests" />
     <InternalsVisibleTo Include="Folikon.Smoke" />
   </ItemGroup>

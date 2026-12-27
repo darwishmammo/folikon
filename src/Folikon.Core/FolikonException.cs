@@ -27,7 +27,7 @@ public sealed class MissingCharacterException : FolikonException
     public MissingCharacterException(string message) : base(message) { }
 }
 
-/// <summary>The document is missing something it needs, such as a title or a page.</summary>
+/// <summary>Something in the document has to change, such as a missing title, a text with control characters, or a table wider than the page.</summary>
 public sealed class DocumentException : FolikonException
 {
     public DocumentException(string message) : base(message) { }

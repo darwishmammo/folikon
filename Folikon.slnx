@@ -5,10 +5,12 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Folikon.Core/Folikon.Core.csproj" />
+    <Project Path="src/Folikon.Layout/Folikon.Layout.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Folikon.Conformance.Tests/Folikon.Conformance.Tests.csproj" />
     <Project Path="tests/Folikon.Core.Tests/Folikon.Core.Tests.csproj" />
+    <Project Path="tests/Folikon.Layout.Tests/Folikon.Layout.Tests.csproj" />
     <Project Path="tests/Folikon.Smoke/Folikon.Smoke.csproj" />
   </Folder>
 </Solution>

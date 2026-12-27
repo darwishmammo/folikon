@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Folikon.Layout</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Ships inside the Folikon package. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Folikon.Core/Folikon.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Folikon" />
+    <InternalsVisibleTo Include="Folikon.Layout.Tests" />
+    <InternalsVisibleTo Include="Folikon.Conformance.Tests" />
+  </ItemGroup>
+</Project>

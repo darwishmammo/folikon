@@ -34,10 +34,11 @@ internal sealed class DocumentWriter
         _file = new PdfFileWriter(_output);
         _pageTree = _file.Reserve();
         _images = new EmbeddedImages(_file);
+        Root = StructureElement.NewDocument(properties.Language!);
     }
 
     /// <summary>The element that all headings and paragraphs belong to.</summary>
-    public StructureElement Root { get; } = StructureElement.NewDocument();
+    public StructureElement Root { get; }
 
     /// <summary>Bytes waiting to be sent to the stream.</summary>
     internal int BufferedBytes => _output.BufferedBytes;

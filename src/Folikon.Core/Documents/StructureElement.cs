@@ -27,8 +27,11 @@ internal sealed class StructureElement
 {
     private readonly List<Item> _items = [];
     private readonly HeadingOrder _added;
+    private readonly StructureElement? _parent;
+    private readonly string _documentLanguage;
 
-    private StructureElement(StructureType type, HeadingOrder added) => (Type, _added) = (type, added);
+    private StructureElement(StructureType type, HeadingOrder added, StructureElement? parent, string documentLanguage) =>
+        (Type, _added, _parent, _documentLanguage) = (type, added, parent, documentLanguage);
 
     /// <summary>Either an element inside this one, or marked content on a page.</summary>
     internal readonly record struct Item(StructureElement? Child, int Page, int ContentId);
@@ -43,6 +46,9 @@ internal sealed class StructureElement
         get;
         set => field = value is null || DocumentProperties.IsLanguageCode(value) ? value : throw DocumentProperties.WrongLanguage(value);
     }
+
+    /// <summary>The language of text in this element, which can come from an element around it or from the document.</summary>
+    internal string EffectiveLanguage => Language ?? _parent?.EffectiveLanguage ?? _documentLanguage;
 
     /// <summary>What a picture shows, for people who cannot see it.</summary>
     public string? Description { get; set; }
@@ -75,14 +81,14 @@ internal sealed class StructureElement
     /// <summary>True if both elements were made for the same document.</summary>
     internal bool IsInSameDocumentAs(StructureElement other) => ReferenceEquals(_added, other._added);
 
-    internal static StructureElement NewDocument() => new(StructureType.Document, new());
+    internal static StructureElement NewDocument(string language = "") => new(StructureType.Document, new(), null, language);
 
     /// <summary>Adds an element at the end of this one. A heading that skips a level is refused.</summary>
     public StructureElement AddChild(StructureType type)
     {
         // Checked right away, because the error then points to the heading and nothing has been sent yet.
         _added.Add(type);
-        var child = new StructureElement(type, _added);
+        var child = new StructureElement(type, _added, this, _documentLanguage);
         _items.Add(new(child, 0, 0));
         return child;
     }

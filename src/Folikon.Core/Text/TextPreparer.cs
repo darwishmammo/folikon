@@ -21,12 +21,13 @@ internal enum MissingCharacterPolicy
 }
 
 /// <summary>Splits a line of text by font and script, and shapes each part. Use one instance per document.</summary>
-internal sealed class TextPreparer(ITextShaper shaper, FontSet fonts, MissingCharacterPolicy policy, Action<Diagnostic> report)
+internal sealed class TextPreparer(ITextShaper shaper, FontSet fonts, MissingCharacterPolicy policy, Action<Diagnostic> report, HashSet<int>? reported = null)
 {
     private const string MissingCharacterCode = "FOL001";
     private const int QuoteLength = 40;
 
-    private readonly HashSet<int> _reported = [];
+    /// <summary>Characters that were reported. Several instances for the same document can share this.</summary>
+    private readonly HashSet<int> _reported = reported ?? [];
 
     /// <summary>Part of the text that one font can show. Without a font, it cannot be shown at all.</summary>
     private readonly record struct Part(int Start, int End, FontFace? Font, TextScript Script);
@@ -119,7 +120,7 @@ internal sealed class TextPreparer(ITextShaper shaper, FontSet fonts, MissingCha
         for (var i = 0; i < text.Length; i++)
         {
             if (Rune.DecodeFromUtf16(text.AsSpan(i), out var rune, out var length) != OperationStatus.Done)
-                throw new ArgumentException($"The text has half of a two-part character (U+{(int)text[i]:X4}) at position {i} in {Quote(text, i)}. It was probably cut in the middle, for example by Substring.", nameof(text));
+                throw new DocumentException($"The text has half of a two-part character (U+{(int)text[i]:X4}) at position {i} in {Quote(text, i)}. It was probably cut in the middle, for example by Substring.");
             var problem = rune.Value switch
             {
                 '\t' => "a tab",
@@ -128,7 +129,7 @@ internal sealed class TextPreparer(ITextShaper shaper, FontSet fonts, MissingCha
                 _ => null,
             };
             if (problem is not null)
-                throw new ArgumentException($"The text has {problem} at position {i} in {Quote(text, i)}, which cannot be drawn. Split the text into lines and remove control characters first.", nameof(text));
+                throw new DocumentException($"The text has {problem} at position {i} in {Quote(text, i)}, which cannot be drawn. Split the text into lines and remove control characters first.");
             i += length - 1;
         }
     }

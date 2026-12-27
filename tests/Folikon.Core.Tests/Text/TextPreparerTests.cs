@@ -93,7 +93,7 @@ public class TextPreparerTests
 
     private void AssertRefused(string text, string what, int position)
     {
-        var error = Assert.Throws<ArgumentException>(() => Prepare(text));
+        var error = Assert.Throws<DocumentException>(() => Prepare(text));
 
         Assert.Contains(what, error.Message);
         Assert.Contains($"position {position}", error.Message);

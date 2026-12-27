@@ -1,0 +1,66 @@
+using Folikon.EInvoice.Xml;
+
+namespace Folikon.EInvoice;
+
+/// <summary>Puts the data of an invoice into a document with your own layout.</summary>
+public static class InvoiceDocumentExtensions
+{
+    private const string Germany = "DE";
+
+    /// <summary>
+    /// Attaches the data of an invoice, so that the document becomes a Factur-X / ZUGFeRD invoice. Folikon cannot check what
+    /// your layout shows. By law, it has to show the same as the data; <see cref="Invoice.GetTotals"/> gives you the amounts.
+    /// </summary>
+    /// <param name="doc">The document.</param>
+    /// <param name="invoice">The invoice.</param>
+    /// <param name="relationship">
+    /// What the data are for the page. The usual value is right everywhere. In Germany no other is allowed; in France,
+    /// <see cref="AttachmentRelationship.Data"/> and <see cref="AttachmentRelationship.Source"/> are possible as well.
+    /// </param>
+    /// <exception cref="InvoiceException">Something in the invoice is missing or wrong. The message lists all of it.</exception>
+    public static DocumentBuilder AttachInvoice(this DocumentBuilder doc, Invoice invoice, AttachmentRelationship relationship = AttachmentRelationship.Alternative)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(invoice);
+        foreach (var warning in invoice.Verify()) doc.Warn(new Diagnostic(warning.Code, warning.Message));
+        return Attach(doc, CiiWriter.Write(invoice), InvoiceProfile.En16931, relationship, invoice.Seller.Address.Country);
+    }
+
+    /// <summary>
+    /// Attaches the data of an invoice that another program has written. They are only read as far as it is necessary to
+    /// label them; whether they are right, and whether your layout shows the same, is not checked.
+    /// </summary>
+    /// <param name="doc">The document.</param>
+    /// <param name="xml">The data as UN/CEFACT Cross Industry Invoice, in one of the profiles of Factur-X or as XRechnung.</param>
+    /// <param name="relationship">What the data are for the page. Without it, that follows from the profile.</param>
+    /// <exception cref="InvoiceException">The XML is not an invoice in this format, or the relationship is not allowed for it.</exception>
+    public static DocumentBuilder AttachInvoiceXml(this DocumentBuilder doc, byte[] xml, AttachmentRelationship? relationship = null)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        ArgumentNullException.ThrowIfNull(xml);
+        var (profile, country) = InvoiceXmlReader.Read(xml);
+        return Attach(doc, xml, profile, relationship ?? (profile.IsComplete ? AttachmentRelationship.Alternative : AttachmentRelationship.Data), country);
+    }
+
+    private static DocumentBuilder Attach(DocumentBuilder doc, byte[] xml, InvoiceProfile profile, AttachmentRelationship relationship, string? sellerCountry)
+    {
+        // The table in section 6.2.2 of Factur-X 1.10. Neither veraPDF nor Mustang checks this.
+        AttachmentRelationship[] allowed = !profile.IsComplete ? [AttachmentRelationship.Data]
+            : sellerCountry == Germany || profile.Level == "XRECHNUNG" ? [AttachmentRelationship.Alternative]
+            : [AttachmentRelationship.Alternative, AttachmentRelationship.Source, AttachmentRelationship.Data];
+        if (!allowed.Contains(relationship))
+        {
+            throw new InvoiceException(new InvoiceProblem("BR-HYBRID-11",
+                $"The data cannot have the relationship '{relationship}' to the page. {(profile.IsComplete ? "For this seller" : $"For the profile {profile.Level}")}, only {string.Join(", ", allowed)} is allowed. Leave the relationship out to get the usual one."));
+        }
+        return doc
+            .Attach(new Attachment(profile.FileName, xml, "text/xml", "Factur-X invoice data") { Relationship = relationship })
+            .Metadata(new("Factur-X PDFA Extension Schema", "urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#", "fx",
+            [
+                new("DocumentType", "INVOICE", "The type of the hybrid document"),
+                new("DocumentFileName", profile.FileName, "The name of the embedded XML document"),
+                new("Version", profile.Version, "The version of the standard applying to the embedded XML document"),
+                new("ConformanceLevel", profile.Level, "The conformance level of the embedded XML document"),
+            ]));
+    }
+}

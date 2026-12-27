@@ -2,91 +2,113 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace Folikon.Conformance.Tests;
 
-internal sealed record MustangResult(string File, bool IsValid, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings);
+/// <summary>What Mustang says about a file.</summary>
+/// <param name="File">The name of the file.</param>
+/// <param name="IsValid">Whether it conforms.</param>
+/// <param name="Errors">What is wrong, starting with the number of the rule if it has one.</param>
+/// <param name="Warnings">What is unusual.</param>
+/// <param name="BreaksSchema">True if the XML does not even have the right form. Rules are not applied then.</param>
+internal sealed record MustangResult(string File, bool IsValid, IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, bool BreaksSchema);
 
 /// <summary>
 /// Runs Mustang, which checks invoices by the official rules. It is downloaded once, and runs with Java in Docker or
 /// with the program named by FOLIKON_JAVA.
 /// </summary>
-internal static class Mustang
+internal static partial class Mustang
 {
     private const string Image = "eclipse-temurin:21-jre-alpine", Version = "2.27.0", Sha256 = "731ec37f62048202ca28b0d05c4e66ec96363acd547ae0c39fec1d979a83bb70";
     private const string FrenchRules = "xslt/XP_Z12_014/BR-FR-Flux2-Schematron-CII_V1.4.04.xslt";
+    private const string SchemaError = "18";
 
-    // More at the same time would only slow each other down.
-    private static readonly SemaphoreSlim Running = new(4);
+    // The jar is large and slow to read from another system, so it is copied. The programs run only for seconds, for which the simple compiler is enough.
+    private static readonly string[] Options = ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xmx1g"];
+
+    private static readonly SemaphoreSlim Running = new(2);
     private static readonly Lazy<Task<string>> Jar = new(FindJarAsync);
 
-    /// <summary>Checks each file, XML or PDF, and tells what is wrong with it.</summary>
-    public static async Task<IReadOnlyList<MustangResult>> ValidateAsync(IEnumerable<string> files, CancellationToken ct) => await Task.WhenAll(files.Select(async file =>
+    /// <summary>Checks all files of a folder, XML and PDF. This is done in one run, because starting takes much longer than checking a file.</summary>
+    public static async Task<IReadOnlyList<MustangResult>> ValidateAsync(string folder, CancellationToken ct)
     {
-        var (output, errors) = await RunAsync(file, f => ["-jar", "{jar}", "--disable-file-logging", "--action", "validate", "--no-notices", "--source", f], ct);
-        var report = Parse(output, errors, "<validation");
-        return new MustangResult(file, report.Elements("summary").Last().Attribute("status")!.Value == "valid",
-            [.. Messages("error"), .. Messages("exception")], [.. Messages("warning")]);
+        var (output, log) = await RunAsync(folder, f => $"-jar {{jar}} --disable-file-logging --action validateExpectValid --no-notices -d {f}", ct);
+        // The log has everything about a file first, and then its name.
+        var results = new List<MustangResult>();
+        var start = 0;
+        foreach (Match file in FileName().Matches(log))
+        {
+            var part = log[start..file.Index];
+            start = file.Index;
+            var findings = Finding().Matches(part).Select(m => (Kind: m.Groups["kind"].Value, Type: m.Groups["type"].Value, Text: m.Groups["text"].Value.Trim())).ToList();
+            results.Add(new(file.Groups["name"].Value, file.Groups["result"].Value == "valid", Texts(k => k is not ("Warning" or "Notice")), Texts(k => k == "Warning"), findings.Exists(f => f.Type == SchemaError)));
 
-        IEnumerable<string> Messages(string kind) => report.Descendants(kind).Select(e => e.Value.Trim());
-    }));
-
-    /// <summary>Checks all files of a folder in one run, which takes hardly longer than one file. Tells only whether all are valid.</summary>
-    public static async Task<bool> AreAllValidAsync(string folder, CancellationToken ct)
-    {
-        var (output, errors) = await RunAsync(folder, f => ["-jar", "{jar}", "--disable-file-logging", "--action", "validateExpectValid", "--no-notices", "-d", f], ct);
-        // It writes the good result to one stream, and the bad one to the other.
-        if (output.Contains("Overall test result: valid", StringComparison.Ordinal)) return true;
-        return errors.Contains("Testing file", StringComparison.Ordinal) ? false : throw NoReport(output, errors);
+            List<string> Texts(Func<string, bool> isWanted) => [.. findings.Where(f => isWanted(f.Kind)).Select(f => f.Text).Distinct()];
+        }
+        var expected = Directory.GetFiles(folder).Select(Path.GetFileName).Order();
+        return results.Select(r => r.File).Order().SequenceEqual(expected) ? results : throw NoReport(output, log);
     }
 
     /// <summary>The additional rules for invoices between French companies that an XML file breaks. Mustang itself does not apply them to this profile.</summary>
-    public static async Task<IReadOnlyList<string>> FindFrenchErrorsAsync(string xmlPath, CancellationToken ct)
+    public static async Task<IReadOnlyList<string>> FindFrenchErrorsAsync(string folder, string fileName, CancellationToken ct)
     {
         XNamespace svrl = "http://purl.oclc.org/dsdl/svrl";
-        var (output, errors) = await RunAsync(xmlPath, f => ["-cp", "{jar}", "net.sf.saxon.Transform", $"-s:{f}", $"-xsl:jar:file:{{jar}}!/{FrenchRules}"], ct);
-        var report = Parse(output, errors, "<?xml");
+        var (output, log) = await RunAsync(folder, f => $"-cp {{jar}} net.sf.saxon.Transform -s:{f}/{fileName} -xsl:jar:{{jarUri}}!/{FrenchRules}", ct);
+        var place = output.IndexOf("<?xml", StringComparison.Ordinal);
+        if (place < 0) throw NoReport(output, log);
+        var report = XElement.Parse(output[place..].Trim());
         if (!report.Descendants(svrl + "fired-rule").Any()) throw new InvalidOperationException("No French rule was applied.");
         return [.. report.Descendants(svrl + "failed-assert").Select(e => $"{e.Attribute("id")?.Value}: {string.Join(' ', e.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}")];
     }
 
-    private static XElement Parse(string output, string errors, string start)
-    {
-        var place = output.IndexOf(start, StringComparison.Ordinal);
-        return place >= 0 ? XElement.Parse(output[place..].Trim()) : throw NoReport(output, errors);
-    }
+    [GeneratedRegex(@"Testing file \d+:\s+(?<result>\w+) \((?:[^()\n]*[/\\])?(?<name>[^()/\\\n]+)\)")]
+    private static partial Regex FileName();
 
-    private static InvalidOperationException NoReport(string output, string errors) =>
-        new($"Mustang gave no report. Start Docker or set FOLIKON_JAVA to Java 17 or later. Its output was:\n{errors}\n{output}");
+    [GeneratedRegex(@"^\[main\] \w+ org\.mustangproject\.validator\.ZUGFeRDValidator - (?<kind>\w+) (?<type>\d+): (?<text>.*?)(?=^\[main\]|\z)", RegexOptions.Multiline | RegexOptions.Singleline)]
+    private static partial Regex Finding();
 
-    /// <param name="input">The file or folder that is checked.</param>
-    /// <param name="arguments">Makes the arguments for Java from the place where the program sees the input. {jar} stands for the place of the jar.</param>
-    private static async Task<(string Output, string Errors)> RunAsync(string input, Func<string, string[]> arguments, CancellationToken ct)
+    private static InvalidOperationException NoReport(string output, string log) =>
+        new($"Mustang gave no complete report. Start Docker or set FOLIKON_JAVA to Java 17 or later. Its output was:\n{log}\n{output}");
+
+    /// <param name="folder">The folder with the files.</param>
+    /// <param name="command">Makes the arguments for Java from the place where the program sees the folder. {jar} and {jarUri} stand for the place of the program.</param>
+    private static async Task<(string Output, string Log)> RunAsync(string folder, Func<string, string> command, CancellationToken ct)
     {
         var jar = await Jar.Value.WaitAsync(ct);
-        string[] options = ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-XX:+UseSerialGC", "-Xmx1g"];
         var java = Environment.GetEnvironmentVariable("FOLIKON_JAVA");
-        var start = string.IsNullOrEmpty(java)
-            ? new ProcessStartInfo("docker", ["run", "--rm", "-v", $"{jar}:/mustang.jar:ro", "-v", $"{input}:/data/{Path.GetFileName(input)}:ro", Image, "java", .. options, .. arguments($"/data/{Path.GetFileName(input)}").Select(a => a.Replace("{jar}", "/mustang.jar", StringComparison.Ordinal))])
-            : new ProcessStartInfo(java, [.. options, .. arguments(input).Select(a => a.Replace("file:{jar}", new Uri(jar).AbsoluteUri, StringComparison.Ordinal).Replace("{jar}", jar, StringComparison.Ordinal))]);
+        ProcessStartInfo start;
+        if (string.IsNullOrEmpty(java))
+        {
+            const string inside = "/tmp/mustang.jar";
+            var line = $"cp /mustang/{Path.GetFileName(jar)} {inside} && java {string.Join(' ', Options)} {Fill(command("/data"), inside, "file:" + inside)}";
+            start = new("docker", ["run", "--rm", "-v", $"{Path.GetDirectoryName(jar)}:/mustang:ro", "-v", $"{folder}:/data:ro", Image, "sh", "-c", line]);
+        }
+        else
+        {
+            // Each argument on its own, so that spaces in paths do no harm.
+            start = new(java, [.. Options, .. command("{folder}").Split(' ').Select(a => Fill(a, jar, new Uri(jar).AbsoluteUri).Replace("{folder}", folder, StringComparison.Ordinal))]);
+        }
         start.RedirectStandardOutput = start.RedirectStandardError = true;
-        start.StandardOutputEncoding = Encoding.UTF8;
+        start.StandardOutputEncoding = start.StandardErrorEncoding = Encoding.UTF8;
 
         await Running.WaitAsync(ct);
         try
         {
             using var process = Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync(ct);
-            var errors = process.StandardError.ReadToEndAsync(ct);
+            var log = process.StandardError.ReadToEndAsync(ct);
             await process.WaitForExitAsync(ct);
-            return (await output, await errors);
+            return (await output, (await log).ReplaceLineEndings("\n"));
         }
         catch (Win32Exception e)
         {
             throw new InvalidOperationException($"Could not run '{start.FileName}'. Start Docker or set FOLIKON_JAVA to Java 17 or later.", e);
         }
         finally { Running.Release(); }
+
+        static string Fill(string text, string jar, string jarUri) => text.Replace("{jarUri}", jarUri, StringComparison.Ordinal).Replace("{jar}", jar, StringComparison.Ordinal);
     }
 
     private static async Task<string> FindJarAsync()

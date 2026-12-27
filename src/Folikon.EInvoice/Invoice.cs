@@ -1,3 +1,4 @@
+using Folikon.EInvoice.Checks;
 using Folikon.EInvoice.Xml;
 
 namespace Folikon.EInvoice;
@@ -82,5 +83,24 @@ public sealed record Invoice
 
     /// <summary>Writes the data for the buyer's software: UN/CEFACT Cross Industry Invoice in the EN 16931 profile of Factur-X 1.10.</summary>
     /// <returns>An XML file in UTF-8.</returns>
-    public byte[] ToXml() => CiiWriter.Write(this);
+    /// <exception cref="InvoiceException">Something is missing or wrong. The message lists all of it.</exception>
+    public byte[] ToXml()
+    {
+        Verify();
+        return CiiWriter.Write(this);
+    }
+
+    /// <summary>
+    /// Looks for everything that is missing or wrong by the rules of EN 16931. Writing the invoice does this as well, and
+    /// stops if there are errors. That an invoice passes does not mean that its taxes are right.
+    /// </summary>
+    /// <returns>The errors first, and then warnings, which do not stop the invoice.</returns>
+    public IReadOnlyList<InvoiceProblem> Check() => InvoiceChecks.Run(this);
+
+    /// <summary>Stops if there are errors, and returns the warnings.</summary>
+    internal IReadOnlyList<InvoiceProblem> Verify()
+    {
+        var problems = Check();
+        return problems.Any(p => !p.IsWarning) ? throw new InvoiceException([.. problems.Where(p => !p.IsWarning)]) : problems;
+    }
 }

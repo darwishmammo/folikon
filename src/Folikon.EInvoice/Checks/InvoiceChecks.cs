@@ -1,0 +1,338 @@
+using System.Xml;
+using Folikon.EInvoice.Design;
+using Folikon.EInvoice.Xml;
+
+namespace Folikon.EInvoice.Checks;
+
+/// <summary>
+/// Finds what is missing or wrong in an invoice. The codes are those of the official rules, so that people can look
+/// them up. Rules that Folikon cannot break, such as those for totals, are left to the tests.
+/// </summary>
+internal sealed class InvoiceChecks
+{
+    private const decimal MaxNumber = 1_000_000_000_000;
+    private const string Greece = "EL";
+
+    private readonly Invoice _invoice;
+    private readonly List<InvoiceProblem> _errors = [], _warnings = [];
+
+    private InvoiceChecks(Invoice invoice) => _invoice = invoice;
+
+    public static IReadOnlyList<InvoiceProblem> Run(Invoice invoice)
+    {
+        var checks = new InvoiceChecks(invoice);
+        checks.CheckTexts();
+        checks.CheckNeeded();
+        checks.CheckCodes();
+        checks.CheckLines();
+        checks.CheckPeriod(invoice.Period, "BR-CO-19", "BR-29", nameof(Invoice.Period));
+        checks.CheckAdjustments();
+        checks.CheckVat();
+        checks.CheckPayment();
+        checks.CheckAmounts();
+        checks.LookForWarnings();
+        return [.. checks._errors, .. checks._warnings];
+    }
+
+    private void Error(string code, string message) => _errors.Add(new(code, message));
+
+    private void Warn(string code, string message) => _warnings.Add(new(code, message, IsWarning: true));
+
+    private void CheckNeeded()
+    {
+        var (seller, buyer) = (_invoice.Seller, _invoice.Buyer);
+        if (_invoice.Number.Length == 0) Error("BR-02", "The invoice has no number. Set Number.");
+        if (seller.Name.Length == 0) Error("BR-06", "The seller has no name. Set Seller.Name.");
+        if (buyer.Name.Length == 0) Error("BR-07", "The buyer has no name. Set Buyer.Name.");
+        if (_invoice.Lines.Count == 0) Error("BR-16", "The invoice has no lines. Add at least one to Lines.");
+        if (seller.VatId is null && seller.CompanyId is null && seller.Number is null)
+            Error("BR-CO-26", "The buyer's software cannot recognise the seller. Set Seller.VatId, Seller.CompanyId or Seller.Number.");
+        foreach (var (i, preceding) in _invoice.PrecedingInvoices.Index())
+            if (preceding.Number.Length == 0) Error("BR-55", $"PrecedingInvoices[{i}].Number is empty. Give the number of the earlier invoice.");
+        foreach (var (i, note) in _invoice.Notes.Index())
+            if (note.Text.Length == 0) Error("FOL108", $"Notes[{i}].Text is empty. Write a text, or leave the note out.");
+        foreach (var (name, party) in Parties())
+        {
+            if (party.CompanyId is { Value.Length: 0 }) Error("FOL108", $"{name}.CompanyId is empty. Give the number, or leave it null.");
+            if (party.ElectronicAddress is { Value.Length: 0 }) Error("FOL108", $"{name}.ElectronicAddress is empty. Give the address, or leave it null.");
+        }
+    }
+
+    private void CheckCodes()
+    {
+        if (!CodeLists.IsCurrency(_invoice.Currency))
+            Error("BR-CL-04", $"'{_invoice.Currency}' is not a currency. Set Currency to a code from ISO 4217, such as \"EUR\".");
+        if (!IsKnownCulture(_invoice.Culture, out var message)) Error("FOL107", $"{message} Set Culture.");
+
+        CheckCountry(_invoice.Seller.Address, "Seller.Address");
+        CheckCountry(_invoice.Buyer.Address, "Buyer.Address");
+        if (_invoice.DeliveryPlace is { } place) CheckCountry(place.Address, "DeliveryPlace.Address");
+        foreach (var (name, party) in Parties())
+        {
+            if (party.VatId is { } vatId && (vatId.Length < 3 || !(CodeLists.IsCountry(vatId[..2]) || vatId.StartsWith(Greece, StringComparison.Ordinal))))
+                Error("BR-CO-09", $"{name}.VatId is '{vatId}', which does not start with a country. Write it with the country, such as \"DE123456789\". A tax number for one country only belongs in Seller.TaxNumber.");
+            if (party.CompanyId is { Scheme: { } scheme } && !CodeLists.IsCompanyScheme(scheme))
+                Error("BR-CL-11", $"{name}.CompanyId has the scheme '{scheme}', which is not in the list of ISO/IEC 6523. Leave the scheme out if you do not know it.");
+            if (party.ElectronicAddress is { } address && !CodeLists.IsAddressScheme(address.Scheme))
+                Error("BR-CL-25", $"{name}.ElectronicAddress has the scheme '{address.Scheme}', which is not in the list of Electronic Address Schemes. For an e-mail address, use ElectronicAddress.Email.");
+        }
+        foreach (var (i, note) in _invoice.Notes.Index())
+            if (note.Subject is { } subject && !CodeLists.IsNoteSubject(subject))
+                Error("BR-CL-08", $"Notes[{i}] has the subject '{subject}', which is not in the list UNTDID 4451. Leave the subject out if no program needs it.");
+        foreach (var code in AllVat().Select(v => v.Vat.ReasonCode).OfType<string>().Distinct().Where(c => !CodeLists.IsExemption(c)))
+            Error("BR-CL-22", $"'{code}' is not in the VATEX list of reasons for not charging VAT. Correct the code in Vat.Exempt or Vat.OutsideScope, or leave it out; the text is enough.");
+
+        void CheckCountry(Address address, string where)
+        {
+            if (!CodeLists.IsCountry(address.Country))
+                Error("BR-CL-14", $"{where}.Country is '{address.Country}', which is not a country. Use two letters from ISO 3166-1, such as \"DE\", or \"GB\" for the United Kingdom.");
+        }
+    }
+
+    private void CheckLines()
+    {
+        foreach (var (i, line) in _invoice.Lines.Index())
+        {
+            var where = $"Lines[{i}]";
+            if (line.Name.Length == 0) Error("BR-25", $"{where}.Name is empty. Say what was sold.");
+            if (line.UnitPrice < 0) Error("BR-27", $"{where}.UnitPrice is negative. To take something back, use a negative quantity with a positive price.");
+            if (!CodeLists.IsUnit(line.Unit.Code))
+                Error("BR-CL-23", $"{where}.Unit has the code '{line.Unit.Code}', which is not in UN/ECE Recommendation 20 or 21. Use one of the units of the class Unit, or look up the code.");
+            CheckPeriod(line.Period, "BR-CO-20", "BR-30", $"{where}.Period");
+        }
+    }
+
+    private void CheckPeriod(Period? period, string emptyRule, string orderRule, string where)
+    {
+        if (period is { From: null, To: null }) Error(emptyRule, $"{where} has no dates. Set the first day, the last day, or both, or leave the period out.");
+        if (period is { From: { } from, To: { } to } && to < from) Error(orderRule, $"{where} ends before it starts. Exchange the two dates.");
+    }
+
+    private void CheckAdjustments()
+    {
+        foreach (var (where, adjustment, rule, isOnLine) in AllAdjustments())
+        {
+            if (adjustment.Reason.Length == 0) Error(rule, $"{where} has no reason. Say what it is for, such as \"Rabatt\" or \"Shipping\".");
+            if (isOnLine && adjustment.Vat is not null) Error("FOL105", $"{where} names a VAT rate, but it always has the one of its line. Leave the rate out, or put it on the invoice instead of the line.");
+        }
+    }
+
+    private void CheckVat()
+    {
+        var (seller, buyer) = (_invoice.Seller, _invoice.Buyer);
+        var hasTaxId = seller.VatId is not null || seller.TaxNumber is not null;
+        // The rules have other numbers for lines (02), discounts (03) and charges (04), but say the same.
+        foreach (var group in AllVat().GroupBy(v => v.Vat.Category, StringComparer.Ordinal))
+        {
+            var number = group.Min(v => v.RuleNumber);
+            switch (group.Key)
+            {
+                case "S" or "Z" or "E" when !hasTaxId:
+                    Error($"BR-{group.Key}-{number}", "The seller has no tax number. Set Seller.VatId or Seller.TaxNumber.");
+                    break;
+                case "AE":
+                    if (!hasTaxId) Error($"BR-AE-{number}", "For reverse charge, the seller needs a tax number. Set Seller.VatId.");
+                    if (buyer.VatId is null && buyer.CompanyId is null) Error($"BR-AE-{number}", "For reverse charge, the buyer has to be known to the tax office. Set Buyer.VatId.");
+                    break;
+                case "K":
+                    if (seller.VatId is null) Error($"BR-IC-{number}", "For a supply to another EU country, the seller needs a VAT ID. Set Seller.VatId.");
+                    if (buyer.VatId is null) Error($"BR-IC-{number}", "For a supply to another EU country, the buyer needs a VAT ID. Set Buyer.VatId.");
+                    if (_invoice.DeliveryDate is null && _invoice.Period is null) Error("BR-IC-11", "For a supply to another EU country, the invoice has to say when it was delivered. Set DeliveryDate or Period.");
+                    if (_invoice.DeliveryPlace is null) Error("BR-IC-12", "For a supply to another EU country, the invoice has to say where it was delivered. Set DeliveryPlace, also if that is the buyer's address.");
+                    break;
+                case "G" when seller.VatId is null:
+                    Error($"BR-G-{number}", "For an export, the seller needs a VAT ID. Set Seller.VatId.");
+                    break;
+                case "O":
+                    if (seller.VatId is not null) Error($"BR-O-{number}", "An invoice for something outside the scope of VAT must not contain VAT IDs. Leave Seller.VatId out and use Seller.TaxNumber or Seller.CompanyId.");
+                    if (buyer.VatId is not null) Error($"BR-O-{number}", "An invoice for something outside the scope of VAT must not contain VAT IDs. Leave Buyer.VatId out.");
+                    if (AllVat().Any(v => v.Vat.Category != "O")) Error("BR-O-11", "Lines with Vat.OutsideScope cannot be on the same invoice as lines with other VAT. Write two invoices.");
+                    break;
+            }
+            if (group.Key is not ("E" or "O")) continue;
+            var (method, rule) = group.Key == "E" ? ("Vat.Exempt", "BR-E") : ("Vat.OutsideScope", "BR-O");
+            if (group.Any(v => v.Vat.Reason is { Length: 0 })) Error($"{rule}-10", $"There is no reason why no VAT is charged. Give it in {method}, because the law asks for it on the invoice.");
+            else if (group.Select(v => (v.Vat.Reason, v.Vat.ReasonCode)).Distinct().Skip(1).Any())
+                Error($"{rule}-01", $"The invoice gives different reasons for not charging VAT, but the standard allows only one. Use the same text and code in each {method}, for example with both reasons, or write two invoices.");
+        }
+    }
+
+    private void CheckPayment()
+    {
+        if (_invoice.Payment is not { } payment) return;
+        if (payment.Iban is { } iban && !IsIban(iban))
+            Error("FOL101", $"Payment.Iban is '{iban}', which has a typing mistake: the length or the check digits are wrong.");
+        if (payment.Iban is null && (payment.Bic ?? payment.AccountName) is not null)
+            Error("BR-50", "There are details of a bank account, but not its number. Set Payment.Iban.");
+        if (payment.EarlyPayments.Count == 0) return;
+        if (payment.Terms is not null)
+            Error("FOL104", "Payment.Terms replaces the text for Payment.EarlyPayments, so the discounts would be lost. Describe them in Terms, or leave Terms out.");
+        else if (IsKnownCulture(_invoice.Culture, out _) && Labels.Get(_invoice.Culture) is null)
+            Error("FOL106", $"Folikon can describe discounts for paying early only in German, French and English, and not for '{_invoice.Culture}'. Describe them in Payment.Terms instead of Payment.EarlyPayments.");
+    }
+
+    /// <summary>Whether everything can be calculated, and what follows from the result.</summary>
+    private void CheckAmounts()
+    {
+        var count = _errors.Count;
+        foreach (var (i, line) in _invoice.Lines.Index())
+        {
+            CheckNumber(line.Quantity, $"Lines[{i}].Quantity");
+            CheckNumber(line.UnitPrice, $"Lines[{i}].UnitPrice");
+        }
+        foreach (var (where, adjustment, _, _) in AllAdjustments()) CheckNumber(adjustment.Amount ?? 0, where);
+        CheckNumber(_invoice.Prepaid, "Prepaid");
+        if (_errors.Count > count || !CodeLists.IsCurrency(_invoice.Currency)) return;
+
+        InvoiceTotals totals;
+        try { totals = _invoice.GetTotals(); }
+        catch (InvoiceException e)
+        {
+            _errors.AddRange(e.Problems);
+            return;
+        }
+        catch (OverflowException)
+        {
+            Error("FOL102", "An amount is too large to be calculated. Check the quantities and prices, and whether a PriceQuantity is almost 0.");
+            return;
+        }
+        if (totals.Due <= 0) return;
+        if (_invoice.Kind == InvoiceKind.CreditNote)
+        {
+            if (_invoice.Payment?.Terms is null)
+                Error("BR-CO-25", "The credit note does not say how the buyer gets the money. Describe it in Payment.Terms, such as \"We will transfer this amount to your account.\"");
+        }
+        else if (_invoice.Payment is not { } payment || (payment.DueDate is null && payment.Terms is null))
+            Error("BR-CO-25", "The invoice does not say when to pay. Set Payment.DueDate, or describe it in Payment.Terms.");
+
+        void CheckNumber(decimal number, string where)
+        {
+            if (Math.Abs(number) > MaxNumber) Error("FOL102", $"{where} is above 1,000,000,000,000, which must be a mistake.");
+        }
+    }
+
+    private void LookForWarnings()
+    {
+        if (_invoice.Kind == InvoiceKind.CreditNote && _invoice.PrecedingInvoices.Count == 0)
+            Warn("FOL110", "The credit note does not say which invoice it belongs to. Set PrecedingInvoices, unless it is for no particular one, such as a yearly bonus.");
+        if (_invoice is { Seller.Address.Country: "DE", Kind: InvoiceKind.Invoice, DeliveryDate: null, Period: null })
+            Warn("FOL111", "German law (§ 14 UStG) asks for the date of the delivery or service, also if it is the date of the invoice. Set DeliveryDate or Period.");
+    }
+
+    private IEnumerable<(string Name, Party Party)> Parties() => [("Seller", _invoice.Seller), ("Buyer", _invoice.Buyer)];
+
+    /// <summary>All discounts and charges, with the rule that asks for their reason.</summary>
+    private IEnumerable<(string Where, Adjustment Adjustment, string ReasonRule, bool IsOnLine)> AllAdjustments()
+    {
+        foreach (var (i, a) in _invoice.Discounts.Index()) yield return ($"Discounts[{i}]", a, "BR-33", false);
+        foreach (var (i, a) in _invoice.Charges.Index()) yield return ($"Charges[{i}]", a, "BR-38", false);
+        foreach (var (line, l) in _invoice.Lines.Index())
+        {
+            foreach (var (i, a) in l.Discounts.Index()) yield return ($"Lines[{line}].Discounts[{i}]", a, "BR-42", true);
+            foreach (var (i, a) in l.Charges.Index()) yield return ($"Lines[{line}].Charges[{i}]", a, "BR-44", true);
+        }
+    }
+
+    /// <summary>All VAT that is mentioned, with the end of the number that rules have for this place.</summary>
+    private IEnumerable<(Vat Vat, string RuleNumber)> AllVat() => _invoice.Lines.Select(l => (l.Vat, "02"))
+        .Concat(_invoice.Discounts.Where(d => d.Vat is not null).Select(d => (d.Vat!, "03")))
+        .Concat(_invoice.Charges.Where(c => c.Vat is not null).Select(c => (c.Vat!, "04")));
+
+    private static bool IsKnownCulture(string culture, out string message)
+    {
+        try
+        {
+            Formats.For(culture);
+            message = "";
+            return true;
+        }
+        catch (DocumentException e)
+        {
+            message = e.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Checks the length and the check digits, which find almost all typing mistakes (ISO 13616).</summary>
+    private static bool IsIban(string iban)
+    {
+        if (iban.Length is < 15 or > 34 || !iban.All(char.IsAsciiLetterOrDigit) || !iban[..2].All(char.IsAsciiLetter) || !iban[2..4].All(char.IsAsciiDigit)) return false;
+        var rest = 0;
+        foreach (var c in iban[4..] + iban[..4])
+        {
+            var value = char.IsAsciiDigit(c) ? c - '0' : c - 'A' + 10;
+            rest = (rest * (value > 9 ? 100 : 10) + value) % 97;
+        }
+        return rest == 1;
+    }
+
+    private void CheckTexts()
+    {
+        foreach (var (where, text) in Texts())
+        {
+            for (var i = 0; i < text?.Length; i++)
+            {
+                if (XmlConvert.IsXmlChar(text[i])) continue;
+                if (i + 1 < text.Length && XmlConvert.IsXmlSurrogatePair(text[i + 1], text[i])) { i++; continue; }
+                Error("FOL103", $"{where} contains the character U+{(int)text[i]:X4} at position {i}, which XML cannot hold. Remove it.");
+                break;
+            }
+        }
+    }
+
+    /// <summary>Every text that ends up in the file. Codes are left out, because they are compared with lists.</summary>
+    private IEnumerable<(string Where, string? Text)> Texts()
+    {
+        yield return ("Number", _invoice.Number);
+        yield return ("Seller.TaxNumber", _invoice.Seller.TaxNumber);
+        yield return ("Seller.LegalInformation", _invoice.Seller.LegalInformation);
+        foreach (var (name, party) in Parties())
+        {
+            yield return ($"{name}.Name", party.Name);
+            yield return ($"{name}.VatId", party.VatId);
+            yield return ($"{name}.Number", party.Number);
+            yield return ($"{name}.CompanyId.Value", party.CompanyId?.Value);
+            yield return ($"{name}.ElectronicAddress.Value", party.ElectronicAddress?.Value);
+            yield return ($"{name}.ContactName", party.ContactName);
+            yield return ($"{name}.Phone", party.Phone);
+            yield return ($"{name}.Email", party.Email);
+            foreach (var text in Address($"{name}.Address", party.Address)) yield return text;
+        }
+        if (_invoice.DeliveryPlace is { } place)
+        {
+            yield return ("DeliveryPlace.Name", place.Name);
+            foreach (var text in Address("DeliveryPlace.Address", place.Address)) yield return text;
+        }
+        foreach (var (i, line) in _invoice.Lines.Index())
+        {
+            yield return ($"Lines[{i}].Name", line.Name);
+            yield return ($"Lines[{i}].Description", line.Description);
+            yield return ($"Lines[{i}].Note", line.Note);
+            yield return ($"Lines[{i}].ArticleNumber", line.ArticleNumber);
+            yield return ($"Lines[{i}].BuyerArticleNumber", line.BuyerArticleNumber);
+            yield return ($"Lines[{i}].Gtin", line.Gtin);
+            yield return ($"Lines[{i}].OrderLine", line.OrderLine);
+        }
+        foreach (var (where, adjustment, _, _) in AllAdjustments()) yield return (where, adjustment.Reason);
+        foreach (var reason in AllVat().Select(v => v.Vat.Reason).Distinct()) yield return ("Vat.Exempt or Vat.OutsideScope", reason);
+        var references = _invoice.References;
+        yield return ("References.Buyer", references.Buyer);
+        yield return ("References.Order", references.Order);
+        yield return ("References.SalesOrder", references.SalesOrder);
+        yield return ("References.Contract", references.Contract);
+        yield return ("References.Project", references.Project);
+        yield return ("References.DeliveryNote", references.DeliveryNote);
+        foreach (var (i, preceding) in _invoice.PrecedingInvoices.Index()) yield return ($"PrecedingInvoices[{i}].Number", preceding.Number);
+        foreach (var (i, note) in _invoice.Notes.Index()) yield return ($"Notes[{i}].Text", note.Text);
+        yield return ("Payment.Terms", _invoice.Payment?.Terms);
+        yield return ("Payment.Bic", _invoice.Payment?.Bic);
+        yield return ("Payment.AccountName", _invoice.Payment?.AccountName);
+        yield return ("Payment.Reference", _invoice.Payment?.Reference);
+
+        static IEnumerable<(string, string?)> Address(string where, Address address) =>
+        [
+            ($"{where}.Line1", address.Line1), ($"{where}.Line2", address.Line2), ($"{where}.Line3", address.Line3),
+            ($"{where}.PostalCode", address.PostalCode), ($"{where}.City", address.City), ($"{where}.Region", address.Region),
+        ];
+    }
+}

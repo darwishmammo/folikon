@@ -15,5 +15,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Folikon.EInvoice.Tests" />
+    <InternalsVisibleTo Include="Folikon.Conformance.Tests" />
   </ItemGroup>
 </Project>

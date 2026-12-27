@@ -60,9 +60,10 @@ public class CheckTests
     public void Characters_that_xml_cannot_hold_are_found_everywhere()
     {
         var everything = EInvoiceSamples.Everything() with { Payment = EInvoiceSamples.Everything().Payment! with { Terms = "Terms", EarlyPayments = [] } };
-        Assert.Empty(everything.Check());
+        var french = EInvoiceSamples.French(1) with { France = EInvoiceSamples.French(1).France! with { EarlyPayment = "Rien" } };
+        Assert.Empty(everything.Check().Concat(french.Check()));
         var places = new List<string>();
-        foreach (var (place, broken) in Break(everything, ""))
+        foreach (var (place, broken) in Break(everything, "").Concat(Break(french, "")))
         {
             places.Add(place);
             var found = ((Invoice)broken).Check().FirstOrDefault(p => p.Code == "FOL103");
@@ -84,7 +85,7 @@ public class CheckTests
         return value.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanWrite).SelectMany(property => property.GetValue(value) switch
         {
             // Codes are compared with a list, which does not contain such characters.
-            string when property.Name is "Culture" or "Currency" or "Country" or "Scheme" or "Subject" or "Iban" => [],
+            string when property.Name is "Culture" or "Currency" or "Country" or "Scheme" or "Subject" or "Iban" or "Framework" => [],
             string => [($"{path}{property.Name}", Copy(property, "a\u0002b"))],
             Period or null or DateOnly or decimal or Enum => [],
             System.Collections.IList items => items.Cast<object>().Index().SelectMany(item => Break(item.Item, $"{path}{property.Name}[{item.Index}].").Select(b => (b.Place, Copy(property, Replace(items, item.Index, b.Broken))))),

@@ -101,6 +101,7 @@ internal static class EInvoiceSamples
             Charges = [Adjustment.Fixed(38.50m, "Frais de port", Vat.Standard(0.20m))],
             Prepaid = 500,
             Payment = new() { DueDate = new(2027, 1, 27), Iban = "FR76 3000 6000 0112 3456 7890 189", Bic = "AGRIFRPP" },
+            France = new() { Sale = FrenchSale.Mixed, LatePaymentPenalties = "Pénalités de retard : trois fois le taux d’intérêt légal." },
         };
     }
 

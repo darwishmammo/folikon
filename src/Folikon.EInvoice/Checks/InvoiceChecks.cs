@@ -31,6 +31,7 @@ internal sealed class InvoiceChecks
         checks.CheckPayment();
         checks.CheckAmounts();
         checks.LookForWarnings();
+        foreach (var problem in FrenchChecks.Run(invoice)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
         return [.. checks._errors, .. checks._warnings];
     }
 
@@ -324,6 +325,9 @@ internal sealed class InvoiceChecks
         yield return ("References.DeliveryNote", references.DeliveryNote);
         foreach (var (i, preceding) in _invoice.PrecedingInvoices.Index()) yield return ($"PrecedingInvoices[{i}].Number", preceding.Number);
         foreach (var (i, note) in _invoice.Notes.Index()) yield return ($"Notes[{i}].Text", note.Text);
+        yield return ("France.LatePaymentPenalties", _invoice.France?.LatePaymentPenalties);
+        yield return ("France.RecoveryCosts", _invoice.France?.RecoveryCosts);
+        yield return ("France.EarlyPayment", _invoice.France?.EarlyPayment);
         yield return ("Payment.Terms", _invoice.Payment?.Terms);
         yield return ("Payment.Bic", _invoice.Payment?.Bic);
         yield return ("Payment.AccountName", _invoice.Payment?.AccountName);

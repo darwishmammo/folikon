@@ -45,13 +45,17 @@ internal sealed class CiiWriter
         _xml.WriteStartDocument();
         _xml.WriteStartElement("rsm", "CrossIndustryInvoice", Rsm);
         foreach (var (prefix, uri) in new[] { ("rsm", Rsm), ("ram", Ram), ("qdt", Qdt), ("udt", Udt) }) _xml.WriteAttributeString("xmlns", prefix, null, uri);
-        Part("rsm:ExchangedDocumentContext", () => Part("ram:GuidelineSpecifiedDocumentContextParameter", () => Text("ram:ID", Profile)));
+        Part("rsm:ExchangedDocumentContext", () =>
+        {
+            if (_invoice.France is { } france) Part("ram:BusinessProcessSpecifiedDocumentContextParameter", () => Text("ram:ID", france.CodeFor(_totals)));
+            Part("ram:GuidelineSpecifiedDocumentContextParameter", () => Text("ram:ID", Profile));
+        });
         Part("rsm:ExchangedDocument", () =>
         {
             Text("ram:ID", _invoice.Number);
             Text("ram:TypeCode", _invoice.Kind == InvoiceKind.CreditNote ? "381" : "380");
             Date("ram:IssueDateTime", _invoice.Date);
-            foreach (var note in _invoice.Notes) Part("ram:IncludedNote", () => { Text("ram:Content", note.Text); Text("ram:SubjectCode", note.Subject); });
+            foreach (var note in FrenchDetails.AllNotes(_invoice, _payment)) Part("ram:IncludedNote", () => { Text("ram:Content", note.Text); Text("ram:SubjectCode", note.Subject); });
         });
         Part("rsm:SupplyChainTradeTransaction", () =>
         {

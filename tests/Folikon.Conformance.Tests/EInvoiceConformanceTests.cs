@@ -17,6 +17,21 @@ public class EInvoiceConformanceTests
     };
 
     [Fact]
+    public async Task The_French_sample_passes_the_official_French_rules()
+    {
+        var folder = TestDirectory.Create();
+        var good = EInvoiceSamples.French();
+        File.WriteAllBytes(Path.Combine(folder, "good.xml"), good.ToXml());
+        // The rules must be able to fail: without details, they miss the notes and the code.
+        File.WriteAllBytes(Path.Combine(folder, "bad.xml"), (good with { France = null }).ToXml());
+
+        var (errors, wanted) = (Mustang.FindFrenchErrorsAsync(folder, "good.xml", Cancellation), Mustang.FindFrenchErrorsAsync(folder, "bad.xml", Cancellation));
+
+        Assert.Empty(await errors);
+        Assert.Equal(["BR-FR-05_BT-22_AAB", "BR-FR-05_BT-22_PMD", "BR-FR-05_BT-22_PMT", "BR-FR-08_BT-23"], (await wanted).Select(e => e.Split(':')[0]).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task All_samples_pass_Mustang()
     {
         var folder = TestDirectory.Create();

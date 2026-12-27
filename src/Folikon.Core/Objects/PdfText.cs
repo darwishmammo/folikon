@@ -1,0 +1,53 @@
+using System.Text;
+
+namespace Folikon.Core.Objects;
+
+internal sealed class PdfName(string value) : PdfObject
+{
+    public string Value => value;
+
+    internal override void WriteTo(PdfOutput output) => output.WriteToken(Escape(value));
+
+    internal static string Escape(string name)
+    {
+        var text = new StringBuilder("/", name.Length + 1);
+        foreach (var b in Encoding.UTF8.GetBytes(name))
+        {
+            if (b is > (byte)' ' and < 127 && b != '#' && PdfOutput.IsRegular(b)) text.Append((char)b);
+            else text.Append('#').Append(b.ToString("X2"));
+        }
+        return text.ToString();
+    }
+}
+
+internal sealed class PdfString : PdfObject
+{
+    private readonly string _token;
+
+    private PdfString(string token) => _token = token;
+
+    /// <summary>Text for people to read: plain ASCII when possible, otherwise UTF-16.</summary>
+    public static PdfString FromText(string text)
+    {
+        if (text.Any(c => c is not ('\r' or '\n' or '\t') and (< ' ' or > '~')))
+            return new("<FEFF" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(text)) + ">");
+
+        var token = new StringBuilder("(");
+        foreach (var c in text)
+        {
+            token.Append(c switch
+            {
+                '(' or ')' or '\\' => "\\" + c,
+                '\r' => "\\r",
+                '\n' => "\\n",
+                '\t' => "\\t",
+                _ => c.ToString(),
+            });
+        }
+        return new(token.Append(')').ToString());
+    }
+
+    public static PdfString FromBytes(ReadOnlySpan<byte> bytes) => new("<" + Convert.ToHexString(bytes) + ">");
+
+    internal override void WriteTo(PdfOutput output) => output.WriteToken(_token);
+}

@@ -1,0 +1,27 @@
+namespace Folikon;
+
+/// <summary>Base class for every error Folikon reports about a document, its text or its fonts.</summary>
+public class FolikonException : Exception
+{
+    public FolikonException(string message) : base(message) { }
+    public FolikonException(string message, Exception inner) : base(message, inner) { }
+}
+
+/// <summary>A font cannot be read, or its licence settings forbid embedding it.</summary>
+public sealed class FontException : FolikonException
+{
+    public FontException(string message) : base(message) { }
+    public FontException(string message, Exception inner) : base(message, inner) { }
+}
+
+/// <summary>Text contains a character that no available font, or this version of Folikon, can show.</summary>
+public sealed class MissingCharacterException : FolikonException
+{
+    public MissingCharacterException(string message) : base(message) { }
+}
+
+/// <summary>The document is missing something it needs, such as a title or a page.</summary>
+public sealed class DocumentException : FolikonException
+{
+    public DocumentException(string message) : base(message) { }
+}

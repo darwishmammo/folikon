@@ -43,30 +43,45 @@ internal sealed class GlyphBuffer
 {
     private readonly List<ShapingGlyph> _glyphs;
     private int _lastLigatureId;
+    private long _work;
 
     public GlyphBuffer(List<ShapingGlyph> glyphs)
     {
         _glyphs = glyphs;
-        // Real text stays far below these limits. Damaged or hostile fonts would otherwise grow without end.
+        // Real fonts stay far below these limits: the most demanding of 434 needed 206 units of work per glyph.
         MaxLength = Math.Max(1024, glyphs.Count * 64);
-        MaxOperations = Math.Max(65_536, glyphs.Count * 4096L);
+        MaxWork = Math.Max(1_000_000, glyphs.Count * 4096L);
     }
 
     public int MaxLength { get; }
-    public long MaxOperations { get; }
+    public long MaxWork { get; }
     public int Count => _glyphs.Count;
     public ShapingGlyph this[int index] => _glyphs[index];
+
+    /// <summary>
+    /// Counts work: one for each rule that is looked at and each glyph that is compared. Rules can share
+    /// data and call each other, so a small font could otherwise ask for hours of work.
+    /// </summary>
+    public void Spend(long work = 1)
+    {
+        if ((_work += work) > MaxWork) throw TooMuchWork();
+    }
 
     public int NewLigatureId() => ++_lastLigatureId;
 
     public void InsertAfter(int index, ShapingGlyph glyph)
     {
-        if (_glyphs.Count >= MaxLength) throw TooComplex();
+        if (_glyphs.Count >= MaxLength) throw TooMuchWork();
+        SpendMove(index);
         _glyphs.Insert(index + 1, glyph);
     }
 
     /// <summary>Removes a glyph whose characters are already represented by another one.</summary>
-    public void RemoveMerged(int index) => _glyphs.RemoveAt(index);
+    public void RemoveMerged(int index)
+    {
+        SpendMove(index);
+        _glyphs.RemoveAt(index);
+    }
 
     /// <summary>Removes a glyph and gives its characters to a neighbour.</summary>
     public void Remove(int index)
@@ -74,6 +89,7 @@ internal sealed class GlyphBuffer
         var cluster = _glyphs[index].Cluster;
         var survives = (index + 1 < Count && _glyphs[index + 1].Cluster == cluster) || (index > 0 && _glyphs[index - 1].Cluster == cluster);
         if (!survives && index == 0 && Count > 1) MergeClusters(0, 2);
+        SpendMove(index);
         _glyphs.RemoveAt(index);
     }
 
@@ -83,11 +99,15 @@ internal sealed class GlyphBuffer
         if (end - start < 2) return;
         while (end < Count && _glyphs[end - 1].Cluster == _glyphs[end].Cluster) end++;
         while (start > 0 && _glyphs[start - 1].Cluster == _glyphs[start].Cluster) start--;
+        Spend((end - start) / 8);
         var cluster = int.MaxValue;
         for (var i = start; i < end; i++) cluster = Math.Min(cluster, _glyphs[i].Cluster);
         for (var i = start; i < end; i++) _glyphs[i].Cluster = cluster;
     }
 
-    public static FontException TooComplex() =>
-        new("The font's layout rules never come to an end for this text, so the font file is probably damaged. Use another copy of the font.");
+    /// <summary>Counts the glyphs that move up or down when one is added or removed. Moving them is fast, but not free.</summary>
+    private void SpendMove(int index) => Spend((Count - index) / 32);
+
+    public static FontException TooMuchWork() =>
+        new("The font's layout rules need far more work than a real font does, so the font file is probably damaged. Use another copy of the font.");
 }

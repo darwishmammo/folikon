@@ -28,9 +28,11 @@ internal static class CffSubsetter
         var strings = Index(["Adobe"u8.ToArray(), "Identity"u8.ToArray(), font.Name.ToArray()]);
         var charset = Charset(count);
         var select = FontSelect(font, count);
-        var charStrings = Index([.. Enumerable.Range(0, count).Select(glyph =>
-            glyph == 0 || glyphs.Contains((ushort)glyph) ? font.CharStrings[glyph].ToArray() : [EndChar])]);
-        var privates = font.FontDictionaries.Select(Private).ToList();
+        var used = Enumerable.Range(0, count).Where(g => g == 0 || glyphs.Contains((ushort)g)).ToHashSet();
+        // Glyphs never overlap, so together they cannot be larger than the list they are in.
+        if (used.Sum(g => (long)font.CharStrings.GetItem(g).Length) > font.CharStrings.Size) throw FontData.Damaged();
+        var accents = new CffAccents(font);
+        var charStrings = Index([.. Enumerable.Range(0, count).Select(g => used.Contains(g) ? accents.Join(g) ?? font.CharStrings[g].ToArray() : [EndChar])]);
 
         // Offsets are always written with five bytes, so sizes are known before the offsets are.
         byte[] start = [1, 0, 4, 4, .. Index([font.Name.ToArray()])];
@@ -38,23 +40,18 @@ internal static class CffSubsetter
         var charsetAt = start.Length + topSize + strings.Length + font.GlobalSubroutines.Raw.Length;
         var selectAt = charsetAt + charset.Length;
         var charStringsAt = selectAt + select.Length;
-        var position = charStringsAt + charStrings.Length;
-        var dictionaries = new List<byte[]>();
-        for (var i = 0; i < privates.Count; i++)
-        {
-            dictionaries.Add(FontDictionary(font.IsCidKeyed ? font.FontDictionaries[i] : null, privates[i].DictionarySize, position));
-            position += privates[i].Bytes.Length;
-        }
+        var (settings, dictionaries) = FontDictionaries(font, charStringsAt + charStrings.Length);
+        var fontArrayAt = charStringsAt + charStrings.Length + settings.Length;
 
         var result = new MemoryStream();
         result.Write(start);
-        result.Write(Index([Top(font, count, charsetAt, selectAt, charStringsAt, position)]));
+        result.Write(Index([Top(font, count, charsetAt, selectAt, charStringsAt, fontArrayAt)]));
         result.Write(strings);
         result.Write(font.GlobalSubroutines.Raw);
         result.Write(charset);
         result.Write(select);
         result.Write(charStrings);
-        foreach (var (bytes, _) in privates) result.Write(bytes);
+        result.Write(settings);
         result.Write(Index(dictionaries));
         return result.ToArray();
     }
@@ -72,6 +69,31 @@ internal static class CffSubsetter
         return [.. top];
     }
 
+    /// <summary>
+    /// The font dictionaries, and the data they refer to: first the settings of each one, then the subroutines.
+    /// Dictionaries that share subroutines in the original also do so here.
+    /// </summary>
+    private static (byte[] Data, List<byte[]> Dictionaries) FontDictionaries(CffFile font, int dataAt)
+    {
+        var sizes = font.FontDictionaries.Select(d => Settings(d, 0).Length).ToList();
+        var subroutinesAt = new Dictionary<CffIndex, int>();
+        var end = dataAt + sizes.Sum();
+        foreach (var subroutines in font.FontDictionaries.Select(d => d.LocalSubroutines).Where(s => s.Count > 0))
+            if (subroutinesAt.TryAdd(subroutines, end)) end += subroutines.Size;
+
+        var data = new MemoryStream();
+        var dictionaries = new List<byte[]>();
+        var position = dataAt;
+        foreach (var (i, original) in font.FontDictionaries.Index())
+        {
+            data.Write(Settings(original, subroutinesAt.GetValueOrDefault(original.LocalSubroutines) - position));
+            dictionaries.Add(FontDictionary(font.IsCidKeyed ? original : null, sizes[i], position));
+            position += sizes[i];
+        }
+        foreach (var subroutines in subroutinesAt.Keys) data.Write(subroutines.Raw);
+        return (data.ToArray(), dictionaries);
+    }
+
     private static byte[] FontDictionary(CffFontDictionary? original, int privateSize, int privateAt)
     {
         var dictionary = new List<byte>();
@@ -81,15 +103,14 @@ internal static class CffSubsetter
         return [.. dictionary];
     }
 
-    /// <summary>The settings followed directly by the subroutines they refer to.</summary>
-    private static (byte[] Bytes, int DictionarySize) Private(CffFontDictionary font)
+    /// <param name="font">The dictionary whose drawing settings are copied.</param>
+    /// <param name="subroutinesAt">Where the subroutines are, counted from the start of the settings.</param>
+    private static byte[] Settings(CffFontDictionary font, int subroutinesAt)
     {
-        const int subroutinesEntrySize = 6;
         var settings = new List<byte>();
         foreach (var entry in font.Private.Where(e => e.Operator != CffFile.SubroutinesOperator)) Add(settings, entry);
-        if (font.LocalSubroutines.Count == 0) return ([.. settings], settings.Count);
-        Add(settings, CffFile.SubroutinesOperator, settings.Count + subroutinesEntrySize);
-        return ([.. settings, .. font.LocalSubroutines.Raw], settings.Count);
+        if (font.LocalSubroutines.Count > 0) Add(settings, CffFile.SubroutinesOperator, subroutinesAt);
+        return [.. settings];
     }
 
     /// <summary>Says that every glyph's CID is its own number.</summary>

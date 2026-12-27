@@ -98,6 +98,7 @@ internal sealed class Positioning(LayoutTable table, GlyphDefinitions definition
         var bases = rule.Slice(rule.U16(4));
         for (var i = index - 1; i >= 0; i--)
         {
+            Buffer.Spend();
             var glyph = Buffer[i];
             if (glyph.Class == GlyphClass.Mark || glyph.IsInvisible) continue;
             var letter = Coverage.Find(bases, glyph.Glyph);
@@ -121,6 +122,7 @@ internal sealed class Positioning(LayoutTable table, GlyphDefinitions definition
     {
         for (var i = index - 1; i >= 0; i--)
         {
+            Buffer.Spend();
             var glyph = Buffer[i];
             if (glyph.Class == GlyphClass.Mark || glyph.IsInvisible) continue;
             var found = Coverage.Find(rule.Slice(rule.U16(4)), glyph.Glyph);
@@ -144,6 +146,7 @@ internal sealed class Positioning(LayoutTable table, GlyphDefinitions definition
         var mark = Buffer[index];
         for (var i = index - 1; i >= 0; i--)
         {
+            Buffer.Spend();
             var glyph = Buffer[i];
             if (glyph.IsInvisible || !lookup.Sees(glyph, Definitions, marksOnlyFilter: true)) continue;
             if (glyph.Class != GlyphClass.Mark) return NotApplied;

@@ -78,6 +78,7 @@ internal sealed class Substitution(LayoutTable table, GlyphDefinitions definitio
         Span<int> positions = stackalloc int[64];
         for (var i = 0; i < ligatureCount; i++)
         {
+            Buffer.Spend();
             var ligature = ligatures.Slice(ligatures.U16(2 + 2 * i));
             var count = ligature.U16(2);
             if (!MatchInput(lookup, index, new(GlyphMatcher.Kind.Glyph, default), ligature, 4, count, positions)) continue;
@@ -138,6 +139,7 @@ internal sealed class Substitution(LayoutTable table, GlyphDefinitions definitio
 
         void Reassign(ShapingGlyph mark)
         {
+            Buffer.Spend();
             var component = mark.LigatureComponent == 0 ? lastSize : mark.LigatureComponent;
             mark.LigatureComponent = sizeSoFar - lastSize + Math.Min(component, lastSize);
             mark.LigatureId = id;

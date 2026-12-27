@@ -34,7 +34,7 @@ internal sealed class DocumentWriter
     }
 
     /// <summary>The element that all headings and paragraphs belong to.</summary>
-    public StructureElement Root { get; } = new(StructureType.Document);
+    public StructureElement Root { get; } = StructureElement.NewDocument();
 
     /// <summary>Bytes waiting to be sent to the stream.</summary>
     internal int BufferedBytes => _output.BufferedBytes;
@@ -116,6 +116,7 @@ internal sealed class DocumentWriter
         CheckNotFinished();
         EndPage();
         if (_pages.Count == 0) throw new DocumentException("The document has no pages. Add some content before saving it.");
+        Root.CheckHeadings();
         _finished = true;
 
         _file.Write(_pageTree, new PdfDictionary

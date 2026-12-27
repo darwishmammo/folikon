@@ -10,12 +10,22 @@ accessible by default.
 ## What works today
 
 - Every document conforms to **PDF/A-3a** (archiving) and **PDF/UA-1** (accessibility), checked with
-  [veraPDF](https://verapdf.org).
+  [veraPDF](https://verapdf.org). What would break them, such as a skipped heading level, is refused with
+  an error that says how to fix it.
 - Text in all 24 official EU languages: Latin, Greek and Cyrillic, with kerning, ligatures and
   accents that match [HarfBuzz](https://harfbuzz.github.io).
 - TrueType and OpenType fonts, embedded with only the characters that are used. Noto Sans is built in.
+- Damaged fonts, and fonts built to overload a server, give an error within a moment.
 - Pure C# without native files or other packages. Works with trimming and Native AOT.
-- The same input gives the same file, byte for byte, on Windows, Debian and Alpine Linux, on Intel and ARM processors.
+- The same input gives the same file, byte for byte, on Windows, Debian and Alpine Linux, on Intel and ARM processors
+  (with the .NET builds from Microsoft).
+
+## Known gaps
+
+- Fonts that keep their kerning only in the old `kern` table, as some older fonts do, are shown without kerning.
+- All text is marked with the language of the document. Text in another language cannot be marked yet.
+- Pages smaller than 3 points, and titles longer than about 32,000 bytes, are accepted but break PDF/A.
+- Variable fonts use their default style, without the letter forms that depend on the style.
 
 ## Build and test
 

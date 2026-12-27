@@ -123,6 +123,18 @@ public class EmbeddedFontTests
         Assert.Equal(["m", "\u0303"], clusters[^1].Glyphs.Select(g => map[g.GlyphId]));
     }
 
+    /// <summary>These characters mean nothing outside one font or program, and the standards forbid storing them as text.</summary>
+    [Theory, InlineData("Icon \uE000 end", "Icon \uFFFD end"), InlineData("Bad \uFFFE end", "Bad \uFFFD end"), InlineData("Bad \uFDD0 end", "Bad \uFFFD end"),
+        InlineData("Filler \u3164 end", "Filler \uFFFD end"), InlineData("\uE000 漢 \uE000", "\uFFFD 漢 \uFFFD"), InlineData("漢 \uE000", "漢 \uFFFD")]
+    public void Characters_without_a_public_meaning_are_stored_as_the_replacement_character(string text, string stored)
+    {
+        var preparer = new TextPreparer(new OpenTypeShaper(), new(DefaultFonts.Regular), MissingCharacterPolicy.Substitute, _ => { });
+        using var pdf = new PdfInspector(EmbedBytes(DefaultFonts.Regular, preparer.Prepare(text, "en"), out var clusters));
+
+        var map = UnicodeMap(pdf);
+        Assert.Equal(stored, string.Concat(clusters.Select(c => c.ActualText ?? map.GetValueOrDefault(Assert.Single(c.Glyphs).GlyphId))));
+    }
+
     [Fact]
     public void Gives_the_same_bytes_every_time_and_a_new_name_for_other_glyphs()
     {
@@ -149,6 +161,12 @@ public class EmbeddedFontTests
 
     private static byte[] EmbedBytes(FontFace face, string text, out ShapedRun run, out IReadOnlyList<EncodedCluster> clusters)
     {
+        run = new OpenTypeShaper().Shape(text, face, "en", TextDirection.LeftToRight);
+        return EmbedBytes(face, [run], out clusters);
+    }
+
+    private static byte[] EmbedBytes(FontFace face, IReadOnlyList<ShapedRun> runs, out IReadOnlyList<EncodedCluster> clusters)
+    {
         var output = new PdfOutput();
         var writer = new PdfFileWriter(output);
         var pages = writer.Reserve();
@@ -156,8 +174,7 @@ public class EmbeddedFontTests
         writer.Write(pages, new PdfDictionary { ["Type"] = new PdfName("Pages"), ["Kids"] = new PdfArray(page), ["Count"] = new PdfInteger(1) });
 
         var font = new EmbeddedFont(face, writer);
-        run = new OpenTypeShaper().Shape(text, face, "en", TextDirection.LeftToRight);
-        clusters = font.Encode(run);
+        clusters = [.. runs.SelectMany(font.Encode)];
         font.Finish();
 
         var catalog = writer.Add(new PdfDictionary { ["Type"] = new PdfName("Catalog"), ["Pages"] = pages, ["TestFont"] = font.Reference });

@@ -24,7 +24,7 @@ internal static class TrueTypeSubsetter
         {
             offsets[glyph] = (int)glyf.Length;
             if (!used.Contains(glyph)) continue;
-            glyf.Write(outlines[glyph]);
+            glyf.Write(outlines[glyph].Span);
             while (glyf.Length % 4 != 0) glyf.WriteByte(0);
         }
         offsets[count] = (int)glyf.Length;
@@ -56,6 +56,8 @@ internal static class TrueTypeSubsetter
     public static ReadOnlyMemory<byte> WholeFont(FontFace font)
     {
         if (!font.File.IsCollection) return font.File.Data;
+        // Tables of one font can share data, but only few do. Without a limit the result could be thousands of times larger.
+        if (font.File.Tags.Sum(t => (long)font.File.Require(t).Length) > 2L * font.File.Data.Length) throw FontData.Damaged();
         var tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var tag in font.File.Tags) tables[tag] = font.File.Require(tag).Memory.ToArray();
         tables["head"].AsSpan(ChecksumAt, 4).Clear();
@@ -68,12 +70,15 @@ internal static class TrueTypeSubsetter
         private readonly FontData _glyf = file.Require("glyf"), _loca = file.Require("loca");
         private readonly bool _isLong = file.Require("head").I16(LocaFormatAt) != 0;
 
-        public ReadOnlySpan<byte> this[int glyph]
+        /// <summary>The size of all outlines together.</summary>
+        public int TotalSize => _glyf.Length;
+
+        public FontData this[int glyph]
         {
             get
             {
                 var start = OffsetOf(glyph);
-                return _glyf.Bytes(start, OffsetOf(glyph + 1) - start);
+                return _glyf.Slice(start, OffsetOf(glyph + 1) - start);
             }
         }
 
@@ -85,11 +90,14 @@ internal static class TrueTypeSubsetter
     {
         var used = new SortedSet<int>();
         var waiting = new Stack<int>(glyphs.Select(g => (int)g).Append(0));
+        long size = 0;
         while (waiting.TryPop(out var glyph))
         {
             if (glyph >= glyphCount) throw FontData.Damaged();
             if (!used.Add(glyph)) continue;
-            var outline = new FontData(outlines[glyph].ToArray());
+            var outline = outlines[glyph];
+            // Outlines never overlap, so together they cannot be larger than the table.
+            if ((size += outline.Length) > outlines.TotalSize) throw FontData.Damaged();
             if (outline.Length == 0 || outline.I16(0) >= 0) continue;
 
             const int wordArguments = 0x01, oneScale = 0x08, moreParts = 0x20, twoScales = 0x40, matrix = 0x80;

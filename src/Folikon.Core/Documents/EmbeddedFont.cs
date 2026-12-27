@@ -33,7 +33,7 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
             while (end < run.Glyphs.Count && run.Glyphs[end].Cluster == run.Glyphs[start].Cluster) end++;
             var textEnd = end < run.Glyphs.Count ? run.Glyphs[end].Cluster : run.Text.Length;
             var glyphs = run.Glyphs.Skip(start).Take(end - start).ToArray();
-            clusters.Add(Encode(glyphs, Visible(run.Text.AsSpan(run.Glyphs[start].Cluster..textEnd))));
+            clusters.Add(Encode(glyphs, StoredText(run.Text.AsSpan(run.Glyphs[start].Cluster..textEnd))));
             start = end;
         }
         return clusters;
@@ -101,13 +101,17 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
         return new(glyphs, text);
     }
 
-    /// <summary>Leaves out characters that are never shown, such as soft hyphens.</summary>
-    private static string Visible(ReadOnlySpan<char> text)
+    /// <summary>
+    /// The text as it is stored in the file. Characters that are never shown, such as soft hyphens, are left
+    /// out. Characters that mean nothing outside one font or program become the replacement character,
+    /// because the standards forbid them.
+    /// </summary>
+    private static string StoredText(ReadOnlySpan<char> text)
     {
-        var visible = new StringBuilder(text.Length);
+        var stored = new StringBuilder(text.Length);
         foreach (var rune in text.EnumerateRunes())
-            if (!ScriptClassifier.IsIgnorable(rune)) visible.Append(rune.ToString());
-        return visible.ToString();
+            if (!ScriptClassifier.IsIgnorable(rune)) stored.Append((ScriptClassifier.HasPublicMeaning(rune) ? rune : Rune.ReplacementChar).ToString());
+        return stored.Length == 0 ? Rune.ReplacementChar.ToString() : stored.ToString();
     }
 
     /// <summary>Six letters that differ for each selection of glyphs, as PDF requires for partial fonts.</summary>

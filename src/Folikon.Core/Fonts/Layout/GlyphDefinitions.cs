@@ -34,7 +34,8 @@ internal static class Coverage
         return -1;
     }
 
-    public static void AddTo(FontData table, BitArray glyphs)
+    /// <param name="spend">Counts the work, because ranges can overlap.</param>
+    public static void AddTo(FontData table, BitArray glyphs, Action<long> spend)
     {
         var format = table.U16(0);
         var count = table.U16(2);
@@ -46,6 +47,7 @@ internal static class Coverage
                 2 => (table.U16(4 + 6 * i), table.U16(6 + 6 * i)),
                 _ => ((ushort)1, (ushort)0),
             };
+            spend(1 + Math.Max(0, end - start));
             for (int glyph = start; glyph <= end && glyph < glyphs.Length; glyph++) glyphs[glyph] = true;
         }
     }

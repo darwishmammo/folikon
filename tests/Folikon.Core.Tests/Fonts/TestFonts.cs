@@ -56,15 +56,22 @@ internal static class TestFonts
             BinaryPrimitives.WriteInt32BigEndian(group[4..], entries[i]);
             BinaryPrimitives.WriteInt32BigEndian(group[8..], original.GetGlyph(entries[i]));
         }
-        byte[] result = [.. font, .. cmap];
+        return FontFace.Load(WithTable(font, "cmap", cmap));
+    }
+
+    /// <summary>A copy of the font in which one table has other content.</summary>
+    public static byte[] WithTable(byte[] font, string tag, byte[] content)
+    {
+        byte[] result = [.. font, .. content];
         for (var i = 0; i < BinaryPrimitives.ReadUInt16BigEndian(font.AsSpan(4)); i++)
         {
             var record = result.AsSpan(12 + i * 16);
-            if (Encoding.ASCII.GetString(record[..4]) != "cmap") continue;
+            if (Encoding.ASCII.GetString(record[..4]) != tag) continue;
             BinaryPrimitives.WriteInt32BigEndian(record[8..], font.Length);
-            BinaryPrimitives.WriteInt32BigEndian(record[12..], cmap.Length);
+            BinaryPrimitives.WriteInt32BigEndian(record[12..], content.Length);
+            return result;
         }
-        return FontFace.Load(result);
+        throw new ArgumentException($"No table '{tag}'.");
     }
 
     /// <summary>Puts complete fonts into one .ttc file.</summary>

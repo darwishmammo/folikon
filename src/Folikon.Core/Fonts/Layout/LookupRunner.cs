@@ -27,8 +27,6 @@ internal abstract class LookupRunner(LayoutTable table, GlyphDefinitions definit
     private const int MaxContextLength = 64;
     private const int MaxDepth = 64;
 
-    private long _operations;
-
     protected GlyphBuffer Buffer => buffer;
     protected GlyphDefinitions Definitions => definitions;
 
@@ -36,6 +34,7 @@ internal abstract class LookupRunner(LayoutTable table, GlyphDefinitions definit
     {
         foreach (var number in lookups)
         {
+            buffer.Spend();
             if (table.GetLookup(number) is not { } lookup) continue;
             for (var i = 0; i < buffer.Count;)
             {
@@ -51,9 +50,9 @@ internal abstract class LookupRunner(LayoutTable table, GlyphDefinitions definit
 
     private int Apply(Lookup lookup, int index, int depth)
     {
-        if (++_operations > buffer.MaxOperations) throw GlyphBuffer.TooComplex();
         foreach (var subtable in lookup.Subtables)
         {
+            buffer.Spend();
             var next = lookup.IsContext ? ApplyContext(lookup, subtable, index, depth)
                 : lookup.IsChainedContext ? ApplyChainedContext(lookup, subtable, index, depth)
                 : ApplyRule(lookup, subtable, index);
@@ -70,6 +69,7 @@ internal abstract class LookupRunner(LayoutTable table, GlyphDefinitions definit
     {
         for (var i = start; i >= 0 && i < buffer.Count; i += step)
         {
+            buffer.Spend();
             var glyph = buffer[i];
             if (!lookup.Sees(glyph, definitions)) continue;
             var mayBeSkipped = glyph.IsInvisible && (ignoresNonJoiners || isNeighbour || !glyph.IsNonJoiner);
@@ -138,6 +138,7 @@ internal abstract class LookupRunner(LayoutTable table, GlyphDefinitions definit
             var count = rules.U16(0);
             for (var i = 0; i < count; i++)
             {
+                buffer.Spend();
                 var rule = rules.Slice(rules.U16(2 + 2 * i));
                 var next = TryRule(rule, rule.U16(0), rule.U16(2), 4, matcher);
                 if (next != NotApplied) return next;
@@ -185,6 +186,7 @@ internal abstract class LookupRunner(LayoutTable table, GlyphDefinitions definit
             var count = rules.U16(0);
             for (var i = 0; i < count; i++)
             {
+                buffer.Spend();
                 var next = TryRule(rules.Slice(rules.U16(2 + 2 * i)), 0, firstIsListed: false, before, input, after);
                 if (next != NotApplied) return next;
             }
@@ -216,6 +218,7 @@ internal abstract class LookupRunner(LayoutTable table, GlyphDefinitions definit
         var end = positions[count - 1] + 1;
         for (var action = 0; action < actionCount; action++)
         {
+            buffer.Spend();
             int which = rule.U16(actionsAt + 4 * action), lookupNumber = rule.U16(actionsAt + 4 * action + 2);
             var before = buffer.Count;
             if (which >= count || positions[which] >= before || depth >= MaxDepth) continue;

@@ -115,8 +115,13 @@ internal sealed class CffFile
     public const int CharsetOperator = 15, CharStringsOperator = 17, PrivateOperator = 18, SubroutinesOperator = 19,
         RosOperator = 0x0C1E, FontArrayOperator = 0x0C24, FontSelectOperator = 0x0C25;
 
+    // Glyphs refer to font dictionaries with one byte. Settings are a few hundred bytes in real fonts.
+    private const int MaxFontDictionaries = 256, MaxSettingsSize = 8192;
+
     private readonly FontData _data;
     private readonly int _charsetAt, _fontSelectAt;
+    private readonly Dictionary<int, CffIndex> _subroutines = [];
+    private readonly Lazy<int[]> _names;
 
     private CffFile(FontData data)
     {
@@ -134,11 +139,13 @@ internal sealed class CffFile
         CharStrings = CffIndex.Parse(data.Slice(NumberOf(Top, CharStringsOperator) ?? throw FontData.Damaged()));
         if (CharStrings.Count == 0) throw FontData.Damaged();
         _charsetAt = NumberOf(Top, CharsetOperator) ?? 0;
+        _names = new(ReadCharset);
 
         if (IsCidKeyed)
         {
             _fontSelectAt = NumberOf(Top, FontSelectOperator) ?? throw FontData.Damaged();
             var dictionaries = CffIndex.Parse(data.Slice(NumberOf(Top, FontArrayOperator) ?? throw FontData.Damaged()));
+            if (dictionaries.Count > MaxFontDictionaries) throw FontData.Damaged();
             FontDictionaries = [.. Enumerable.Range(0, dictionaries.Count).Select(i => ReadFontDictionary(CffEntry.ParseAll(dictionaries.GetItem(i))))];
         }
         else FontDictionaries = [ReadFontDictionary(Top)];
@@ -156,20 +163,27 @@ internal sealed class CffFile
 
     public static CffFile Parse(FontData data) => new(data);
 
-    /// <summary>The number by which a PDF refers to a glyph.</summary>
-    public int GetCid(int glyph)
+    /// <summary>The number by which a PDF refers to a glyph, if the font is CID-keyed.</summary>
+    public int GetCid(int glyph) => _names.Value[glyph];
+
+    /// <summary>The glyph with a name, given by the name's number, or null if there is none.</summary>
+    public int? FindNamedGlyph(int name) => Array.IndexOf(_names.Value, name) is >= 0 and var glyph ? glyph : null;
+
+    /// <summary>For each glyph the number of its name or, in CID-keyed fonts, its CID.</summary>
+    private int[] ReadCharset()
     {
-        if (glyph == 0 || _charsetAt <= 2) return glyph;
+        const int predefinedCharsets = 3;
+        if (_charsetAt < predefinedCharsets) return [.. Enumerable.Range(0, CharStrings.Count)];
+        var names = new int[CharStrings.Count];
         var charset = _data.Slice(_charsetAt);
         var format = charset.U8(0);
-        if (format == 0) return charset.U16(1 + 2 * (glyph - 1));
-        var remaining = glyph - 1;
-        for (var at = 1; ; at += format == 1 ? 3 : 4)
+        for (int glyph = 1, at = 1; glyph < names.Length;)
         {
-            var size = (format == 1 ? charset.U8(at + 2) : charset.U16(at + 2)) + 1;
-            if (remaining < size) return charset.U16(at) + remaining;
-            remaining -= size;
+            int first = charset.U16(at), more = format switch { 0 => 0, 1 => charset.U8(at + 2), _ => charset.U16(at + 2) };
+            at += format switch { 0 => 2, 1 => 3, _ => 4 };
+            for (var i = 0; i <= more && glyph < names.Length; i++) names[glyph++] = first + i;
         }
+        return names;
     }
 
     /// <summary>Which entry of <see cref="FontDictionaries"/> a glyph uses.</summary>
@@ -184,8 +198,15 @@ internal sealed class CffFile
                 result = select.U8(1 + glyph);
                 break;
             case 3:
-                var count = select.U16(1);
-                for (var i = 0; i < count && select.U16(3 + 3 * i) <= glyph; i++) result = select.U8(5 + 3 * i);
+                // Each range starts at a glyph and ends where the next one starts.
+                int low = 0, high = select.U16(1) - 1;
+                while (low < high)
+                {
+                    var middle = (low + high + 1) / 2;
+                    if (select.U16(3 + 3 * middle) <= glyph) low = middle;
+                    else high = middle - 1;
+                }
+                result = select.U8(5 + 3 * low);
                 break;
         }
         return result < FontDictionaries.Count ? result : throw FontData.Damaged();
@@ -195,11 +216,21 @@ internal sealed class CffFile
     {
         var place = entries.FirstOrDefault(e => e.Operator == PrivateOperator).Numbers();
         if (place.Count != 2) return new(entries, [], CffIndex.Empty);
+        if (place[0] > MaxSettingsSize) throw FontData.Damaged();
         var settings = CffEntry.ParseAll(_data.Slice(place[1], place[0]));
         var subroutines = NumberOf(settings, SubroutinesOperator) is { } offset
-            ? CffIndex.Parse(_data.Slice((int)Math.Clamp((long)place[1] + offset, -1, int.MaxValue)))
+            ? ReadSubroutines((int)Math.Clamp((long)place[1] + offset, -1, int.MaxValue))
             : CffIndex.Empty;
         return new(entries, settings, subroutines);
+    }
+
+    /// <summary>Font dictionaries may use the same subroutines, which are then the same object.</summary>
+    private CffIndex ReadSubroutines(int offset)
+    {
+        if (_subroutines.TryGetValue(offset, out var known)) return known;
+        _subroutines[offset] = CffIndex.Parse(_data.Slice(offset));
+        // Different lists never overlap, so together they cannot be larger than the table.
+        return _subroutines.Values.Sum(s => (long)s.Size) <= _data.Length ? _subroutines[offset] : throw FontData.Damaged();
     }
 
     private static int? NumberOf(List<CffEntry> entries, int which) =>

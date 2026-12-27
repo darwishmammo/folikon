@@ -7,8 +7,9 @@ internal enum StructureType { Document, Heading1, Heading2, Heading3, Heading4, 
 internal sealed class StructureElement
 {
     private readonly List<Item> _items = [];
+    private readonly HeadingOrder _added;
 
-    internal StructureElement(StructureType type) => Type = type;
+    private StructureElement(StructureType type, HeadingOrder added) => (Type, _added) = (type, added);
 
     /// <summary>Either an element inside this one, or marked content on a page.</summary>
     internal readonly record struct Item(StructureElement? Child, int Page, int ContentId);
@@ -19,19 +20,60 @@ internal sealed class StructureElement
 
     internal bool IsEmpty => _items.All(i => i.Child is { IsEmpty: true });
 
+    internal static StructureElement NewDocument() => new(StructureType.Document, new());
+
+    /// <summary>Adds an element at the end of this one. A heading that skips a level is refused.</summary>
     public StructureElement AddChild(StructureType type)
     {
-        var child = new StructureElement(type);
+        // Checked right away, because the error then points to the heading and nothing has been sent yet.
+        _added.Add(type);
+        var child = new StructureElement(type, _added);
         _items.Add(new(child, 0, 0));
         return child;
     }
 
     internal void AddContent(int page, int contentId) => _items.Add(new(null, page, contentId));
 
+    /// <summary>Checks the headings that end up in the file, in the order they are read.</summary>
+    internal void CheckHeadings() => CheckHeadings(new());
+
+    private void CheckHeadings(HeadingOrder read)
+    {
+        if (IsEmpty) return;
+        read.Add(Type);
+        foreach (var item in _items) item.Child?.CheckHeadings(read);
+    }
+
     internal string Tag => Type switch
     {
         StructureType.Document => "Document",
         StructureType.Paragraph => "P",
-        _ => $"H{Type - StructureType.Heading1 + 1}",
+        _ => $"H{HeadingOrder.LevelOf(Type)}",
     };
+}
+
+/// <summary>
+/// Checks that headings start at level 1 and never skip a level on the way down. PDF/UA requires
+/// this, because people who use a screen reader find their way by the headings.
+/// </summary>
+internal sealed class HeadingOrder
+{
+    private int _level;
+
+    /// <summary>1 to 6, or 0 for anything that is not a heading.</summary>
+    public static int LevelOf(StructureType type) =>
+        type is >= StructureType.Heading1 and <= StructureType.Heading6 ? type - StructureType.Heading1 + 1 : 0;
+
+    public void Add(StructureType type)
+    {
+        var level = LevelOf(type);
+        if (level == 0) return;
+        if (level > _level + 1)
+        {
+            throw new DocumentException(_level == 0
+                ? $"The first heading with text must have level 1, but this one has level {level}. Start with a level 1 heading, such as the document's title."
+                : $"A heading of level {level} cannot follow a heading of level {_level}, because that skips a level. Use level {_level + 1} instead, or add the missing heading in between.");
+        }
+        _level = level;
+    }
 }

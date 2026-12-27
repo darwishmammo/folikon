@@ -11,13 +11,15 @@ internal sealed class Lookup
     private readonly BitArray _firstGlyphs;
     private readonly int _flags, _markSet;
 
-    public Lookup(FontData data, int extensionType, int contextType, int glyphCount)
+    /// <param name="spend">Counts the work of reading the lookup, and stops if it is too much.</param>
+    public Lookup(FontData data, int extensionType, int contextType, int glyphCount, Action<long> spend)
     {
         Type = data.U16(0);
         _flags = data.U16(2);
         var count = data.U16(4);
         if ((_flags & UseMarkSet) != 0) _markSet = data.U16(6 + 2 * count);
 
+        spend(32L * count + glyphCount / 8);
         Subtables = new FontData[count];
         var declaredType = Type;
         for (var i = 0; i < count; i++)
@@ -34,7 +36,7 @@ internal sealed class Lookup
         IsChainedContext = Type == contextType + 1;
 
         _firstGlyphs = new BitArray(glyphCount);
-        foreach (var subtable in Subtables) Coverage.AddTo(FirstCoverage(subtable), _firstGlyphs);
+        foreach (var subtable in Subtables) Coverage.AddTo(FirstCoverage(subtable), _firstGlyphs, spend);
     }
 
     public int Type { get; }
@@ -70,9 +72,14 @@ internal sealed class Lookup
 /// <summary>A 'GSUB' or 'GPOS' table: finds the lookups for a script, language and set of features.</summary>
 internal sealed class LayoutTable
 {
+    // Roughly the number of bytes and steps needed to read all lookups of a font. The most demanding of 434
+    // real fonts needed 600,000. Rules can share data, so small files can ask for much more.
+    private const long MaxWork = 32 * 1024 * 1024;
+
     private readonly FontData _table, _scripts, _features, _lookups;
     private readonly ConcurrentDictionary<int, Lookup> _loaded = new();
     private readonly int _extensionType, _contextType, _glyphCount;
+    private long _work;
 
     private LayoutTable(FontData table, int extensionType, int contextType, int glyphCount)
     {
@@ -88,7 +95,7 @@ internal sealed class LayoutTable
     /// <summary>Index numbers of all lookups for the features, in the order the font wants them applied.</summary>
     public int[] FindLookups(string scriptTag, string? languageTag, params ReadOnlySpan<string> features)
     {
-        var result = new SortedSet<int>();
+        var result = new BitArray(ushort.MaxValue + 1);
         if (FindLanguage(scriptTag, languageTag) is { } language)
         {
             const int none = 0xFFFF;
@@ -100,22 +107,29 @@ internal sealed class LayoutTable
                 if (features.Contains(_features.Tag(2 + 6 * feature))) AddLookups(feature, result);
             }
         }
-        return [.. result];
+        return [.. Enumerable.Range(0, result.Length).Where(i => result[i])];
     }
 
     public Lookup? GetLookup(int index)
     {
         if (index >= _lookups.U16(0)) return null;
-        return _loaded.GetOrAdd(index, i => new Lookup(_lookups.Slice(_lookups.U16(2 + 2 * i)), _extensionType, _contextType, _glyphCount));
+        return _loaded.GetOrAdd(index, i => new Lookup(_lookups.Slice(_lookups.U16(2 + 2 * i)), _extensionType, _contextType, _glyphCount, Spend));
+    }
+
+    /// <summary>Threads share this count, which is why it is only used for work that happens once.</summary>
+    private void Spend(long work)
+    {
+        if (Interlocked.Add(ref _work, work) > MaxWork) throw GlyphBuffer.TooMuchWork();
     }
 
     private FontData Part(int offset) => _table.Slice(_table.U16(offset));
 
-    private void AddLookups(int featureIndex, SortedSet<int> result)
+    private void AddLookups(int featureIndex, BitArray result)
     {
         var feature = _features.Slice(_features.U16(2 + 6 * featureIndex + 4));
         var count = feature.U16(2);
-        for (var i = 0; i < count; i++) result.Add(feature.U16(4 + 2 * i));
+        Spend(count);
+        for (var i = 0; i < count; i++) result[feature.U16(4 + 2 * i)] = true;
     }
 
     private FontData? FindLanguage(string scriptTag, string? languageTag)

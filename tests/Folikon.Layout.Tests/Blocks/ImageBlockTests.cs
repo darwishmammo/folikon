@@ -53,6 +53,8 @@ public class ImageBlockTests
     public void Knows_the_widths_it_needs()
     {
         Assert.Equal(300, Block().MeasureWidth(LayoutTest.Context()).Full);
+        // A photo can always be smaller. If it claimed much room, words next to it would be divided.
+        Assert.InRange(Block().MeasureWidth(LayoutTest.Context()).Comfortable, 1, 40);
         Assert.Equal(new WidthNeeds(80, 80, 80), Block(80).MeasureWidth(LayoutTest.Context()));
     }
 

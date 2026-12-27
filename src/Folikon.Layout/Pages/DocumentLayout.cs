@@ -151,7 +151,9 @@ internal sealed class DocumentLayout
                 $"Page {number} has only {Math.Max(0, room):0.#} points of height for its content. The page is {_template.Height:0.#} points high, its margins take {_template.Margins.Vertical:0.#}, the header {header?.Height ?? 0:0.#} and the footer {footer?.Height ?? 0:0.#}. Make one of these smaller, or the page larger."));
         }
         var (part, next) = rest.Place(new(ContentWidth, room, IsFresh: true), _context);
-        return new(header, footer, part!, top, next);
+        if (part is null || part.Height <= 0 && next is not null)
+            throw new DocumentException($"Nothing fits on page {number}, so the document would never end. The problem is near {rest.Description}. Make its content smaller, or the page larger.");
+        return new(header, footer, part, top, next);
     }
 
     private double ContentWidth => _template.Width - _template.Margins.Horizontal;

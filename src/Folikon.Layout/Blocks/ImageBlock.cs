@@ -39,11 +39,12 @@ internal sealed class ImageBlock(RasterImage image, string? description, string 
         return space.HasRoomFor(h) ? new(new Picture(this, alignment.OffsetIn(space.Width - w), w, h), null) : new(null, this);
     }
 
-    /// <summary>A picture can be smaller than it wants to be, but less than half would make it hard to recognise.</summary>
+    /// <summary>A picture without a size can always be smaller, so it does not take room that words next to it need.</summary>
     public override WidthNeeds MeasureWidth(LayoutContext context)
     {
+        const double recognisable = 36;
         var full = Size().Width;
-        return HasSize ? new(full, full, full) : new(1, full / 2, full);
+        return HasSize ? new(full, full, full) : new(1, Math.Min(recognisable, full), full);
     }
 
     public override void AddStructure(StructureElement parent)

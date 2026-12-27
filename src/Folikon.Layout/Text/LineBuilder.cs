@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Folikon.Core.Text;
 
 namespace Folikon.Layout.Text;
@@ -23,9 +24,12 @@ internal sealed record TextLine(int Start, string Text, IReadOnlyList<TextSegmen
 /// Divides the text of a paragraph into lines. The text is shaped once as a whole, so that kerning
 /// and ligatures are right, and lines are then cut out of the result.
 /// </summary>
-internal sealed class LineBuilder
+internal sealed partial class LineBuilder
 {
     private const char SoftHyphen = '\u00AD';
+
+    /// <summary>No amount or date is longer. Longer rows of digits are references, which may be divided.</summary>
+    private const int MaxNumberLength = 24;
 
     /// <summary>The smallest unit that a line can be cut between: a letter with its accents, or a ligature.</summary>
     /// <param name="Start">Where its text starts in the paragraph.</param>
@@ -77,7 +81,7 @@ internal sealed class LineBuilder
     /// <summary>The lines from a place in the text up to its end.</summary>
     /// <param name="width">The width no line may exceed.</param>
     /// <param name="start">Where the first line starts.</param>
-    /// <param name="breaksWords">Whether a word that is wider than a whole line may be divided.</param>
+    /// <param name="breaksWords">Whether a word that is wider than a whole line may be divided. Numbers, amounts and dates never are.</param>
     public List<TextLine> Build(double width, int start, bool breaksWords)
     {
         var lines = new List<TextLine>();
@@ -93,7 +97,8 @@ internal sealed class LineBuilder
     public WidthNeeds MeasureWidth(bool breaksWords)
     {
         double least = 0, comfortable = 0, full = 0;
-        double line = 0, word = 0, character = 0;
+        double line = 0, word = 0, visibleWord = 0, character = 0;
+        var wordStart = 0;
         for (var i = 0; i < _clusters.Count; i++)
         {
             var cluster = _clusters[i];
@@ -102,10 +107,15 @@ internal sealed class LineBuilder
                 full = Math.Max(full, line + cluster.Width);
                 character = IsCharacterStart(cluster.Start) ? cluster.Width : character + cluster.Width;
                 least = Math.Max(least, Math.Max(character, WidthAlone(cluster)));
-                comfortable = Math.Max(comfortable, word + (IsWordEnd(i) ? WidthAlone(cluster) + HyphenAfter(cluster) : cluster.Width));
+                visibleWord = word + (IsWordEnd(i) ? WidthAlone(cluster) + HyphenAfter(cluster) : cluster.Width);
+                comfortable = Math.Max(comfortable, visibleWord);
             }
             (line, word) = (line + cluster.Width, word + cluster.Width);
-            if (_breaks[cluster.End - 1] != LineBreak.No) word = 0;
+            if (_breaks[cluster.End - 1] != LineBreak.No)
+            {
+                if (IsNumber(wordStart, cluster.End)) least = Math.Max(least, visibleWord);
+                (word, visibleWord, wordStart) = (0, 0, cluster.End);
+            }
             if (IsNewline(cluster)) line = 0;
         }
         return new(breaksWords ? least : comfortable, comfortable, Math.Max(full, comfortable));
@@ -135,7 +145,7 @@ internal sealed class LineBuilder
             if (!cluster.IsSpace && total + cluster.Width > width)
             {
                 if (best is { } found) return Use(found);
-                if (!breaksWords) throw TooNarrow(first, width);
+                if (!breaksWords || IsInNumber(i)) throw TooNarrow(first, width);
                 // The word alone is wider than a line. Letters are not separated from their accents.
                 var end = i;
                 while (end > first && (!IsCharacterStart(_clusters[end].Start) || total - _clusters[end - 1].Width + WidthAlone(_clusters[end - 1]) > width))
@@ -244,6 +254,28 @@ internal sealed class LineBuilder
     private bool IsNewline(Cluster cluster) => _text[cluster.Start] == '\n';
 
     private bool IsWordEnd(int index) => _breaks[_clusters[index].End - 1] != LineBreak.No;
+
+    /// <summary>True if the word that a cluster belongs to is a number, an amount or a date.</summary>
+    private bool IsInNumber(int index)
+    {
+        int first = index, last = index;
+        while (first > 0 && !IsWordEnd(first - 1) && _clusters[index].Start - _clusters[first - 1].Start <= MaxNumberLength) first--;
+        while (last + 1 < _clusters.Count && !IsWordEnd(last) && _clusters[last].End - _clusters[first].Start <= MaxNumberLength + 1) last++;
+        return IsNumber(_clusters[first].Start, _clusters[last].End);
+    }
+
+    private bool IsNumber(int start, int end)
+    {
+        while (end > start && _text[end - 1] is ' ' or '\n') end--;
+        return end > start && end - start <= MaxNumberLength && Number().IsMatch(_text.AsSpan(start..end));
+    }
+
+    /// <summary>
+    /// Digits with separators, and the signs and currencies around them as all supported countries write them: "-1.234,50 €",
+    /// "€ -5", "SEK 1,234", "CHF-1'234.50", "31.12.2026", "(12 %)". Codes with letters, such as an IBAN, are something else.
+    /// </summary>
+    [GeneratedRegex(@"^[(+\-\u2212]*(?:(?:\p{Sc}|[\p{L}.]{1,5}[\u00A0\u202F]|\p{Lu}{3}(?=[+\-\u2212]\d[\d'\u2019,]*[.,]\d))[\u00A0\u202F]?[+\-\u2212]?)?\d[\d.,'\u2019:/\-\u00A0\u202F]*(?:%|\p{Sc}|[\u00A0\u202F](?:%|\p{Sc}|[\p{L}.]{1,5}))?[).,;:!?]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex Number();
 
     private double WidthOf(int start, int end, int piece) => WidthOf(_context.Shape(_text[start..end], _styles[piece]), _styles[piece]);
 

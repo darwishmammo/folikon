@@ -34,6 +34,17 @@ public class BoxTests
         }
     }
 
+    /// <summary>A box without content still has its padding, which must not cover the footer.</summary>
+    [Fact]
+    public void A_box_without_content_moves_to_the_next_page_if_its_padding_does_not_fit()
+    {
+        Block Empty() => new BoxBlock(LayoutTest.Paragraph(null), new() { Padding = new(30), Background = new(255, 0, 0) });
+        Assert.Null(Empty().Place(new(100, 59, IsFresh: false), LayoutTest.Context()).Part);
+        Assert.Equal(60, Empty().Place(new(100, 60, IsFresh: false), LayoutTest.Context()).Part!.Height);
+        Assert.Equal(["a@0+50", "b@60+10"], PagesOf(new StackBlock([new FakeBlock("a", 50), Empty(), new FakeBlock("b", 10)]), 100));
+        Assert.Contains("60", Assert.Throws<DocumentException>(() => PagesOf(Empty(), 59)).Message);
+    }
+
     [Fact]
     public void A_box_can_be_narrower_than_its_place()
     {

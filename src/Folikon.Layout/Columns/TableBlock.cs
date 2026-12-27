@@ -53,7 +53,7 @@ internal sealed class TableBlock : Block
                 continue;
             }
 
-            if (!space.IsFresh || hasRows) return hasRows ? Continue(next, group) : new(null, this);
+            if (!IsStillFresh()) return hasRows ? Continue(next, group) : new(null, this);
             // Even a page of their own is not enough for these rows, or only the totals do not fit below them.
             if (space.HasRoomFor(y + rows.Height))
             {
@@ -62,7 +62,9 @@ internal sealed class TableBlock : Block
             }
             var (part, rest) = group.Divide(rows, space.Height - y, widths, _shared.Style.CellPadding, context);
             Add(part);
-            return Continue(next, rest);
+            if (part.Height > 0) return Continue(next, rest);
+            group = rest;
+            continue;
 
             void Add(LaidOutRows laidOut)
             {
@@ -76,13 +78,16 @@ internal sealed class TableBlock : Block
         {
             if (!space.HasRoomFor(y + footer.Height))
             {
-                if (hasRows) return Continue(next, null);
+                if (hasRows && !IsStillFresh()) return Continue(next, null);
                 return space.IsFresh ? throw TooHigh("header together with the totals", y + footer.Height, space) : new(null, this);
             }
             parts.Add(new(footer, _shared.Footer!, y, Section.Footer));
             y += footer.Height;
         }
         return new(new Table(_shared, parts, y, _isContinued), null);
+
+        // Rows without any height leave the page as it was.
+        bool IsStillFresh() => space.IsFresh && y <= (header?.Height ?? 0);
 
         Placement Continue(int nextRow, RowGroup? rest) => new(new Table(_shared, parts, y, _isContinued), new TableBlock(_shared, nextRow, rest, isContinued: true) { SpaceAfter = SpaceAfter });
     }
@@ -101,6 +106,10 @@ internal sealed class TableBlock : Block
     {
         private WidthNeeds[]? _needs;
         private (double Available, double[] Widths)? _widths;
+
+        // Set if a cell shows the page number. The widths are then only right for one page.
+        private (int PageNumber, int? PageCount)? _measuredFor;
+        private Dictionary<int, RowGroup>? _groups;
         private readonly Dictionary<Section, StructureElement> _elements = [];
 
         public Shared(IReadOnlyList<ColumnWidth> columns, IReadOnlyList<TableRow> header, IRowSource body, IReadOnlyList<TableRow> footer, TableStyle style)
@@ -119,11 +128,13 @@ internal sealed class TableBlock : Block
         public TableStyle Style { get; }
         public string Description { get; }
 
-        public RowGroup ReadRows(int first) => RowGroup.Read(Body, first, Columns.Count, takesAll: false, "Row");
+        public RowGroup ReadRows(int first) => _groups?[first] ?? RowGroup.Read(Body, first, Columns.Count, takesAll: false, "Row");
 
         public WidthNeeds[] NeedsFor(LayoutContext context)
         {
+            if (_measuredFor is { } page && page != (context.PageNumber, context.PageCount)) (_needs, _widths) = (null, null);
             if (_needs is not null) return _needs;
+            var pageUses = context.PageUses;
             var needs = new WidthNeeds[Columns.Count];
             var spanning = new Dictionary<(int Column, int Span), WidthNeeds>();
             Header?.Measure(needs, spanning, Style.CellPadding, context);
@@ -146,13 +157,15 @@ internal sealed class TableBlock : Block
                 double Missing(Func<WidthNeeds, double> which) =>
                     Math.Max(0, which(need) - covered.Sum(c => Columns[c] is ColumnWidth.Fixed f ? f.Points : which(needs[c]))) / flexible.Count;
             }
+            _measuredFor = context.PageUses == pageUses ? null : (context.PageNumber, context.PageCount);
             return _needs = needs;
         }
 
         public double[] WidthsFor(double available, LayoutContext context)
         {
+            var needs = NeedsFor(context);
             if (_widths is { } known && known.Available == available) return known.Widths;
-            var widths = ColumnWidths.Solve(Columns, NeedsFor(context), available, Description);
+            var widths = ColumnWidths.Solve(Columns, needs, available, Description);
             _widths = (available, widths);
             return widths;
         }
@@ -163,10 +176,23 @@ internal sealed class TableBlock : Block
             var table = parent.AddChild(StructureType.Table);
             if (Header is not null) Header.AddStructure(_elements[Section.Header] = table.AddChild(StructureType.TableHead));
             _elements[Section.Body] = table.AddChild(StructureType.TableBody);
+            // Rows that already exist can contain headings, whose order has to be right from the start.
+            if (Body is RowList) AddAllRows();
             if (Footer is not null) Footer.AddStructure(_elements[Section.Footer] = table.AddChild(StructureType.TableFoot));
         }
 
-        /// <summary>Rows get their structure when they are drawn, because they do not exist before.</summary>
+        private void AddAllRows()
+        {
+            var groups = new Dictionary<int, RowGroup>();
+            for (var row = 0; row < Body.Count; row = groups[row].EndRow)
+            {
+                groups[row] = ReadRows(row);
+                AddStructure(groups[row]);
+            }
+            _groups = groups;
+        }
+
+        /// <summary>Rows that are made on demand get their structure when they are drawn, because they do not exist before.</summary>
         public void AddStructure(RowGroup rows)
         {
             if (!_elements.TryGetValue(Section.Body, out var body)) return;

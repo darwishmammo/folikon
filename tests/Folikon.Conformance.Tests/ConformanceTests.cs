@@ -14,7 +14,8 @@ public class ConformanceTests
             ["invoice-de-60"] = InvoiceSample.German(60).Save,
             ["invoice-fr-300"] = InvoiceSample.French(300).Save,
         };
-        var documents = SampleDocuments.All.Concat(AwkwardDocuments.All).Concat(invoices).ToList();
+        var documents = SampleDocuments.All.Concat(AwkwardDocuments.All).Concat(invoices).Concat(AwkwardDocuments.Random(40)).ToList();
+        Assert.True(documents.Count > 50, "Too few random documents could be laid out.");
         var folder = TestDirectory.Create();
         var paths = new List<string>();
         foreach (var (name, write) in documents)

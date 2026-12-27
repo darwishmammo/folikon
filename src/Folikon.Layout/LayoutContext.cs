@@ -38,6 +38,19 @@ internal sealed class LayoutContext(IReadOnlyList<FontFamily> fallbacks, Missing
     /// <summary>Set when something asks for the number of pages.</summary>
     public bool WasPageCountUsed { get; set; }
 
+    /// <summary>
+    /// How often something asked for the page number or the number of pages. If this grows while a block is
+    /// measured, the result is only right for this page.
+    /// </summary>
+    public int PageUses { get; private set; }
+
+    /// <summary>The number of the page for something that shows it.</summary>
+    public int UsePageNumber()
+    {
+        PageUses++;
+        return PageNumber;
+    }
+
     /// <summary>True if developers want to see where blocks begin and end.</summary>
     public bool ShowsOutlines { get; set; }
 
@@ -45,6 +58,7 @@ internal sealed class LayoutContext(IReadOnlyList<FontFamily> fallbacks, Missing
     public int NeedPageCount()
     {
         WasPageCountUsed = true;
+        PageUses++;
         return PageCount ?? throw new PageCountNeededException();
     }
 

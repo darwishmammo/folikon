@@ -68,6 +68,9 @@ internal sealed class CultureFormat
         var other => $"{other}-{other}",
     };
 
+    /// <summary>A number with all the decimals it has.</summary>
+    public string Number(decimal value) => Number(value, DecimalsOf(value));
+
     /// <summary>A number with a fixed number of decimals, rounded half away from zero.</summary>
     public string Number(decimal value, int decimals)
     {
@@ -82,11 +85,14 @@ internal sealed class CultureFormat
     /// <summary>An amount of money, with the decimals that its currency has.</summary>
     /// <param name="value">The amount.</param>
     /// <param name="currency">The code from ISO 4217, such as "EUR".</param>
-    public string Money(decimal value, string currency)
+    public string Money(decimal value, string currency) => Money(value, currency, CurrencyDecimals.GetValueOrDefault(currency, 2));
+
+    /// <summary>An amount of money with other decimals than usual, such as a price for one of a thousand pieces.</summary>
+    public string Money(decimal value, string currency, int decimals)
     {
         if (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))
             throw new DocumentException($"'{currency}' is not a currency code. Use the three capital letters from ISO 4217, such as \"EUR\" or \"SEK\".");
-        var (isNegative, digits) = Digits(value, CurrencyDecimals.GetValueOrDefault(currency, 2), _data.MoneyGroup);
+        var (isNegative, digits) = Digits(value, decimals, _data.MoneyGroup);
         var symbol = _currencies.GetValueOrDefault(currency, currency);
         var pattern = isNegative ? _data.NegativeMoney : _data.Money;
 
@@ -97,21 +103,31 @@ internal sealed class CultureFormat
         return Fill(pattern[..place], digits) + before + symbol + after + Fill(pattern[(place + 1)..], digits);
     }
 
+    /// <summary>A fraction as a percentage with all the decimals it has: 0.055 is 5,5 %.</summary>
+    public string Percent(decimal fraction) => Percent(fraction, DecimalsOf(fraction * 100));
+
     /// <summary>A fraction as a percentage: 0.19 is 19 %.</summary>
-    public string Percent(decimal fraction, int decimals = 0)
+    public string Percent(decimal fraction, int decimals)
     {
         var (isNegative, digits) = Digits(fraction * 100, decimals, _data.Group);
         return Fill(isNegative ? _data.NegativePercent : _data.Percent, digits);
     }
 
-    /// <summary>A date in numbers, always with a four-digit year.</summary>
-    public string Date(DateOnly date) => Format(_data.ShortDate, date);
+    /// <summary>A date in numbers, always with a four-digit year. Lines do not end inside it, also where countries write spaces.</summary>
+    public string Date(DateOnly date) => Format(_data.ShortDate, date).Replace(' ', NoBreakSpace);
 
     /// <summary>A date with the name of the month.</summary>
     public string LongDate(DateOnly date) => Format(_data.LongDate, date);
 
     private string Fill(string pattern, string digits) =>
         pattern.Replace("-", _data.Minus, StringComparison.Ordinal).Replace("n", digits, StringComparison.Ordinal);
+
+    /// <summary>The decimals of a number without zeros at the end: 2 for 1.250.</summary>
+    private static int DecimalsOf(decimal value)
+    {
+        // Dividing by 1 with as many decimals as possible removes the zeros.
+        return (value / 1.0000000000000000000000000000m).Scale;
+    }
 
     private (bool IsNegative, string Digits) Digits(decimal value, int decimals, string group)
     {

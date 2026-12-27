@@ -12,7 +12,7 @@
     <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
     <ProjectReference Include="../../src/Folikon.Layout/Folikon.Layout.csproj" />
     <Compile Include="../Shared/**/*.cs" LinkBase="Shared" />
-    <Compile Include="../Folikon.Core.Tests/Images/TestImages.cs" LinkBase="Shared" />
+    <Compile Include="../Folikon.Core.Tests/Images/TestImages.cs;../Folikon.Layout.Tests/Paging/RandomDocument.cs" LinkBase="Shared" />
     <Using Include="Xunit" />
     <Compile Include="../Samples/*.cs" LinkBase="Samples" />
     <None Include="Approved/*.png" Link="approved/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

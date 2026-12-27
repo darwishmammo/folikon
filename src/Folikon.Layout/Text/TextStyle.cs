@@ -52,7 +52,7 @@ internal sealed record TextInline(string? Text, TextStyle Style) : Inline(Style)
 /// <summary>The number of the page it is on.</summary>
 internal sealed record PageNumberInline(TextStyle Style) : Inline(Style)
 {
-    public override string TextFor(LayoutContext context) => context.PageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public override string TextFor(LayoutContext context) => context.UsePageNumber().ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>The number of pages in the document.</summary>

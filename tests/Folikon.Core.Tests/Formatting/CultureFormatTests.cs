@@ -29,12 +29,16 @@ public class CultureFormatTests
         Assert.Equal("79.228.162.514.264.337.593.543.950.335", german.Number(decimal.MaxValue, 0));
         Assert.Equal(("19%", "\u221219\u00A0%"), (CultureFormat.Get("en-IE").Percent(0.19m), CultureFormat.Get("sv-SE").Percent(-0.19m)));
         Assert.Equal(["-1234,50", "7"], [german.Plain(-1234.50m), german.Plain(7)]);
+        // Without a number of decimals, nothing is hidden and nothing is added.
+        Assert.Equal(["2,5", "10", "1.234,0001", "0", "-0,125"], [german.Number(2.50m), german.Number(10m), german.Number(1234.0001m), german.Number(0.000m), german.Number(-0.125m)]);
+        Assert.Equal(["5,5\u00A0%", "19\u00A0%", "0,125\u00A0%"], [german.Percent(0.055m), german.Percent(0.19m), german.Percent(0.00125m)]);
+        Assert.Equal(["0,0235\u00A0€", "2,0000\u00A0€"], [german.Money(0.0235m, "EUR", 4), german.Money(2m, "EUR", 4)]);
         Assert.Throws<ArgumentOutOfRangeException>(() => german.Number(1, -1));
         Assert.Throws<ArgumentOutOfRangeException>(() => german.Number(1, 29));
     }
 
     [Theory, InlineData("de-DE", "05.01.2027", "5. Januar 2027"), InlineData("fr-FR", "05/01/2027", "5 janvier 2027"), InlineData("sv-SE", "2027-01-05", "5 januari 2027"),
-        InlineData("pl-PL", "5.01.2027", "5 stycznia 2027"), InlineData("hu-HU", "2027. 01. 05.", "2027. január 5."), InlineData("lv-LV", "05.01.2027", "2027. gada 5. janvāris"),
+        InlineData("pl-PL", "5.01.2027", "5 stycznia 2027"), InlineData("hu-HU", "2027.\u00A001.\u00A005.", "2027. január 5."), InlineData("lv-LV", "05.01.2027", "2027. gada 5. janvāris"),
         InlineData("es-ES", "5/1/2027", "5 de enero de 2027"), InlineData("bg-BG", "5.01.2027\u202Fг.", "5 януари 2027\u202Fг."), InlineData("en-US", "1/5/2027", "January 5, 2027"),
         InlineData("nl-NL", "05-01-2027", "5 januari 2027"), InlineData("lt-LT", "2027-01-05", "2027 m. sausio 5 d.")]
     public void Dates(string culture, string shortDate, string longDate) =>

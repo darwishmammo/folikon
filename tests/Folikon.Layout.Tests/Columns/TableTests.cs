@@ -47,6 +47,16 @@ public class TableTests
         Assert.Contains("header", Assert.Throws<DocumentException>(() => PagesOf(Fake([Row(H("h", 60))], [Row(C("r", 20))]), 50)).Message);
     }
 
+    /// <summary>Otherwise the page before the tall row would be blank.</summary>
+    [Fact]
+    public void Rows_without_height_do_not_send_a_tall_row_to_the_next_page() =>
+        Assert.Equal(["h@0+10 e@10+0 r@10+40", "h@0+10 r@10+40", "h@0+10 r@10+20"], PagesOf(Fake([Row(H("h", 10))], [Row(C("e", 0)), Row(C("r", 100, step: 10))]), 50));
+
+    [Fact]
+    public void Connected_rows_without_height_do_not_send_a_tall_row_to_the_next_page() =>
+        Assert.Equal(["a@0+0 b@30,0+0 c@30,0+50", "c@30,0+50"], PagesOf(new TableBlock([new ColumnWidth.Fixed(30), new ColumnWidth.Fixed(30)], [],
+            new RowList([Row(H("a", 0) with { RowSpan = 2 }, C("b", 0)), Row(C("c", 100, step: 10))]), [], Plain), 50));
+
     [Fact]
     public void Totals_stay_with_the_last_row()
     {

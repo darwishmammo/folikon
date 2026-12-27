@@ -42,6 +42,13 @@ internal sealed class BoxBlock(Block content, BoxStyle style) : Block
         }
         var (part, rest) = content.Place(new(width - ExtraWidth, Math.Max(0, space.Height - ExtraHeight), space.IsFresh), context);
         if (part is null) return new(null, this);
+        // Content without any height fits everywhere, but the padding and border around it do not.
+        if (!space.HasRoomFor(part.Height + ExtraHeight))
+        {
+            if (!space.IsFresh) return new(null, this);
+            throw new DocumentException(string.Create(CultureInfo.InvariantCulture,
+                $"There is no room for {Description}. Its padding and border alone are {ExtraHeight:0.#} points high, but its place has only {space.Height:0.#} points. Use less padding, or make more room on the page."));
+        }
         return new(new Box(part, style, style.Alignment.OffsetIn(space.Width - width), width, part.Height + ExtraHeight), rest is null ? null : new BoxBlock(rest, style) { SpaceAfter = SpaceAfter });
     }
 

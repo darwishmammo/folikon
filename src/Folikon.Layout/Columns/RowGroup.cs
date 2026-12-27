@@ -1,3 +1,4 @@
+using System.Globalization;
 using Folikon.Core.Documents;
 using Folikon.Layout.Blocks;
 
@@ -153,6 +154,12 @@ internal sealed class RowGroup
                 later.Add(placed with { Row = 0, Cell = cell with { RowSpan = end - Math.Max(rows, row), Content = rest ?? new SpacerBlock(0) } });
             }
         }
+        if (rows == 0 && parts.TrueForAll(p => p.Height == 0))
+        {
+            // Without this check, a page with only the padding of the row would be followed by the next one, and so on without end.
+            throw new DocumentException(string.Create(CultureInfo.InvariantCulture,
+                $"There is no room for row {FirstRow + 1} of the table. It needs {whole.Height:0.#} points of height, but below the header there are only {height:0.#} points. Use a header with fewer lines, or make more room on the page."));
+        }
         double[] partHeights = rows > 0 ? heights[..rows] : [parts.Max(p => p.Height) + padding.Vertical];
         var first = new RowGroup(here, partHeights.Length, FirstRow, EndRow, _origin).Arrange(parts, partHeights, widths, padding);
         return (first, new(later, _rowCount - rows, FirstRow + rows, EndRow, _origin));
@@ -190,7 +197,9 @@ internal sealed class LaidOutRows(List<LaidOutCell> cells, double[] rowHeights, 
     public void Draw(PageCanvas page, double x, double y, Func<int, RgbColor?> backgroundOf, double line, RgbColor color)
     {
         Fill(page, x, y, cells.Select(c => (c.X, c.Y, c.Width, c.Height, c.Cell.Background ?? backgroundOf(c.TableRow))));
-        if (line > 0) Fill(page, x, y, cells.OrderBy(c => c.Y + c.Height).ThenBy(c => c.X).Select(c => (c.X, c.Y + c.Height - line, c.Width, line, (RgbColor?)color)));
+        if (line > 0) Fill(page, x, y, cells.OrderBy(c => c.Y + c.Height).ThenBy(c => c.X)
+            // A row without content or padding has no height, and then no room for a line either.
+            .Where(c => c.Height > 0).Select(c => (c.X, c.Y + c.Height - Math.Min(line, c.Height), c.Width, Math.Min(line, c.Height), (RgbColor?)color)));
         foreach (var cell in cells)
         {
             var free = cell.Height - padding.Vertical - cell.Content.Height;

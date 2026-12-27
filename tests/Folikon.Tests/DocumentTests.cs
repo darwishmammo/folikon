@@ -9,10 +9,16 @@ public class DocumentTests
     [Fact]
     public void The_example_in_the_readme_works()
     {
-        var file = Path.Combine(Directory.CreateTempSubdirectory("folikon").FullName, "rechnung.pdf");
-        ReadmeExample.Run(file);
+        var file = Path.GetTempFileName();
+        byte[] content;
+        try
+        {
+            ReadmeExample.Run(file);
+            content = File.ReadAllBytes(file);
+        }
+        finally { File.Delete(file); }
 
-        using var pdf = new PdfInspector(File.ReadAllBytes(file));
+        using var pdf = new PdfInspector(content);
         var text = pdf.Pdf.GetPage(1).Text;
         Assert.All(["Hauptstraße 1", "Rechnung 2026-117", "12,50", "1.980,00\u00A0€", "Zahlbar bis 31. Januar 2027", "Seite 1 von 1"], t => Assert.Contains(t, text));
 

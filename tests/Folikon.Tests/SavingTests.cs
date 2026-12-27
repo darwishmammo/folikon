@@ -2,9 +2,11 @@ using static Folikon.Tests.DocumentTests;
 
 namespace Folikon.Tests;
 
-public class SavingTests
+public sealed class SavingTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("folikon").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
 
     private static PdfDocument Good => Pdf.Create(doc => Start(doc).Table(Enumerable.Range(0, 500), t => t.Column("Number", x => x)));
 

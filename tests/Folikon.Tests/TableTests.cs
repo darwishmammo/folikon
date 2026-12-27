@@ -33,6 +33,109 @@ public class TableTests
     }
 
     [Fact]
+    public void Nothing_is_rounded_unless_that_was_asked_for()
+    {
+        using var pdf = Create(doc => doc.Table(new (decimal Hours, decimal Rate, decimal Price)[] { (2.5m, 0.055m, 0.0235m), (10m, 0.2m, 1m) }, t =>
+        {
+            t.Column("Hours", x => x.Hours).AsNumber();
+            t.Column("Rate", x => x.Rate).AsPercent();
+            t.Column("Price", x => x.Price).AsMoney("EUR", decimals: 4);
+        }));
+        Assert.Equal(["Hours Rate Price", "2,5 5,5\u00A0% 0,0235\u00A0€", "10 20\u00A0% 1,0000\u00A0€"], Rows(pdf));
+    }
+
+    /// <summary>However crowded a table is, each number must be on one line or the table must be refused.</summary>
+    [Fact]
+    public void Numbers_and_dates_are_never_divided_however_they_got_into_the_table()
+    {
+        string[] numbers = ["1023456789", "12345,75", "05.01.2027", "1.234.567,50\u00A0€"];
+        var (created, refused) = (0, 0);
+        for (var width = 100; width <= 500; width += 10)
+        {
+            foreach (var isFree in new[] { true, false })
+            {
+                try
+                {
+                    using var pdf = Create(doc =>
+                    {
+                        doc.Page(new(width, 400)).Margins(10);
+                        if (isFree)
+                        {
+                            doc.Table(t =>
+                            {
+                                t.HeaderRow(r => { r.Cell("Unterlegscheiben"); r.Cell("A"); r.Cell("B"); r.Cell("C"); r.Cell("D"); });
+                                t.Row(r => { r.Cell("Donaudampfschifffahrt und mehr"); foreach (var number in numbers) r.Cell(number); });
+                            });
+                        }
+                        else
+                        {
+                            doc.Table([1023456789], t =>
+                            {
+                                t.Column("Unterlegscheiben", _ => "Donaudampfschifffahrt und mehr");
+                                t.Column("A", x => x);
+                                t.Column("B", _ => 12345.75m);
+                                t.Column("C", _ => new DateOnly(2027, 1, 5));
+                                t.Column("D", _ => doc.Format.Money(1234567.5m, "EUR"));
+                            });
+                        }
+                    });
+                    created++;
+                    var lines = pdf.Pdf.GetPage(1).Letters.GroupBy(l => Math.Round(l.StartBaseLine.Y, 1)).Select(g => string.Concat(g.OrderBy(l => l.StartBaseLine.X).Select(l => l.Value))).ToList();
+                    Assert.All(numbers, number => Assert.True(lines.Exists(l => l.Contains(number, StringComparison.Ordinal)), $"{number} is divided at {width}: {string.Join(" | ", lines)}"));
+                }
+                catch (DocumentException) { refused++; }
+            }
+        }
+        Assert.True(created > 30 && refused > 5, $"{created} created, {refused} refused.");
+    }
+
+    /// <summary>A row without content in the little room below a high header once gave endless pages.</summary>
+    [Fact]
+    public void Very_little_room_below_the_header_never_gives_endless_pages()
+    {
+        for (var height = 100; height <= 220; height++)
+        {
+            var document = Pdf.Create(doc => Start(doc).Page(new(300, height)).Margins(20).Table(t =>
+            {
+                t.HeaderRow(r => r.Cell("1\n2\n3\n4\n5\n6\n7"));
+                t.Row(r => r.Cell((string?)null));
+                t.Row(r => r.Cell((string?)null));
+            }));
+            try { document.Save(new LimitedStream()); }
+            catch (DocumentException) { }
+        }
+    }
+
+    [Fact]
+    public void Headings_can_be_in_table_cells()
+    {
+        using var pdf = Create(doc =>
+        {
+            doc.Heading("One");
+            doc.Heading("Two", 2);
+            doc.Table(t => { t.HeaderRow(r => r.Cell("Header")); t.Row(r => r.Cell(c => c.Heading("Three", 3))); });
+            doc.Heading("Four", 4);
+            doc.Heading("Next");
+        });
+        Assert.Equal("OneTwoHeaderThreeFourNext", pdf.Pdf.GetPage(1).Text);
+
+        // A level that is really skipped is still refused before anything is written.
+        var stream = new MemoryStream();
+        var wrong = Pdf.Create(doc => { Start(doc).Heading("One"); doc.Table(t => { t.HeaderRow(r => r.Cell("Header")); t.Row(r => r.Cell("Text")); }); doc.PageBreak(); doc.Heading("Three", 3); });
+        Assert.Throws<DocumentException>(() => wrong.Save(stream));
+        Assert.Equal(0, stream.Length);
+    }
+
+    private sealed class LimitedStream : MemoryStream
+    {
+        private long _length;
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if ((_length += buffer.Length) > 1_000_000) throw new InvalidOperationException("Endless pages.");
+        }
+    }
+
+    [Fact]
     public void Says_which_cell_has_the_wrong_kind_of_value()
     {
         var message = Assert.Throws<DocumentException>(() => Create(doc => doc.Table(Items, t => t.Column("Artikel", x => x.Name).AsMoney("EUR")))).Message;

@@ -69,12 +69,12 @@ internal sealed class StructureElement
 
     /// <summary>
     /// Empty elements are not written to the file. Rows and cells of a table are: without them the
-    /// other cells would seem to belong to the wrong columns.
+    /// other cells would seem to belong to the wrong columns. PDF/UA also wants a body in every table.
     /// </summary>
     internal bool IsLeftOut => IsEmpty && Type switch
     {
-        StructureType.TableRow or StructureType.HeaderCell or StructureType.Cell => false,
-        StructureType.TableHead or StructureType.TableBody or StructureType.TableFoot => _items.Count == 0,
+        StructureType.TableRow or StructureType.HeaderCell or StructureType.Cell or StructureType.TableBody => false,
+        StructureType.TableHead or StructureType.TableFoot => _items.Count == 0,
         _ => true,
     };
 

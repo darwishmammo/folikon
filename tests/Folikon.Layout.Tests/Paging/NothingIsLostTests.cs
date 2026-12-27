@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using Folikon.Core.Documents;
 using Folikon.Core.Tests;
@@ -28,7 +29,7 @@ public class NothingIsLostTests
         var (refused, pages) = (0, 0);
         Parallel.For(1, documents + 1, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = TestContext.Current.CancellationToken }, seed =>
         {
-            var generator = new Generator(seed);
+            var generator = new RandomDocument(seed);
             var template = generator.Page();
             var body = new StackBlock(generator.Blocks(12, depth: 0));
             var stream = new MemoryStream();
@@ -40,6 +41,11 @@ public class NothingIsLostTests
             {
                 // Very narrow pages cannot show a table with several columns, and say so.
                 Interlocked.Increment(ref refused);
+                return;
+            }
+            catch (DocumentException e)
+            {
+                problems.Add($"Seed {seed} on {template.Width} x {template.Height}: {e.Message}");
                 return;
             }
             using var pdf = new PdfInspector(stream.ToArray());
@@ -60,6 +66,10 @@ public class NothingIsLostTests
         {
             foreach (var content in page.GetMarkedContents().Where(c => c.MarkedContentIdentifier >= 0))
                 contents.Add((page.Number - 1, content.MarkedContentIdentifier), string.Concat(content.Letters.Select(l => l.Value)));
+            // Backgrounds and lines count as much as text: an empty box could cover the footer.
+            var drawing = PdfInspector.Text(pdf.Get<StreamToken>(pdf.Catalog, $"Pages/Kids/{page.Number - 1}/Contents"));
+            foreach (var area in drawing.Split('\n').Where(l => l.EndsWith(" re", StringComparison.Ordinal)))
+                if (!IsAreaInside([.. area.Split(' ')[..4].Select(n => double.Parse(n, CultureInfo.InvariantCulture))], template)) return $"The area '{area}' on page {page.Number} is outside of the margins of {template.Width} x {template.Height} with {template.Margins}.";
             foreach (var letter in page.Letters.Where(l => !string.IsNullOrWhiteSpace(l.Value)))
                 if (!IsInside(letter, template)) return $"'{letter.Value}' on page {page.Number} is outside of the margins at {letter.StartBaseLine}.";
         }
@@ -89,6 +99,13 @@ public class NothingIsLostTests
         int PageOf(DictionaryToken element) => pages.IndexOf(((IndirectReferenceToken)element.Data["Pg"]).Data);
     }
 
+    private static bool IsAreaInside(double[] area, PageTemplate template)
+    {
+        const double tolerance = 0.01;
+        return area[0] >= template.Margins.Left - tolerance && area[0] + area[2] <= template.Width - template.Margins.Right + tolerance
+            && area[1] >= template.Margins.Bottom - tolerance && area[1] + area[3] <= template.Height - template.Margins.Top + tolerance;
+    }
+
     private static bool IsInside(Letter letter, PageTemplate template)
     {
         const double tolerance = 0.01;
@@ -96,70 +113,4 @@ public class NothingIsLostTests
             && letter.StartBaseLine.Y >= template.Margins.Bottom && letter.StartBaseLine.Y <= template.Height - template.Margins.Top;
     }
 
-    private sealed class Generator(int seed)
-    {
-        private readonly Random _random = new(seed);
-        private readonly StringBuilder _words = new();
-        private int _count;
-
-        /// <summary>All words so far, without spaces.</summary>
-        public string Words => _words.ToString();
-
-        public PageTemplate Page()
-        {
-            var footer = new ParagraphBlock([new PageNumberInline(LayoutTest.Style), new TextInline("/", LayoutTest.Style), new PageCountInline(LayoutTest.Style)], HorizontalAlignment.Right);
-            return new(_random.Next(100, 596), _random.Next(100, 843), new(_random.Next(5, 15)), null, null, _random.Next(2) == 0 ? footer : null, 5);
-        }
-
-        public List<Block> Blocks(int most, int depth) => [.. Enumerable.Range(0, _random.Next(1, most + 1)).Select(_ => Next(depth))];
-
-        private Block Next(int depth) => _random.Next(depth > 2 ? 3 : 9) switch
-        {
-            0 => Text(_random.Next(1, 5), keepsWithNext: true),
-            1 => new StackBlock([Text(_random.Next(0, 3)), new SpacerBlock(_random.Next(30))]),
-            2 or 3 => Text(_random.Next(1, 60)),
-            4 => new BoxBlock(new StackBlock(Blocks(3, depth + 1)), new() { Padding = new(_random.Next(6)), BorderWidth = _random.Next(2) }),
-            5 => new KeepTogetherBlock(new StackBlock(Blocks(3, depth + 1))),
-            6 when depth == 0 => new PageBreakBlock(),
-            6 or 7 => new RowBlock([.. Enumerable.Range(0, _random.Next(1, 3)).Select(_ =>
-                new RowItem(_random.Next(2) == 0 ? new ColumnWidth.Share(_random.Next(1, 4)) : new ColumnWidth.Content(), new StackBlock(Blocks(3, depth + 1))))], _random.Next(8)),
-            _ => Table(depth),
-        };
-
-        private TableBlock Table(int depth)
-        {
-            var columns = _random.Next(1, 4);
-            // The words must be made in reading order: header, rows, totals.
-            TableRow Row(HeaderScope? header, int words) => new([.. Enumerable.Range(0, columns).Select(_ => new TableCell(Text(_random.Next(0, words)), Header: header))]);
-            var top = Row(HeaderScope.Column, 3);
-            var rows = new List<TableRow>();
-            for (var i = _random.Next(0, 15); i > 0; i--)
-            {
-                if (columns > 1 && _random.Next(4) == 0)
-                {
-                    rows.Add(new([new(Text(_random.Next(8)), RowSpan: 2), .. Enumerable.Range(1, columns - 1).Select(_ => new TableCell(Text(_random.Next(5))))]));
-                    rows.Add(new([new(new StackBlock(Blocks(2, depth + 1)), ColumnSpan: columns - 1)]));
-                }
-                else rows.Add(Row(null, _random.Next(6) == 0 ? 80 : 6));
-            }
-            return new([.. Enumerable.Range(0, columns).Select(_ => _random.Next(2) == 0 ? (ColumnWidth)new ColumnWidth.Content() : new ColumnWidth.Share(1))],
-                [top], new RowList(rows), _random.Next(2) == 0 ? [Row(null, 4)] : [], new TableStyle { CellPadding = new(_random.Next(3)), RowLine = 0.5 }) { SpaceBefore = 3, SpaceAfter = 3 };
-        }
-
-        private ParagraphBlock Text(int words, bool keepsWithNext = false)
-        {
-            var text = string.Join(" ", Enumerable.Range(0, words).Select(_ => Word()));
-            return new([new TextInline(text, LayoutTest.Style with { Size = _random.Next(6, 13) })], (HorizontalAlignment)_random.Next(3)) { KeepsWithNext = keepsWithNext, SpaceAfter = _random.Next(6) };
-        }
-
-        /// <summary>Words such as "xbca", which contain no ligature and no place where a line could end.</summary>
-        private string Word()
-        {
-            const string letters = "abcdeghkmnopqrsuvwyz";
-            var word = "x";
-            for (var rest = ++_count; rest > 0; rest /= letters.Length) word += letters[rest % letters.Length];
-            _words.Append(word);
-            return word;
-        }
-    }
 }

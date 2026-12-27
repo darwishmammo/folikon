@@ -4,7 +4,10 @@ using Folikon.Core.Images;
 using Folikon.Core.Tests.Images;
 using Folikon.Core.Text;
 using Folikon.Layout;
+using Folikon.Layout.Blocks;
 using Folikon.Layout.Columns;
+using Folikon.Layout.Pages;
+using Folikon.Layout.Tests.Paging;
 using Folikon.Layout.Text;
 using Folikon.Tests.Shared;
 
@@ -16,6 +19,11 @@ internal static class AwkwardDocuments
     public static IReadOnlyDictionary<string, Action<Stream>> All { get; } = new SortedDictionary<string, Action<Stream>>(StringComparer.Ordinal)
     {
         ["composed-letters"] = s => Write(s, ComposedLetters.Load(('é', 'e', '´', 101, 0), ('ñ', 'n', '˜', 101, 0)), (StructureType.Paragraph, "Café Núñez, señor")),
+        ["empty-table"] = Table(0, hasTotal: false),
+        ["empty-table-with-total"] = Table(0, hasTotal: true),
+        ["header-rows-only"] = s => WriteFreeTable(s, t => t.HeaderRow(r => r.Cell("Header"))),
+        ["total-rows-only"] = s => WriteFreeTable(s, t => t.TotalRow(r => { r.Cell("Total"); r.Cell("5"); })),
+        ["headings-in-cells"] = s => WriteFreeTable(s, t => { t.HeaderRow(r => r.Cell("Header")); t.Row(r => r.Cell(c => c.Heading("Inside", 2))); }),
         ["empty-page"] = s => Write(s, DefaultFonts.Regular),
         ["heading-levels"] = s => Write(s, DefaultFonts.Regular, [.. "1231233456121".Select(level => (StructureType.Heading1 + (level - '1'), $"Level {level}"))]),
         ["images"] = WriteImages,
@@ -62,6 +70,37 @@ internal static class AwkwardDocuments
         }
         document.Finish();
     }
+
+    /// <summary>Documents from random blocks. Those that cannot be laid out on their page are left out.</summary>
+    public static IEnumerable<KeyValuePair<string, Action<Stream>>> Random(int count)
+    {
+        for (var seed = 1; seed <= count; seed++)
+        {
+            var random = new RandomDocument(seed);
+            var (template, body, stream) = (random.Page(), new StackBlock(random.Blocks(12, depth: 0)), new MemoryStream());
+            try { new DocumentLayout(body, template, new LayoutContext([], MissingCharacterPolicy.Fail, _ => { })).Write(new DocumentWriter(stream, SampleDocuments.Properties("Random", "en"))); }
+            catch (DocumentException) { continue; }
+            yield return new($"random-{seed}", s => s.Write(stream.ToArray()));
+        }
+    }
+
+    private static Action<Stream> Table(int rows, bool hasTotal) => s => Pdf.Create(doc =>
+    {
+        doc.Title("Table").Culture("en-GB").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero));
+        doc.Table(Enumerable.Range(0, rows), t =>
+        {
+            t.Column("Number", x => x);
+            t.Column("Name", x => $"Item {x}");
+            if (hasTotal) t.Total("Total", rows);
+        });
+    }).Save(s);
+
+    private static void WriteFreeTable(Stream stream, Action<FreeTableBuilder> build) => Pdf.Create(doc =>
+    {
+        doc.Title("Table").Culture("en-GB").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero));
+        doc.Heading("Table");
+        doc.Table(build);
+    }).Save(stream);
 
     private static void WriteImages(Stream stream)
     {

@@ -2,6 +2,7 @@ using System.Globalization;
 using Folikon.Core.Documents;
 using Folikon.Core.Tests;
 using Folikon.Layout.Blocks;
+using Folikon.Layout.Columns;
 using Folikon.Layout.Pages;
 using Folikon.Layout.Text;
 using Folikon.Tests.Shared;
@@ -45,6 +46,18 @@ public class DocumentLayoutTests
         using var pdf = Write(Lines(82), Page with { Footer = narrow });
         Assert.Equal(11, pdf.Pdf.NumberOfPages);
         Assert.All(pdf.Pdf.GetPages(), p => Assert.EndsWith("11", p.Text));
+    }
+
+    /// <summary>The column with the numbers must grow with them.</summary>
+    [Fact]
+    public void Page_numbers_in_a_footer_table_stay_on_one_line()
+    {
+        var footer = new TableBlock([new ColumnWidth.Share(1), new ColumnWidth.Content(Grows: false)], [],
+            new RowList([new([new(Paragraph("Muster GmbH")), new(new ParagraphBlock([new PageNumberInline(Style), new TextInline("/", Style), new PageCountInline(Style)], HorizontalAlignment.Left))])]), [], new TableStyle());
+        using var pdf = Write(Lines(200), Page with { Footer = footer });
+
+        Assert.Equal(23, pdf.Pdf.NumberOfPages);
+        for (var page = 1; page <= 23; page++) Assert.Equal($"Muster GmbH{page}/23", LinesOf(pdf, page)[^1]);
     }
 
     [Fact]

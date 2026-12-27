@@ -64,6 +64,21 @@ public class StructureTests
         Assert.Equal([1, 0, 1], Children(pdf, rows[0]).Select(c => Children(pdf, c).Count));
     }
 
+    /// <summary>PDF/UA requires a body in every table that has a header or totals.</summary>
+    [Fact]
+    public void A_table_keeps_its_body_even_without_rows()
+    {
+        using var pdf = Write((document, page) =>
+        {
+            var table = document.Root.AddChild(StructureType.Table);
+            Draw(page, table.AddChild(StructureType.TableHead).AddChild(StructureType.TableRow).AddChild(StructureType.HeaderCell), "Item");
+            table.AddChild(StructureType.TableBody);
+            table.AddChild(StructureType.TableFoot);
+        });
+
+        Assert.Equal(["THead", "TBody"], Children(pdf, Single(pdf, pdf.Get(pdf.Catalog, "StructTreeRoot/K"))).Select(c => pdf.Name(c, "S")));
+    }
+
     [Fact]
     public void Another_language_is_stated_on_its_element()
     {

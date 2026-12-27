@@ -48,7 +48,7 @@ public sealed class TableBuilder<T> : IBlockSource
     {
         if (_columns.Count == 0) throw new DocumentException("A table has no columns. Add them, for example t.Column(\"Name\", x => x.Name).");
         var bold = context.Style with { Bold = true };
-        var header = new TableRow([.. _columns.Select(c => new TableCell(c.Settings.Block(c.Settings.Header, bold, mayWrap: true), Header: HeaderScope.Column))]);
+        var header = new TableRow([.. _columns.Select(c => new TableCell(c.Settings.HeaderBlock(bold), Header: HeaderScope.Column))]);
         return new TableBlock([.. _columns.Select(c => c.Settings.ColumnWidth)], [header], new Rows(this, context), [.. _totals.Select(t => BuildTotal(t, context))], FreeTableBuilder.StyleOf(context.Theme))
         {
             SpaceBefore = context.Theme.ParagraphSpacing.Points / 2,
@@ -67,7 +67,7 @@ public sealed class TableBuilder<T> : IBlockSource
             new(new ParagraphBlock([new TextInline(total.Label, style)], HorizontalAlignment.Right), ColumnSpan: labelSpan, Header: HeaderScope.Row),
         };
         foreach (var (value, (settings, _)) in total.Values.Zip(_columns.Skip(labelSpan)))
-            cells.Add(new(settings.Block(settings.Format(value, context.Culture, () => $"the total '{total.Label}'"), style)));
+            cells.Add(new(settings.ValueBlock(value, context, style, () => $"the total '{total.Label}'")));
         return new(cells);
     }
 
@@ -77,7 +77,7 @@ public sealed class TableBuilder<T> : IBlockSource
         public int Count => table._rows.Count;
 
         public TableRow this[int index] => new([.. table._columns.Select(c =>
-            new TableCell(c.Settings.Block(c.Settings.Format(c.Value(table._rows[index]), context.Culture, () => $"row {index + 1}"), context.Style)))]);
+            new TableCell(c.Settings.ValueBlock(c.Value(table._rows[index]), context, context.Style, () => $"row {index + 1}")))]);
     }
 }
 
@@ -87,7 +87,7 @@ public sealed class TableColumnBuilder
     private enum Kind { Any, Number, Money, Percent, Date }
 
     private Kind _kind;
-    private int _decimals;
+    private int? _decimals;
     private string _currency = "";
     private ColumnWidth? _width;
     private HorizontalAlignment? _alignment;
@@ -99,17 +99,28 @@ public sealed class TableColumnBuilder
 
     internal ColumnWidth ColumnWidth => _width ?? new ColumnWidth.Content(Grows: _kind == Kind.Any);
 
-    /// <summary>Writes the values as numbers with a fixed number of decimals, on the right. They are never divided between lines.</summary>
-    /// <param name="decimals">How many decimals to show.</param>
-    public TableColumnBuilder AsNumber(int decimals = 0) => Change(() => (_kind, _decimals) = (Kind.Number, decimals));
+    /// <summary>Writes the values as numbers with all the decimals they have, on the right.</summary>
+    public TableColumnBuilder AsNumber() => Change(() => (_kind, _decimals) = (Kind.Number, null));
 
-    /// <summary>Writes the values as amounts of money, on the right. They are never divided between lines.</summary>
+    /// <summary>Writes the values as numbers with a fixed number of decimals, on the right, so that they line up.</summary>
+    /// <param name="decimals">How many decimals to show. Values with more are rounded.</param>
+    public TableColumnBuilder AsNumber(int decimals) => Change(() => (_kind, _decimals) = (Kind.Number, decimals));
+
+    /// <summary>Writes the values as amounts of money, on the right. They are rounded to the decimals of the currency.</summary>
     /// <param name="currency">The code from ISO 4217, such as "EUR".</param>
-    public TableColumnBuilder AsMoney(string currency) => Change(() => (_kind, _currency) = (Kind.Money, currency));
+    public TableColumnBuilder AsMoney(string currency) => Change(() => (_kind, _currency, _decimals) = (Kind.Money, currency, null));
 
-    /// <summary>Writes fractions as percentages, on the right: 0.19 gives "19 %".</summary>
-    /// <param name="decimals">How many decimals to show.</param>
-    public TableColumnBuilder AsPercent(int decimals = 0) => Change(() => (_kind, _decimals) = (Kind.Percent, decimals));
+    /// <summary>Writes the values as amounts of money with other decimals than usual, such as unit prices below a cent.</summary>
+    /// <param name="currency">The code from ISO 4217, such as "EUR".</param>
+    /// <param name="decimals">How many decimals to show. Values with more are rounded.</param>
+    public TableColumnBuilder AsMoney(string currency, int decimals) => Change(() => (_kind, _currency, _decimals) = (Kind.Money, currency, decimals));
+
+    /// <summary>Writes fractions as percentages with all the decimals they have, on the right: 0.055 gives "5,5 %".</summary>
+    public TableColumnBuilder AsPercent() => Change(() => (_kind, _decimals) = (Kind.Percent, null));
+
+    /// <summary>Writes fractions as percentages with a fixed number of decimals, on the right, so that they line up.</summary>
+    /// <param name="decimals">How many decimals to show. Values with more are rounded.</param>
+    public TableColumnBuilder AsPercent(int decimals) => Change(() => (_kind, _decimals) = (Kind.Percent, decimals));
 
     /// <summary>Writes the values as dates in numbers. This is only needed for values that can be something else.</summary>
     public TableColumnBuilder AsDate() => Change(() => _kind = Kind.Date);
@@ -134,20 +145,26 @@ public sealed class TableColumnBuilder
     /// <summary>Makes the values bold.</summary>
     public TableColumnBuilder Bold() => Change(() => _isBold = true);
 
-    internal ParagraphBlock Block(string text, TextStyle style, bool? mayWrap = null) => new([new TextInline(text, _isBold ? style with { Bold = true } : style)],
-        _alignment ?? (_kind is Kind.Number or Kind.Money or Kind.Percent ? HorizontalAlignment.Right : HorizontalAlignment.Left), breaksWords: mayWrap ?? _kind == Kind.Any);
+    internal ParagraphBlock HeaderBlock(TextStyle style) => Block(Header, style, breaksWords: true);
+
+    /// <summary>A cell with a value. Only text may be divided between lines, not numbers or dates.</summary>
+    internal ParagraphBlock ValueBlock(object? value, BuildContext context, TextStyle style, Func<string> where) =>
+        Block(Format(value, context.Culture, where), _isBold ? style with { Bold = true } : style, breaksWords: value is string);
+
+    private ParagraphBlock Block(string text, TextStyle style, bool breaksWords) => new([new TextInline(text, style)],
+        _alignment ?? (_kind is Kind.Number or Kind.Money or Kind.Percent ? HorizontalAlignment.Right : HorizontalAlignment.Left), breaksWords: breaksWords);
 
     /// <param name="value">The value of a cell.</param>
     /// <param name="culture">How numbers and dates are written.</param>
     /// <param name="where">Which cell it is, for error messages.</param>
-    internal string Format(object? value, CultureFormat culture, Func<string> where)
+    private string Format(object? value, CultureFormat culture, Func<string> where)
     {
         if (value is null) return "";
         return _kind switch
         {
-            Kind.Number => culture.Number(Number(), _decimals),
-            Kind.Money => culture.Money(Number(), _currency),
-            Kind.Percent => culture.Percent(Number(), _decimals),
+            Kind.Number => _decimals is { } d ? culture.Number(Number(), d) : culture.Number(Number()),
+            Kind.Money => _decimals is { } d ? culture.Money(Number(), _currency, d) : culture.Money(Number(), _currency),
+            Kind.Percent => _decimals is { } d ? culture.Percent(Number(), d) : culture.Percent(Number()),
             Kind.Date => culture.Date(ToDate(value) ?? throw Wrong("a date")),
             _ => value switch
             {

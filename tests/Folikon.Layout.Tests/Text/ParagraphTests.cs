@@ -31,7 +31,7 @@ public class ParagraphTests
         }
     }
 
-    [Theory, InlineData(40), InlineData(90), InlineData(200)]
+    [Theory, InlineData(55), InlineData(90), InlineData(200)]
     public void Keeps_every_character(double width)
     {
         foreach (var (language, text) in EuText.Sentences)
@@ -108,6 +108,21 @@ public class ParagraphTests
 
         Assert.Contains("too narrow", Assert.Throws<DocumentException>(() => Lines(Paragraph("W"), 2)).Message);
     }
+
+    [Theory, InlineData("1.234.567,50\u00A0€"), InlineData("€1,234,567.50"), InlineData("-1\u202F234\u202F567,50\u00A0€"), InlineData("CHF-1'234'567.50"), InlineData("SEK\u00A01,234,567.50"),
+        InlineData("1.234.567,50\u00A0kr."), InlineData("1023456789"), InlineData("12345,75"), InlineData("31.12.2026"), InlineData("2026-12-31"), InlineData("(1.234.567,50)"), InlineData("2027.\u00A001.\u00A005.")]
+    public void Numbers_in_ordinary_text_are_never_divided(string number)
+    {
+        // The rest of the text may break anywhere.
+        var paragraph = Paragraph($"Donaudampfschifffahrt {number}, bitte");
+        var whole = Lines(Paragraph(number), 1000)[0].VisibleWidth;
+        Assert.InRange(paragraph.MeasureWidth(Context()).Least, whole, whole + 5);
+        Assert.Contains(Lines(paragraph, whole + 5), l => l.Text.Contains(number, StringComparison.Ordinal));
+        Assert.Contains(number, Assert.Throws<DocumentException>(() => Lines(paragraph, whole - 5)).Message);
+    }
+
+    [Theory, InlineData("DE89370400440532013000"), InlineData("ABC-12345-XYZ"), InlineData("210000000003139471430009017"), InlineData("12345ABCDEFGH"), InlineData("www.example.com")]
+    public void Other_long_words_still_wrap(string word) => Assert.True(Lines(Paragraph(word), 30).Count > 1);
 
     [Theory, InlineData("Left", 0), InlineData("Center", 0.5), InlineData("Right", 1)]
     public void Aligns_lines(string name, double share)

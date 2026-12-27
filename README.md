@@ -3,8 +3,9 @@
 A .NET library for creating invoices and reports as PDF files that are correct, archivable and
 accessible by default.
 
-> **Status: in development.** Folikon can create complete invoices with text, tables and images. It is
-> not published yet, and the API can still change. E-invoices (Factur-X / ZUGFeRD) come next.
+> **Status: in development.** Folikon creates complete invoices and other documents with text, tables and images.
+> The second package, [Folikon.EInvoice](src/Folikon.EInvoice/README.md), makes electronic invoices
+> (Factur-X 1.10 / ZUGFeRD 2.6). Neither is published yet, and the API can still change.
 
 ```csharp
 Pdf.Create(doc =>
@@ -30,6 +31,15 @@ A larger example is in [InvoiceSample.cs](tests/Samples/InvoiceSample.cs). It cr
 
 <img src="tests/Folikon.Conformance.Tests/Approved/invoice-de-5-page-1.png" alt="An invoice with logo, address, a table of five items with tax and total, payment terms, and a footer" width="500">
 
+## Electronic invoices
+
+With Folikon.EInvoice, you describe an invoice once. Folikon calculates the amounts, checks it by the rules of EN 16931, and
+writes a PDF with the matching data inside, in this design or in your own:
+
+<img src="tests/Folikon.Conformance.Tests/Approved/einvoice-de-page-1.png" alt="A German invoice with logo, the amount to pay and the due date in large type, seven items, bank details and totals" width="500">
+
+How it works is in [its own readme](src/Folikon.EInvoice/README.md).
+
 ## What works today
 
 - Every document conforms to **PDF/A-3a** (archiving) and **PDF/UA-1** (accessibility), checked with
@@ -37,6 +47,7 @@ A larger example is in [InvoiceSample.cs](tests/Samples/InvoiceSample.cs). It cr
   an error that says how to fix it.
 - Paragraphs, headings, columns, boxes, images (PNG and JPEG), headers, footers and page numbers.
 - Tables that repeat their header, keep rows whole and totals with the last row, and never divide an amount.
+- Attachments, and metadata of other standards.
 - Numbers, money and dates for 39 European and American cultures, independent of the computer's settings.
 - Long documents need little memory: each page is sent when it is finished.
 - Text in all 24 official EU languages: Latin, Greek and Cyrillic, with kerning, ligatures and
@@ -59,19 +70,21 @@ You need the .NET 10 SDK, and Docker for the last two commands.
 
 ```
 dotnet build
-dotnet test --project tests/Folikon.Core.Tests          # also Folikon.Layout.Tests and Folikon.Tests
-pwsh eng/check-package.ps1                              # the package in a new project
-dotnet test --project tests/Folikon.Conformance.Tests   # veraPDF and approved pictures
+dotnet test --project tests/Folikon.Core.Tests          # also Folikon.Layout.Tests, Folikon.Tests, Folikon.EInvoice.Tests
+pwsh eng/check-package.ps1                              # the packages in a new project
+dotnet test --project tests/Folikon.Conformance.Tests   # veraPDF, Mustang and approved pictures
 pwsh eng/check-platforms.ps1                            # same files everywhere, Native AOT
 ```
 
-To use a local veraPDF instead of Docker, set `FOLIKON_VERAPDF` to its command.
+To use local programs instead of Docker, set `FOLIKON_VERAPDF` to the command of veraPDF, and `FOLIKON_JAVA` to Java 17 or
+later. The tests download Mustang once, to `artifacts/tools`.
 
 ## Documents
 
 - [Design of version 1](docs/superpowers/specs/2026-12-27-folikon-v1-design.md)
-- [Plan for stage 1](docs/superpowers/plans/2026-12-27-stage-1-foundation.md) and
-  [stage 2](docs/superpowers/plans/2026-12-27-stage-2-layout.md)
+- Plans for [stage 1](docs/superpowers/plans/2026-12-27-stage-1-foundation.md),
+  [stage 2](docs/superpowers/plans/2026-12-27-stage-2-layout.md) and
+  [stage 3](docs/superpowers/plans/2026-12-27-stage-3-einvoices.md)
 
 ## Licence
 

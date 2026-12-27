@@ -4,10 +4,14 @@
 Checks that Folikon writes identical files on Windows, Debian, Alpine and ARM, and as a Native AOT program.
 
 .DESCRIPTION
-Needs Docker Desktop, which can also emulate the ARM processor. All platforms run at the same time. The Native AOT build works on a copy inside its
+Needs Docker Desktop, which can also emulate the ARM processor. The platforms run at the same time. The Native AOT build works on a copy inside its
 container, so it does not touch the files in this folder; its downloads are kept in the Docker
 volume 'folikon-nuget'.
+
+.PARAMETER Parallel
+How many platforms run at the same time. Use fewer if the computer has other work.
 #>
+param([int]$Parallel = 5)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $app = Join-Path $root 'artifacts/smoke'
@@ -33,7 +37,7 @@ $platforms = @(
     @{ Name = 'Native AOT'; Command = 'docker'; Arguments = @('run', '--rm', '-v', "${root}:/repo:ro", '-v', 'folikon-nuget:/root/.nuget/packages', 'mcr.microsoft.com/dotnet/sdk:10.0-aot', 'sh', '-c', $buildNative) }
 )
 
-$results = $platforms | ForEach-Object -ThrottleLimit 5 -Parallel {
+$results = $platforms | ForEach-Object -ThrottleLimit $Parallel -Parallel {
     $platform = $_
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $errors = New-TemporaryFile

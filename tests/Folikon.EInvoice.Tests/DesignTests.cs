@@ -150,6 +150,25 @@ public class DesignTests
     }
 
     [Fact]
+    public void The_example_in_the_readme_works()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            ReadmeExample.Run(file);
+            using var pdf = new PdfInspector(File.ReadAllBytes(file));
+            Assert.Contains("Rechnung", pdf.Pdf.GetPage(1).Text);
+            Assert.Contains(PageCheck.Squeeze("442,18 €"), PageCheck.Squeeze(pdf.Pdf.GetPage(1).Text));
+        }
+        finally { File.Delete(file); }
+
+        // The readme shows exactly the code that ran here.
+        string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, name)).ReplaceLineEndings("\n");
+        var example = Read("ReadmeExample.cs").Split("// <example>\n")[1].Split("        // </example>")[0].Split('\n').Select(l => l.Length > 8 ? l[8..] : "");
+        Assert.Contains(string.Join("\n", example).Trim(), Read("README.md"));
+    }
+
+    [Fact]
     public void Words_that_belong_together_stay_on_one_line()
     {
         var text = Text(EInvoiceSamples.Everything());

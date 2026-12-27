@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/eng/">
+    <Project Path="eng/CultureTables/CultureTables.csproj" />
     <Project Path="eng/UnicodeTables/UnicodeTables.csproj" />
   </Folder>
   <Folder Name="/src/">

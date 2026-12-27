@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  core:
+    name: Core tests (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, invariant: 'false' }
+          - { name: Linux, os: ubuntu-latest, invariant: 'false' }
+          - { name: macOS, os: macos-latest, invariant: 'false' }
+          # Alpine images run .NET without culture data. This setting has the same effect.
+          - { name: Linux without cultures, os: ubuntu-latest, invariant: 'true' }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet build tests/Folikon.Core.Tests
+      - run: dotnet test --project tests/Folikon.Core.Tests --no-build
+        env:
+          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: ${{ matrix.invariant }}
+
+  conformance:
+    name: PDF/A, PDF/UA and rendering
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: docker pull --quiet verapdf/cli:v1.30.4
+      - run: dotnet test --project tests/Folikon.Conformance.Tests
+
+  sample-hashes:
+    name: Sample files (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet run --project tests/Folikon.Smoke -c Release > hashes.txt
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hashes-${{ matrix.os }}
+          path: hashes.txt
+
+  same-files:
+    name: Same files on every system
+    needs: sample-hashes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: hashes
+      - name: Compare
+        run: |
+          cd hashes
+          test "$(ls | wc -l)" -eq 3
+          for folder in *; do
+            echo "== $folder"
+            tr -d '\r' < "$folder/hashes.txt" | tee "$folder/clean.txt"
+            test -s "$folder/clean.txt"
+            diff hashes-ubuntu-latest/hashes.txt "$folder/clean.txt"
+          done

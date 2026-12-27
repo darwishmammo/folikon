@@ -6,8 +6,14 @@ namespace Folikon.EInvoice.Design;
 /// </summary>
 internal sealed class ModernDesign
 {
-    private const double TextSize = 9.5, SmallSize = 8, PaymentSize = 8.5, FooterSize = 7, TitleSize = 26, CardSize = 15, TotalSize = 12, TotalsWidth = 200, Spacing = 8;
+    private const double TextSize = 9.5, SmallSize = 8, PaymentSize = 8.5, FooterSize = 7, TitleSize = 26, CardSize = 15, TotalSize = 12, SmallestSize = 7, TotalsWidth = 200, Spacing = 8;
     private const char NoBreakSpace = '\u00A0';
+
+    /// <summary>More are not possible, because all lines that are exempt need the same reason.</summary>
+    private const string Signs = "¹²³⁴";
+
+    /// <summary>The longest real ones have 14 characters, and some people add spaces.</summary>
+    private const int LongestVatId = 20;
 
     private static readonly Color White = new(255, 255, 255), Grey = Color.FromHex("#667085"), Hairline = Color.FromHex("#D0D5DD");
 
@@ -17,6 +23,7 @@ internal sealed class ModernDesign
     private readonly Formats _formats;
     private readonly InvoiceTotals _totals;
     private readonly PaymentDetails _payment;
+    private readonly List<string> _reasons;
     private readonly bool _isCredit, _showsCountries;
     private readonly Color _accent, _accentText, _pale, _greyOnPale, _onAccent, _labelOnAccent;
 
@@ -25,6 +32,8 @@ internal sealed class ModernDesign
         (_invoice, _design, _labels, _formats, _totals) = (invoice, design, labels, Formats.For(invoice.Culture), invoice.GetTotals());
         _payment = PaymentDetails.Of(invoice, _totals);
         _isCredit = invoice.Kind == InvoiceKind.CreditNote;
+        // In the order of the lines. A charge can have one that no line has.
+        _reasons = [.. _totals.Lines.Select(l => l.Line.Vat).Concat(_totals.VatAmounts.Select(v => v.Vat)).Select(v => Labels.ReasonFor(v, labels)).OfType<string>().Distinct()];
         string?[] countries = [invoice.Seller.Address.Country, invoice.Buyer.Address.Country, invoice.DeliveryPlace?.Address.Country];
         _showsCountries = countries.OfType<string>().Distinct().Skip(1).Any();
 
@@ -38,6 +47,13 @@ internal sealed class ModernDesign
     }
 
     private string Title => _isCredit ? _labels.CreditNote : _labels.Invoice;
+
+    /// <summary>True if the buyer has paid too much, or gave back more than they bought.</summary>
+    private bool IsOverpaid => !_isCredit && _totals.Due < 0;
+
+    private string DueLabel => _isCredit ? _labels.AmountCredited : IsOverpaid ? _labels.CreditBalance : _labels.AmountDue;
+
+    private decimal DueAmount => IsOverpaid ? -_totals.Due : _totals.Due;
 
     public static PdfDocument Create(Invoice invoice, InvoiceDesign design)
     {
@@ -101,7 +117,7 @@ internal sealed class ModernDesign
         doc.Row(r =>
         {
             r.Gap(Spacing);
-            Card(_isCredit ? _labels.AmountCredited : _labels.AmountDue, _formats.Money(_totals.Due, _invoice.Currency), isStrong: true);
+            Card(DueLabel, Money(DueAmount), isStrong: true);
             if (_payment.DueDate is { } due) Card(_labels.PayBy, _formats.Date(due));
             if (_payment.PaidOn is { } paid) Card(_labels.PaidOn, _formats.Date(paid));
             Card(_isCredit ? _labels.Date : _labels.InvoiceDate, _formats.Date(_invoice.Date));
@@ -123,7 +139,14 @@ internal sealed class ModernDesign
             r.Item(c =>
             {
                 Label(c, _labels.BillTo);
-                Lines(c, [buyer.Name, buyer.ContactName, .. AddressLines(buyer.Address), Filled(_labels.VatId, buyer.VatId), CompanyNumber(buyer.CompanyId), buyer.Phone, buyer.Email]);
+                Lines(c, [buyer.Name, buyer.ContactName, .. AddressLines(buyer.Address)]);
+                // Next to very long words, this column gets narrow. People copy this number, so it stays in one piece.
+                if (buyer.VatId is { } vatId)
+                {
+                    var line = c.Paragraph(Labels.Fill(_labels.VatId, vatId));
+                    if (vatId.Length <= LongestVatId) line.NoWrap();
+                }
+                Lines(c, [CompanyNumber(buyer.CompanyId), buyer.Phone, buyer.Email]);
                 if (_invoice.DeliveryPlace is not { } place) return;
                 c.Space(Spacing);
                 Label(c, _labels.DeliverTo);
@@ -150,7 +173,11 @@ internal sealed class ModernDesign
         doc.Space(12);
 
         void Label(ContainerBuilder c, string text) => c.Paragraph(text).Size(SmallSize).Color(Grey).SpaceAfter(2).KeepWithNext();
-        static void Lines(ContainerBuilder c, IEnumerable<string?> lines) => c.Paragraph(string.Join('\n', lines.OfType<string>()));
+        static void Lines(ContainerBuilder c, IEnumerable<string?> lines)
+        {
+            var text = string.Join('\n', lines.OfType<string>());
+            if (text.Length > 0) c.Paragraph(text);
+        }
     }
 
     private IEnumerable<(string Label, string Value)> Details()
@@ -195,7 +222,7 @@ internal sealed class ModernDesign
                     c.Paragraph(PriceText(line.UnitPrice)).AlignRight().NoWrap();
                     if (line.PriceQuantity != 1) c.Paragraph(Labels.Fill(_labels.PriceFor, QuantityText(line.PriceQuantity, line.Unit))).AlignRight().NoWrap().Size(SmallSize).Color(Grey);
                 });
-                r.Cell(line.Vat.Category == "O" ? "–" : _formats.Percent(line.Vat.Rate)).AlignRight().NoWrap();
+                r.Cell((line.Vat.Category == "O" ? "–" : _formats.Percent(line.Vat.Rate)) + (SignOf(Labels.ReasonFor(line.Vat, _labels)) is { } sign ? $"{NoBreakSpace}{sign}" : "")).AlignRight().NoWrap();
                 r.Cell(Money(amounts.Net)).AlignRight().NoWrap();
             });
         }
@@ -229,12 +256,15 @@ internal sealed class ModernDesign
             r.Item(TotalsWidth, AddAmounts);
         });
         // The law asks for these words. Where VAT is charged, there is nothing to explain.
-        foreach (var reason in _totals.VatAmounts.Select(v => Labels.ReasonFor(v.Vat, _labels)).OfType<string>().Distinct())
+        foreach (var reason in _reasons)
         {
             k.Space(Spacing);
-            k.Paragraph(reason);
+            k.Paragraph(SignOf(reason) is { } sign ? $"{sign}{NoBreakSpace}{reason}" : reason);
         }
     });
+
+    /// <summary>What connects a line with the reason why it has no VAT. With only one reason, nothing is needed.</summary>
+    private char? SignOf(string? reason) => reason is null || _reasons.Count < 2 ? null : Signs[_reasons.IndexOf(reason)];
 
     private void AddPayment(ContainerBuilder place)
     {
@@ -283,7 +313,7 @@ internal sealed class ModernDesign
             Row(_labels.Total, _totals.Gross, isBold: true);
             Row(_labels.Prepaid, -_totals.Prepaid);
         }
-        var (label, amount) = _totals.Prepaid == 0 ? (_labels.Total, _totals.Gross) : (_isCredit ? _labels.AmountCredited : _labels.AmountDue, _totals.Due);
+        var (label, amount) = _totals.Prepaid == 0 ? (_labels.Total, _totals.Gross) : (DueLabel, DueAmount);
         var text = Money(amount);
         var size = SizeFor(TotalSize, room: 24, label, text);
         place.Box(b => b.Row(r =>
@@ -370,7 +400,10 @@ internal sealed class ModernDesign
 
     private static string? Filled(string label, string? value) => value is null ? null : Labels.Fill(label, value);
 
-    /// <summary>Makes texts with long amounts smaller, because their place cannot grow and amounts must not be divided.</summary>
+    /// <summary>
+    /// Makes texts with long amounts smaller, because their place cannot grow and amounts must not be divided. Very long
+    /// words are divided instead, because nobody can read what is smaller than <see cref="SmallestSize"/>.
+    /// </summary>
     /// <param name="usual">The size that the texts have if they fit.</param>
     /// <param name="room">How many digits of this size fit next to each other.</param>
     /// <param name="texts">The texts, which are next to each other. Lines can end between their words.</param>
@@ -378,6 +411,6 @@ internal sealed class ModernDesign
     {
         var needed = 0;
         foreach (var text in texts) needed += text.Split(' ').Max(w => w.Length);
-        return needed <= room ? usual : Math.Round(usual * room / needed, 1);
+        return needed <= room ? usual : Math.Max(SmallestSize, Math.Round(usual * room / needed, 1));
     }
 }

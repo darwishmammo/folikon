@@ -13,6 +13,7 @@ internal sealed record Labels
         CreditNote = "Rechnungskorrektur",
         Number = "Nr. {0}",
         AmountDue = "Zu zahlen",
+        CreditBalance = "Guthaben",
         AmountCredited = "Gutschriftbetrag",
         PayBy = "Bitte zahlen bis",
         PaidOn = "Bezahlt am",
@@ -70,6 +71,7 @@ internal sealed record Labels
         CreditNote = "Avoir",
         Number = "N° {0}",
         AmountDue = "À payer",
+        CreditBalance = "Crédit en votre faveur",
         AmountCredited = "Montant crédité",
         PayBy = "À payer au plus tard le",
         PaidOn = "Payé le",
@@ -127,6 +129,7 @@ internal sealed record Labels
         CreditNote = "Credit note",
         Number = "No. {0}",
         AmountDue = "Amount due",
+        CreditBalance = "Credit balance",
         AmountCredited = "Amount credited",
         PayBy = "Please pay by",
         PaidOn = "Paid on",
@@ -184,6 +187,7 @@ internal sealed record Labels
     public required string CreditNote { get; init; }
     public required string Number { get; init; }
     public required string AmountDue { get; init; }
+    public required string CreditBalance { get; init; }
     public required string AmountCredited { get; init; }
     public required string PayBy { get; init; }
     public required string PaidOn { get; init; }

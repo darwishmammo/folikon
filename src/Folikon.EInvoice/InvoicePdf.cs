@@ -44,6 +44,8 @@ public static class InvoiceDocumentExtensions
 
     private static DocumentBuilder Attach(DocumentBuilder doc, byte[] xml, InvoiceProfile profile, AttachmentRelationship relationship, string? sellerCountry)
     {
+        if (InvoiceProfile.All.Select(p => p.FileName).FirstOrDefault(doc.HasAttachment) is { } first)
+            throw new DocumentException($"The document already contains an invoice ('{first}'), and no program would find a second one. Make a document for each invoice.");
         // The table in section 6.2.2 of Factur-X 1.10. Neither veraPDF nor Mustang checks this.
         AttachmentRelationship[] allowed = !profile.IsComplete ? [AttachmentRelationship.Data]
             : sellerCountry == Germany || profile.Level == "XRECHNUNG" ? [AttachmentRelationship.Alternative]

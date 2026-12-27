@@ -90,6 +90,38 @@ public class DocumentLayoutTests
         Assert.Equal("11", LinesOf(none, 2)[1]);
     }
 
+    /// <summary>The first page is empty below its header, but the next one has more room.</summary>
+    [Fact]
+    public void Content_that_fits_on_the_second_page_waits_for_it()
+    {
+        // The first page has 160 - 100 - 10 = 50 points for the content, the others have 160.
+        var page = Page with { FirstHeader = new StackBlock([Paragraph("Cover"), new SpacerBlock(100 - Paragraph("Cover").Place(new(260, 100, true), Context()).Part!.Height)]) };
+        using var pdf = Write(new StackBlock([new KeepTogetherBlock(Lines(8)), Paragraph("End")]), page);
+        Assert.Equal(2, pdf.Pdf.NumberOfPages);
+        Assert.Equal("Cover", pdf.Pdf.GetPage(1).Text);
+        Assert.Equal("0", LinesOf(pdf, 2)[0]);
+
+        // What can be divided begins on the first page.
+        using var divided = Write(Lines(8), page);
+        Assert.Equal(["Cover", "0", "1", "2"], LinesOf(divided));
+
+        // A page break at the beginning still makes no empty page.
+        using var broken = Write(new StackBlock([new PageBreakBlock(), Paragraph("Text")]), page);
+        Assert.Equal(1, broken.Pdf.NumberOfPages);
+
+        // Too high for any page: an error that names the page where it should have been.
+        Assert.Contains("fake", Assert.Throws<DocumentException>(() => Write(new FakeBlock("x", 170), page)).Message);
+
+        // The number of pages is still counted once if only the footer shows it.
+        using var counted = Write(new StackBlock([new KeepTogetherBlock(Lines(6)), Paragraph("End")]), page with { Footer = PageNumbers() });
+        Assert.EndsWith("Seite 1 von 2", counted.Pdf.GetPage(1).Text);
+
+        // The header can also be a whole cover page.
+        using var cover = Write(Lines(2), page with { FirstHeader = new StackBlock([Paragraph("Cover"), new SpacerBlock(130)]) });
+        Assert.Equal(["Cover"], LinesOf(cover));
+        Assert.Equal(["0", "1"], LinesOf(cover, 2));
+    }
+
     [Fact]
     public void Refuses_headers_that_leave_no_room()
     {

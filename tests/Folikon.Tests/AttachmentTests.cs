@@ -61,6 +61,21 @@ public class AttachmentTests
         Assert.Contains($"'{name.Replace('\n', ' ')}'", Refused(doc => doc.Attach(new Attachment(name, Xml, "text/xml", "Data"))));
 
     [Fact]
+    public void A_document_knows_what_is_attached()
+    {
+        using var pdf = Create(doc =>
+        {
+            Assert.False(doc.HasAttachment("a.xml"));
+            doc.Attach(new Attachment("a.xml", Xml, "text/xml", "Data")).Paragraph("a");
+            // Names that only differ in this way would be the same file on Windows.
+            Assert.True(doc.HasAttachment("a.xml"));
+            Assert.True(doc.HasAttachment("A.XML"));
+            Assert.False(doc.HasAttachment("b.xml"));
+            Assert.Throws<ArgumentNullException>(() => doc.HasAttachment(null!));
+        });
+    }
+
+    [Fact]
     public void Refuses_what_would_confuse_readers()
     {
         Assert.Contains("'A.xml'", Refused(doc => doc.Attach(new Attachment("a.xml", Xml, "text/xml", "Data")).Attach(new Attachment("A.xml", Xml, "text/xml", "Data"))));

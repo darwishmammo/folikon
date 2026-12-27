@@ -18,7 +18,7 @@ internal sealed class InvoiceChecks
     /// <summary>A year before this comes from a date that was never set, or from one with two digits.</summary>
     private const int FirstYear = 1900;
 
-    private const string Greece = "EL";
+    private const string Greece = "EL", LineBreaks = "\n\r\u0085\u2028\u2029";
 
     private readonly Invoice _invoice;
     private readonly List<InvoiceProblem> _errors = [], _warnings = [];
@@ -52,6 +52,7 @@ internal sealed class InvoiceChecks
     {
         var (seller, buyer) = (_invoice.Seller, _invoice.Buyer);
         if (_invoice.Number.Length == 0) Error("BR-02", "The invoice has no number. Set Number.");
+        if (_invoice.Number.AsSpan().ContainsAny(LineBreaks)) Error("FOL103", "Number contains a line break. The number is also the title of the document, so it has to be on one line. Remove the line break.");
         if (seller.Name.Length == 0) Error("BR-06", "The seller has no name. Set Seller.Name.");
         if (buyer.Name.Length == 0) Error("BR-07", "The buyer has no name. Set Buyer.Name.");
         if (_invoice.Lines.Count == 0) Error("BR-16", "The invoice has no lines. Add at least one to Lines.");

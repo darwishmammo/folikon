@@ -144,17 +144,30 @@ internal sealed class DocumentLayout
 
     private LaidOutPage LayOut(Block rest, int number, Fragment? header, Fragment? footer)
     {
-        double top = _template.Margins.Top + RoomFor(header), room = _template.Height - top - _template.Margins.Bottom - RoomFor(footer);
-        if (room < MinBodyHeight)
+        double top = _template.Margins.Top + RoomFor(header), room = RoomBetween(header, footer);
+        var isLargest = !IsNextPageLarger(number, room);
+        if (room < (isLargest ? MinBodyHeight : 0))
         {
             throw new DocumentException(string.Create(CultureInfo.InvariantCulture,
                 $"Page {number} has only {Math.Max(0, room):0.#} points of height for its content. The page is {_template.Height:0.#} points high, its margins take {_template.Margins.Vertical:0.#}, the header {header?.Height ?? 0:0.#} and the footer {footer?.Height ?? 0:0.#}. Make one of these smaller, or the page larger."));
         }
-        var (part, next) = rest.Place(new(ContentWidth, room, IsFresh: true), _context);
-        if (part is null || part.Height <= 0 && next is not null)
+        var (part, next) = rest.Place(new(ContentWidth, room, isLargest) { IsAtTop = true }, _context);
+        if (isLargest && (part is null || part.Height <= 0 && next is not null))
             throw new DocumentException($"Nothing fits on page {number}, so the document would never end. The problem is near {rest.Description}. Make its content smaller, or the page larger.");
-        return new(header, footer, part, top, next);
+        return new(header, footer, part ?? new EmptyFragment(0), top, next);
     }
+
+    /// <summary>True for a first page with a header that is higher than those of the other pages. What does not fit there can wait.</summary>
+    private bool IsNextPageLarger(int number, double room)
+    {
+        if (number != 1 || _template.FirstHeader is null) return false;
+        var (pageNumber, wasUsed) = (_context.PageNumber, _context.WasPageCountUsed);
+        var (header, footer) = Margins(number + 1);
+        (_context.PageNumber, _context.WasPageCountUsed) = (pageNumber, wasUsed);
+        return RoomBetween(header, footer) > room + Space.Tolerance;
+    }
+
+    private double RoomBetween(Fragment? header, Fragment? footer) => _template.Height - _template.Margins.Vertical - RoomFor(header) - RoomFor(footer);
 
     private double ContentWidth => _template.Width - _template.Margins.Horizontal;
 

@@ -38,7 +38,7 @@ public class DesignTests
         Assert.Contains(missing, m => m.StartsWith("TradeSettlementHeader", StringComparison.Ordinal) || m.Contains("GrandTotalAmount", StringComparison.Ordinal));
     }
 
-    [Theory, InlineData("1360.62", "0,00\u00A0€"), InlineData("1400", "-39,38\u00A0€")]
+    [Theory, InlineData("1360.62", "0,00\u00A0€"), InlineData("1400", "39,38\u00A0€")]
     public void Nothing_due_means_no_request_to_pay(string prepaid, string due)
     {
         var text = Text(EInvoiceSamples.German() with { Prepaid = decimal.Parse(prepaid, System.Globalization.CultureInfo.InvariantCulture) });
@@ -59,6 +59,80 @@ public class DesignTests
         Assert.Empty(PageCheck.FindMissing(invoice, invoice.ToPdf(Fixed).ToArray()));
         Assert.Contains("Paid on", Text(invoice with { Culture = "en-IE" }));
         Assert.Contains("Bezahlt am", Text(invoice with { Culture = "de-DE" }));
+    }
+
+    [Theory, InlineData("de-DE", "Guthaben", "Zu zahlen"), InlineData("fr-FR", "Crédit en votre faveur", "À payer"), InlineData("en-IE", "Credit balance", "Amount due")]
+    public void An_overpaid_invoice_shows_a_credit(string culture, string credit, string due)
+    {
+        var invoice = EInvoiceSamples.German() with { Culture = culture, Prepaid = 1400 };
+        using var pdf = new PdfInspector(invoice.ToPdf(Fixed).ToArray());
+        var lines = LinesOf(pdf);
+        var amount = Formats.For(culture).Money(39.38m, "EUR");
+
+        // In the card, the amount is below its label. In the last row of the totals, it is next to it.
+        Assert.Contains(lines, l => l.StartsWith(credit, StringComparison.Ordinal) && !l.Contains(amount, StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains(credit.Split(' ')[0], StringComparison.Ordinal) && l.EndsWith(amount, StringComparison.Ordinal));
+        Assert.All(lines, l => Assert.DoesNotContain("-" + amount, l));
+        Assert.All(lines, l => Assert.DoesNotContain(due, l));
+        Assert.Empty(PageCheck.FindMissing(invoice, invoice.ToPdf(Fixed).ToArray()));
+    }
+
+    /// <summary>The law wants to know for each line why it has no VAT.</summary>
+    [Fact]
+    public void Several_reasons_for_no_vat_are_numbered()
+    {
+        var german = EInvoiceSamples.German();
+        InvoiceLine Line(string name, Vat vat) => german.Lines[1] with { Name = name, Vat = vat, Discounts = [] };
+        var invoice = german with
+        {
+            Discounts = [], Charges = [],
+            Buyer = german.Buyer with { VatId = "ATU12345678" },
+            DeliveryPlace = new(new("Ringstraße 9", "1010", "Wien", "AT")),
+            Lines = [Line("Beratung", Vat.ReverseCharge), Line("Ware", Vat.IntraEuSupply), Line("Fracht", Vat.Export), Line("Montage", Vat.ReverseCharge), Line("Kabel", Vat.Standard(0.19m))],
+        };
+        var lines = Text(invoice).Split('\n');
+        foreach (var (name, sign) in new[] { ("Beratung", "¹"), ("Ware", "²"), ("Fracht", "³"), ("Montage", "¹") })
+            Assert.Contains($"0\u00A0%\u00A0{sign}", lines.Single(l => l.Contains(name, StringComparison.Ordinal)));
+        Assert.DoesNotMatch("[¹²³]", lines.Single(l => l.Contains("Kabel", StringComparison.Ordinal)));
+        Assert.All(["¹\u00A0Steuerschuldnerschaft", "²\u00A0Steuerfreie innergemeinschaftliche", "³\u00A0Steuerfreie Ausfuhr"], t => Assert.Contains(lines, l => l.StartsWith(t, StringComparison.Ordinal)));
+
+        // With one reason, it is clear which one is meant.
+        var text = Text(invoice with { Lines = [.. invoice.Lines.Where(l => l.Vat.Category is "AE" or "S")] });
+        Assert.Contains("Steuerschuldnerschaft", text);
+        Assert.DoesNotMatch("[¹²³]", text);
+
+        // There can be four at most, because all lines that are exempt need the same reason.
+        text = Text(invoice with { Lines = [.. invoice.Lines, Line("Kurs", Vat.Exempt("Befreit nach § 4"))] });
+        Assert.Contains("⁴\u00A0Befreit nach § 4", text);
+    }
+
+    [Fact]
+    public void Long_words_do_not_shrink_discounts()
+    {
+        var invoice = EInvoiceSamples.German();
+        invoice = invoice with { Discounts = [Adjustment.Fixed(12.34m, new string('x', 200), invoice.Lines[1].Vat)] };
+        using var pdf = new PdfInspector(invoice.ToPdf(Fixed).ToArray());
+        var letters = pdf.Pdf.GetPages().SelectMany(p => p.Letters).Where(l => l.Value == "x").ToList();
+        Assert.True(letters.Count >= 200);
+        Assert.All(letters, l => Assert.InRange(l.PointSize, 7, 9.5));
+        Assert.True(letters.Select(l => Math.Round(l.StartBaseLine.Y, 1)).Distinct().Count() > 3);
+        Assert.Contains(LinesOf(pdf), l => l.EndsWith("-12,34\u00A0€", StringComparison.Ordinal));
+        Assert.All(pdf.Pdf.GetPages().SelectMany(p => p.Letters), l => Assert.InRange(l.EndBaseLine.X, 0, 595.28 - 50));
+    }
+
+    [Fact]
+    public void A_vat_id_is_never_divided()
+    {
+        var invoice = EInvoiceSamples.German();
+        // As the word gets longer, its column takes more and more from the other one.
+        for (var letters = 50; letters <= 90; letters += 2)
+        {
+            var text = Text(invoice with { References = new() { Buyer = new string('x', letters) } });
+            Assert.True(text.Contains("USt-IdNr. DE987654321", StringComparison.Ordinal), $"The VAT ID is divided if the reference has {letters} letters.");
+        }
+        invoice = invoice with { References = new() { Buyer = new string('x', 70) } };
+        // Nonsense is divided like any long word, instead of having no room.
+        Assert.NotEmpty((invoice with { Buyer = invoice.Buyer with { VatId = "DE" + new string('9', 150) } }).ToPdf(Fixed).ToArray());
     }
 
     [Fact]

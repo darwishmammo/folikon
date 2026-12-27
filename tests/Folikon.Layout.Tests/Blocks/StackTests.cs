@@ -49,6 +49,16 @@ public class StackTests
     }
 
     [Fact]
+    public void A_heading_does_not_stay_behind_with_a_line()
+    {
+        Block heading = new FakeBlock("h", 20, staysWithNext: true), line = new LineBlock(1, new(0, 0, 0));
+        Assert.Equal(["a@0+10", "h@0+20 t@21+50"], PagesOf(Stack(new FakeBlock("a", 10), heading, line, new FakeBlock("t", 50)), 80));
+        Assert.Equal(["a@0+10 h@10+20 t@31+49"], PagesOf(Stack(new FakeBlock("a", 10), heading, line, new FakeBlock("t", 49)), 80));
+        // A line that follows other text does not hold it.
+        Assert.Equal(["a@0+10 b@10+20", "t@0+50"], PagesOf(Stack(new FakeBlock("a", 10), new FakeBlock("b", 20), line, new FakeBlock("t", 50)), 80));
+    }
+
+    [Fact]
     public void Kept_together_blocks_move_as_one_unless_taller_than_a_page()
     {
         Block Together(double height) => new KeepTogetherBlock(Stack(new FakeBlock("b", 20) { SpaceBefore = 6 }, new FakeBlock("c", height, step: 10)));

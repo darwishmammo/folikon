@@ -5,9 +5,12 @@ namespace Folikon.Layout;
 /// <summary>The room for a block, in points.</summary>
 /// <param name="Width">The full width.</param>
 /// <param name="Height">The height down to the end of the page.</param>
-/// <param name="IsFresh">True if nothing is above the block, so that the next page would not offer more room.</param>
+/// <param name="IsFresh">True if nothing is above the block and no later page offers more room, so that waiting would not help.</param>
 internal readonly record struct Space(double Width, double Height, bool IsFresh)
 {
+    /// <summary>True if nothing is above the block on this page. A later page may still offer more room.</summary>
+    public bool IsAtTop { get; init; } = IsFresh;
+
     /// <summary>Sums of many sizes are not exact. Nothing is refused because of less than this.</summary>
     public const double Tolerance = 0.001;
 

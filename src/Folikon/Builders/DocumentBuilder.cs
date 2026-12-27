@@ -106,6 +106,14 @@ public sealed class DocumentBuilder : ContainerBuilder
         return Set(s => s.Attachments.Add(attachment));
     }
 
+    /// <summary>True if a file with this name is attached. Like on many computers, capital letters make no difference.</summary>
+    /// <param name="name">The name, such as "factur-x.xml".</param>
+    public bool HasAttachment(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return Settings.Attachments.Exists(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Adds metadata that another standard asks for. Title, author and the like have their own methods.</summary>
     /// <param name="schema">The metadata.</param>
     public DocumentBuilder Metadata(MetadataSchema schema)

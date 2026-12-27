@@ -76,10 +76,38 @@ public class AttachTests
     }
 
     [Fact]
+    public void Foreign_xml_gets_messages_that_help()
+    {
+        Assert.Contains("document type declaration", Refused("<!DOCTYPE a [<!ENTITY b SYSTEM \"file:///etc/passwd\">]><a>&b;</a>"));
+        Assert.Contains("document type declaration", Refused("<?xml version=\"1.0\"?>\n<!DOCTYPE a><a/>"));
+        Assert.DoesNotContain("document type declaration", Refused("<a><b></a>"));
+
+        // Whatever is in the file, the message can be read and logged.
+        Assert.InRange(Refused(Encoding.UTF8.GetString(WithProfile(new string('p', 5_000_000)))).Length, 100, 1000);
+        Assert.InRange(Refused($"<{new string('r', 5_000_000)}/>").Length, 50, 1000);
+        Assert.InRange(Refused($"<{new string('r', 100_000)}></b>").Length, 50, 1000);
+
+        // Some programs write all texts like this.
+        using var pdf = Create(doc => doc.AttachInvoiceXml(WithProfile($"<![CDATA[{Basic}]]>")));
+        Assert.Equal("BASIC", Metadata(pdf).Level);
+        using var divided = Create(doc => doc.AttachInvoiceXml(WithProfile($"{Basic[..20]}<!-- x --><![CDATA[{Basic[20..]}]]>")));
+        Assert.Equal("BASIC", Metadata(divided).Level);
+
+        static string Refused(string xml) => Assert.Throws<InvoiceException>(() => Create(doc => doc.AttachInvoiceXml(Encoding.UTF8.GetBytes(xml)))).Message;
+    }
+
+    [Fact]
     public void Only_one_invoice_per_document()
     {
-        Assert.Throws<DocumentException>(() => Create(doc => doc.AttachInvoice(EInvoiceSamples.German()).AttachInvoice(EInvoiceSamples.French(3))));
-        Assert.Throws<DocumentException>(() => Create(doc => doc.AttachInvoice(EInvoiceSamples.German()).AttachInvoiceXml(WithProfile(XRechnung))));
+        AssertRefused("factur-x.xml", doc => doc.AttachInvoice(EInvoiceSamples.German()).AttachInvoice(EInvoiceSamples.French(3)));
+        AssertRefused("factur-x.xml", doc => doc.AttachInvoice(EInvoiceSamples.German()).AttachInvoiceXml(WithProfile(XRechnung)));
+        AssertRefused("xrechnung.xml", doc => doc.AttachInvoiceXml(WithProfile(XRechnung)).AttachInvoice(EInvoiceSamples.German()));
+
+        static void AssertRefused(string first, Action<DocumentBuilder> build)
+        {
+            var message = Assert.Throws<DocumentException>(() => Create(build)).Message;
+            Assert.All(["already contains an invoice", first], part => Assert.Contains(part, message));
+        }
     }
 
     [Fact]

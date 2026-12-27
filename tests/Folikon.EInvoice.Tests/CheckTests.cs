@@ -94,6 +94,16 @@ public class CheckTests
         Assert.Empty((small with { Seller = small.Seller with { Number = small.Seller.TaxNumber } }).Check());
     }
 
+    /// <summary>The number is the title of the document and stands in many places that have one line.</summary>
+    [Theory, InlineData("1\n2"), InlineData("1\r\n2"), InlineData("1\u20282")]
+    public void A_line_break_in_the_number_is_an_error(string number)
+    {
+        var error = Assert.Single((Example with { Number = number }).Check());
+        Assert.Equal(("FOL103", false), (error.Code, error.IsWarning));
+        Assert.Contains("Number ", error.Message);
+        Assert.Contains("line break", error.Message);
+    }
+
     [Fact]
     public void Accounts_without_an_iban_are_not_called_a_typing_mistake()
     {

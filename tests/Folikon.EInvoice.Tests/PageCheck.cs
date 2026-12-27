@@ -54,6 +54,8 @@ internal static class PageCheck
                 "DateTimeString" => formats.Date(DateOnly.ParseExact(element.Value, "yyyyMMdd", CultureInfo.InvariantCulture)),
                 "ChargeAmount" => formats.Money(number, invoice.Currency, Math.Max(formats.Decimals(invoice.Currency), Decimals(number))),
                 "TotalPrepaidAmount" => formats.Money(-number, invoice.Currency),
+                // The page calls it a credit, which needs no sign.
+                "DuePayableAmount" when number < 0 && invoice.Kind == InvoiceKind.Invoice => formats.Money(-number, invoice.Currency),
                 "ActualAmount" when path.StartsWith("SpecifiedTradeAllowanceCharge", StringComparison.Ordinal) && element.Parent.Parent!.Name.LocalName == "ApplicableHeaderTradeSettlement" =>
                     formats.Money(element.Parent.Elements().First().Value.Trim() == "false" ? -number : number, invoice.Currency),
                 "CalculationPercent" or "RateApplicablePercent" => formats.Percent(number / 100),

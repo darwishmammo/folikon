@@ -42,13 +42,13 @@ internal sealed class StackBlock : Block
             var child = this[i];
             if (child is PageBreakBlock)
             {
-                if (placed.Count == 0 && space.IsFresh) continue;
+                if (placed.Count == 0 && space.IsAtTop) continue;
                 while (i < Count && this[i] is PageBreakBlock) i++;
                 return new(new Stack(placed, y), i < Count ? RestFrom(i) : null);
             }
 
             var gap = placed.Count == 0 ? 0 : Math.Max(spaceAfter, child.SpaceBefore);
-            var room = new Space(space.Width, Math.Max(0, space.Height - y - gap), space.IsFresh && placed.Count == 0);
+            var room = new Space(space.Width, Math.Max(0, space.Height - y - gap), space.IsFresh && placed.Count == 0) { IsAtTop = space.IsAtTop && placed.Count == 0 };
             var (part, rest) = context.Outline(child.Place(room, context), space.Width);
             // A heading is not divided if it can stand on the next page as a whole.
             if (part is not null && rest is not null && child.StaysWithNext && !room.IsFresh) part = null;
@@ -64,7 +64,7 @@ internal sealed class StackBlock : Block
 
             // Empty paragraphs and the like leave no trace, not even the space around them.
             if (part.Height == 0 && rest is null) continue;
-            if (!child.StaysWithNext) chain = child is SpacerBlock ? chain : null;
+            if (!child.StaysWithNext) chain = child is SpacerBlock or LineBlock ? chain : null;
             else chain ??= (i, placed.Count, y);
             placed.Add((part, y + gap));
             y += gap + part.Height;

@@ -29,13 +29,18 @@ internal sealed class PageCanvas
     private readonly double _height;
     private readonly int _pageIndex;
 
+    /// <summary>True for a <see cref="LaterDrawing"/>. The page already says that all of it is decoration.</summary>
+    private readonly bool _isLater;
+    private int _places;
+
     /// <param name="document">The document.</param>
     /// <param name="content">Receives what is drawn. It is empty.</param>
     /// <param name="pageIndex">The number of the page, from 0.</param>
     /// <param name="width">The width in points.</param>
     /// <param name="height">The height in points.</param>
-    internal PageCanvas(DocumentWriter document, PdfOutput content, int pageIndex, double width, double height) =>
-        (_document, _content, _pageIndex, Width, _height) = (document, content, pageIndex, width, height);
+    /// <param name="isLater">True if the page is already sent, and this is a place on it.</param>
+    internal PageCanvas(DocumentWriter document, PdfOutput content, int pageIndex, double width, double height, bool isLater = false) =>
+        (_document, _content, _pageIndex, Width, _height, _isLater) = (document, content, pageIndex, width, height, isLater);
 
     /// <summary>An area that leads somewhere, without its number, which only is known when the page is finished.</summary>
     internal readonly record struct LinkArea(PdfReference Reference, StructureElement Element, PdfDictionary Annotation);
@@ -76,7 +81,28 @@ internal sealed class PageCanvas
         if (IsRepeated) BeginDecoration();
         else BeginContent(element);
         WriteText(x, y, size, color, text);
-        Operator("EMC"u8);
+        End();
+    }
+
+    /// <summary>
+    /// Keeps a place for decoration that is only known when all pages are there. It covers the whole page.
+    /// </summary>
+    /// <param name="kind">What it will be.</param>
+    public LaterDrawing ReserveDecoration(DecorationKind kind)
+    {
+        CheckNotFinished();
+        if (_isLater) throw new InvalidOperationException("A place that is drawn later cannot contain another one.");
+        var place = new LaterDrawing(_document.ReserveObject(), _pageIndex, Width, Height, kind);
+        var name = $"L{++_places}";
+        _images[name] = place.Reference;
+        (var before, Decoration) = (Decoration, kind);
+        BeginDecoration();
+        _content.WriteName(name);
+        Operator("Do"u8);
+        End();
+        Decoration = before;
+        _document.AddLater(place);
+        return place;
     }
 
     /// <summary>Draws an image or a vector picture. Without a figure it is decoration, which screen readers skip.</summary>
@@ -116,7 +142,7 @@ internal sealed class PageCanvas
         _content.WriteName(name);
         Operator("Do"u8);
         Operator("Q"u8);
-        Operator("EMC"u8);
+        End();
     }
 
     /// <summary>Draws text that screen readers skip, such as page numbers.</summary>
@@ -126,7 +152,7 @@ internal sealed class PageCanvas
         var text = Prepare(x, y, size, run);
         BeginDecoration();
         WriteText(x, y, size, color, text);
-        Operator("EMC"u8);
+        End();
     }
 
     /// <summary>Fills a rectangle, for lines and backgrounds. Screen readers skip it.</summary>
@@ -140,7 +166,7 @@ internal sealed class PageCanvas
         SetColor(color);
         Operator("re"u8, x, _height - y - height, width, height);
         Operator("f"u8);
-        Operator("EMC"u8);
+        End();
     }
 
     /// <summary>
@@ -162,6 +188,7 @@ internal sealed class PageCanvas
         PdfString.CheckSize(description, "description of a link");
         if (target is LinkTarget.Web web) PdfString.CheckSize(LinkTarget.ToAscii(web.Uri), "address of a link");
         if (IsRepeated) return;
+        if (_isLater) throw new InvalidOperationException($"Page {_pageIndex + 1} is already sent, so it cannot get another link.");
 
         var annotation = new PdfDictionary
         {
@@ -197,6 +224,7 @@ internal sealed class PageCanvas
 
     private void BeginContent(StructureElement element)
     {
+        if (_isLater) throw new InvalidOperationException($"Page {_pageIndex + 1} is already sent, so only decoration can be drawn there. This is content with a meaning.");
         var id = _contentOwners.Count;
         _content.WriteName(element.Tag);
         _content.WriteToken("<<"u8);
@@ -208,8 +236,15 @@ internal sealed class PageCanvas
         element.AddContent(_pageIndex, id);
     }
 
+    /// <summary>Ends what <see cref="BeginContent"/> or <see cref="BeginDecoration"/> began.</summary>
+    private void End()
+    {
+        if (!_isLater) Operator("EMC"u8);
+    }
+
     private void BeginDecoration()
     {
+        if (_isLater) return;
         _content.WriteName("Artifact");
         if (Decoration == DecorationKind.Layout)
         {

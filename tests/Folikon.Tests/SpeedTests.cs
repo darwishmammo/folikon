@@ -8,7 +8,7 @@ namespace Folikon.Tests;
 public class SpeedTests
 {
     // Measured in a Debug build, which needs more than Release, plus 10 percent.
-    private const double MostForInvoice = 1.09e6, MostForRow = 83e3, MostThatStays = 18e6;
+    private const double MostForInvoice = 0.94e6, MostForRow = 61e3, MostThatStays = 18e6;
 
     [Fact]
     public void A_one_page_invoice_needs_little_memory() => AssertAtMost(MostForInvoice, Allocated(10));

@@ -35,6 +35,62 @@ public class DocumentLayoutTests
         Assert.Equal(20 + Style.Extent().Below, pdf.Pdf.GetPage(1).Letters[^1].StartBaseLine.Y, 2);
     }
 
+    /// <summary>Laying out everything twice, only to know the total, would cost a fifth of the time.</summary>
+    [Fact]
+    public void Page_totals_do_not_need_a_second_layout()
+    {
+        var placed = 0;
+        var blocks = Enumerable.Range(0, 1000).Select(i => new CountingBlock(() => placed++)).ToList();
+        using var pdf = Write(new StackBlock(blocks), Page with { Footer = PageNumbers() });
+        Assert.EndsWith($"Seite 1 von {pdf.Pdf.NumberOfPages}", pdf.Pdf.GetPage(1).Text);
+        // A block that does not fit is tried again on the next page.
+        Assert.InRange(placed, 1000, 1000 + pdf.Pdf.NumberOfPages);
+    }
+
+    private sealed class CountingBlock(Action placed) : Block
+    {
+        public override string Description => "a block that counts";
+
+        public override WidthNeeds MeasureWidth(LayoutContext context) => default;
+
+        public override Placement Place(Space space, LayoutContext context)
+        {
+            placed();
+            return space.HasRoomFor(20) ? new(new EmptyFragment(20), null) : new(null, this);
+        }
+
+        public override void AddStructure(StructureElement parent) { }
+    }
+
+    [Theory, InlineData(9), InlineData(10), InlineData(99), InlineData(100), InlineData(1000)]
+    public void Page_totals_are_right_in_every_place(int pages)
+    {
+        ParagraphBlock Numbers(HorizontalAlignment alignment) => new([new TextInline("Seite ", Style), new PageNumberInline(Style), new TextInline(" von ", Style), new PageCountInline(Style)], alignment);
+        foreach (var alignment in Enum.GetValues<HorizontalAlignment>())
+        {
+            var header = new StackBlock([Paragraph("Bericht"), Numbers(alignment)]);
+            var (first, other) = (Page with { Header = header, Footer = Numbers(alignment), FirstHeader = Paragraph("Titel") }, Page with { Width = 400, Footer = Numbers(alignment) });
+            var body = new StackBlock([.. Enumerable.Range(0, pages - 1).SelectMany(i => new Block[] { Paragraph($"{i}"), new PageBreakBlock() })]);
+            using var pdf = Write([new(body, first), new(Paragraph("Ende"), other)]);
+
+            Assert.Equal(pages, pdf.Pdf.NumberOfPages);
+            foreach (var page in pdf.Pdf.GetPages())
+            {
+                var expected = $"Seite {page.Number} von {pages}";
+                var lines = page.Letters.GroupBy(l => Math.Round(l.StartBaseLine.Y, 2)).Where(g => string.Concat(g.Select(l => l.Value)) == expected).ToList();
+                // The last page belongs to another section, and the first one has another header.
+                Assert.Equal(page.Number == 1 || page.Number == pages ? 1 : 2, lines.Count);
+                foreach (var line in lines)
+                {
+                    var (left, right) = (line.First().StartBaseLine.X, line.Last().EndBaseLine.X);
+                    var actual = alignment switch { HorizontalAlignment.Left => left - 20, HorizontalAlignment.Right => page.Width - 20 - right, _ => (left + right - page.Width) / 2 };
+                    Assert.Equal(0, actual, 0.05);
+                }
+                Assert.Equal(20 + Style.Extent().Below, lines.Min(l => l.Key), 0.02);
+            }
+        }
+    }
+
     [Fact]
     public void Counts_again_if_the_total_makes_a_footer_taller()
     {
@@ -197,6 +253,13 @@ public class DocumentLayoutTests
     }
 
     private static PdfInspector Write(Block body, PageTemplate template) => new(Bytes(body, template));
+
+    private static PdfInspector Write(IReadOnlyList<Section> sections)
+    {
+        var stream = new MemoryStream();
+        new DocumentLayout(sections, Context()).Write(new DocumentWriter(stream, SampleDocuments.Properties("Totals", "de-DE")));
+        return new(stream.ToArray());
+    }
 
     /// <summary>Needs one page more if the total is even, so no total is ever right.</summary>
     private sealed class Restless : Block

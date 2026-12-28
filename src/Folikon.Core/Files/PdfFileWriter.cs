@@ -46,6 +46,9 @@ internal sealed class PdfFileWriter
     public PdfReference AddCompressed(PdfDictionary dictionary, ReadOnlyMemory<byte> data) =>
         Add(Compress(dictionary, data.Span));
 
+    public void WriteCompressed(PdfReference reference, PdfDictionary dictionary, ReadOnlyMemory<byte> data) =>
+        Write(reference, Compress(dictionary, data.Span));
+
     public void Write(PdfReference reference, PdfObject value)
     {
         if (_finished) throw new InvalidOperationException("The file is already finished.");

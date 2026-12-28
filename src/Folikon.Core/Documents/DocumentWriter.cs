@@ -24,8 +24,11 @@ internal sealed class DocumentWriter
     private readonly DocumentProperties _properties;
     private readonly PdfOutput _output = new();
 
-    /// <summary>What is on the current page. The memory is used again for the next one.</summary>
-    private readonly PdfOutput _content = new();
+    /// <summary>What is on the current page, and in a place that is drawn later. The memory is used again for the next one.</summary>
+    private readonly PdfOutput _content = new(), _laterContent = new();
+
+    /// <summary>The places that are not drawn yet.</summary>
+    private readonly HashSet<LaterDrawing> _waiting = [];
     private readonly PdfFileWriter _file;
     private readonly PdfReference _pageTree;
     private readonly List<PdfReference> _pages = [];
@@ -87,6 +90,28 @@ internal sealed class DocumentWriter
         (_outline, _isOutlineOpen) = (entries, isOpen);
     }
 
+    /// <summary>Draws decoration into a place of any page. This is possible once for each place, until the document is finished.</summary>
+    public void Draw(LaterDrawing place, Action<PageCanvas> draw)
+    {
+        CheckNotFinished();
+        if (!_waiting.Remove(place)) throw new InvalidOperationException($"The place on page {place.PageIndex + 1} is already drawn, or it belongs to another document.");
+        _laterContent.Clear();
+        var canvas = new PageCanvas(this, _laterContent, place.PageIndex, place.Width, place.Height, isLater: true) { Decoration = place.Kind };
+        draw(canvas);
+        canvas.IsFinished = true;
+        var form = new PdfDictionary
+        {
+            ["Type"] = new PdfName("XObject"),
+            ["Subtype"] = new PdfName("Form"),
+            ["BBox"] = new PdfArray(new PdfInteger(0), new PdfInteger(0), new PdfReal(place.Width), new PdfReal(place.Height)),
+            ["Resources"] = ResourcesOf(canvas),
+        };
+        if (canvas.HasTransparency) form["Group"] = PictureForm.TransparencyGroup();
+        _file.WriteCompressed(place.Reference, form, _laterContent.Written);
+    }
+
+    internal void AddLater(LaterDrawing place) => _waiting.Add(place);
+
     internal PdfReference ReserveObject() => _file.Reserve();
 
     internal (string Name, PdfReference Reference) FindImage(RasterImage image) => _images.Find(image);
@@ -146,21 +171,12 @@ internal sealed class DocumentWriter
         if (_page is not { } canvas) return;
         canvas.IsFinished = true;
 
-        var fonts = new PdfDictionary();
-        foreach (var (name, reference) in canvas.Fonts) fonts[name] = reference;
-        var resources = new PdfDictionary { ["Font"] = fonts };
-        if (canvas.Images.Count > 0)
-        {
-            var images = new PdfDictionary();
-            foreach (var (name, reference) in canvas.Images) images[name] = reference;
-            resources["XObject"] = images;
-        }
         var page = new PdfDictionary
         {
             ["Type"] = new PdfName("Page"),
             ["Parent"] = _pageTree,
             ["MediaBox"] = new PdfArray(new PdfInteger(0), new PdfInteger(0), new PdfReal(canvas.Width), new PdfReal(canvas.Height)),
-            ["Resources"] = resources,
+            ["Resources"] = ResourcesOf(canvas),
             ["Contents"] = _file.AddCompressed(new PdfDictionary(), _content.Written),
         };
         _content.Clear();
@@ -188,12 +204,25 @@ internal sealed class DocumentWriter
         }
     }
 
+    private static PdfDictionary ResourcesOf(PageCanvas canvas)
+    {
+        var fonts = new PdfDictionary();
+        foreach (var (name, reference) in canvas.Fonts) fonts[name] = reference;
+        var resources = new PdfDictionary { ["Font"] = fonts };
+        if (canvas.Images.Count == 0) return resources;
+        var images = new PdfDictionary();
+        foreach (var (name, reference) in canvas.Images) images[name] = reference;
+        resources["XObject"] = images;
+        return resources;
+    }
+
     /// <summary>Writes everything after the pages. Returns now and then, so that the caller can send what is ready.</summary>
     private IEnumerable<int> WriteEnd()
     {
         CheckNotFinished();
         EndPage();
         if (_pages.Count == 0) throw new DocumentException("The document has no pages. Add some content before saving it.");
+        if (_waiting.Count > 0) throw new InvalidOperationException($"A place on page {_waiting.Min(p => p.PageIndex) + 1} was reserved, but nothing was drawn there.");
         Root.Check();
         CheckDestinations();
         _finished = true;

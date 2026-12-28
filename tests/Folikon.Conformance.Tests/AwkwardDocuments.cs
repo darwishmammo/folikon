@@ -55,6 +55,16 @@ internal static class AwkwardDocuments
         ["empty-page"] = s => Write(s, DefaultFonts.Regular),
         ["heading-levels"] = s => Write(s, DefaultFonts.Regular, [.. "1231233456121".Select(level => (StructureType.Heading1 + (level - '1'), $"Level {level}"))]),
         ["images"] = WriteImages,
+        ["later-totals"] = s => Pdf.Create(doc =>
+        {
+            // The number of pages is filled in at the end, together with a picture that is partly transparent.
+            var logo = ImageSource.FromBytes(System.Text.Encoding.UTF8.GetBytes("<svg viewBox='0 0 40 10' xmlns='http://www.w3.org/2000/svg'><g opacity='.5'><rect width='30' height='8'/><circle r='9' fill='red'/></g><text y='9' font-size='9'>Logo</text></svg>"));
+            doc.Title("Totals").Culture("en-GB").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero));
+            doc.FirstPageHeader(h => h.Paragraph("Cover")).Header(h => h.Row(r => { r.Item(c => c.DecorativeImage(logo).Width(40.Pt)); r.Item(c => c.PageNumbers("{0} of {1}").AlignRight()); })).Footer(f => { f.Line(); f.PageNumbers("Page {0} of {1}").AlignCenter(); });
+            for (var i = 0; i < 60; i++) { doc.Paragraph($"Page {i}"); doc.PageBreak(); }
+            doc.Section(p => { p.Page(PageSize.A5.Landscape()).Footer(f => f.Table([1], t => t.Column("Total", _ => "x"))); for (var i = 0; i < 20; i++) { p.Paragraph($"{i}"); p.PageBreak(); } });
+            doc.Section(p => { p.Header(h => h.PageNumbers("{1}")); for (var i = 0; i < 20; i++) { p.Paragraph($"{i}"); p.PageBreak(); } });
+        }).Save(s),
         ["languages"] = WriteLanguages,
         ["links-and-lists"] = WriteLinksAndLists,
         ["links-in-text"] = s => Pdf.Create(doc =>

@@ -1,4 +1,5 @@
 using Folikon.Core.Tests;
+using UglyToad.PdfPig.Tokens;
 using static Folikon.Tests.DocumentTests;
 
 namespace Folikon.Tests;
@@ -217,6 +218,19 @@ public class TableTests
         Assert.Equal("Row", pdf.Name(table, "K/1/K/0/K/0/A/Scope"));
         Assert.Equal(2, pdf.Number(table, "K/0/K/0/K/1/A/ColSpan"));
         Assert.Equal("Row", pdf.Name(table, "K/2/K/0/K/0/A/Scope"));
+    }
+
+    /// <summary>PAC warns about a table body without a table head. PDF allows both, so there is no reason to keep it.</summary>
+    [Fact]
+    public void A_table_with_row_headers_only_has_its_rows_directly()
+    {
+        using var pdf = Create(doc => doc.Table(t =>
+        {
+            t.Row(r => { r.Cell("Net").RowHeader(); r.Cell("1"); });
+            t.TotalRow(r => { r.Cell("Total"); r.Cell("2"); });
+        }));
+        Assert.Equal(["TR", "TR"], Children(pdf, "StructTreeRoot/K").Select(t => pdf.Get<ArrayToken>(t, "K").Data.Select(r => pdf.Name(r, "S"))).Single());
+        Assert.Equal("Net1Total2", pdf.Pdf.GetPage(1).Text);
     }
 
     /// <summary>PDF/UA asks for the same number of columns in each row, and a row that is covered from above would have none.</summary>

@@ -251,9 +251,57 @@ public class DesignTests
         Assert.Equal("Alternative", pdf.Name(pdf.Catalog, "AF/0/AFRelationship"));
 
         // Screen readers skip the footer, so the sender has to be in the document as well.
-        var tagged = PageCheck.Squeeze(string.Concat(pdf.Pdf.GetPage(1).GetMarkedContents().Where(m => m.Tag != "Artifact" && !m.IsArtifact).SelectMany(m => m.Letters).Select(l => l.Value)));
-        Assert.All(["Muster Werkzeug GmbH", "Industriestraße 12", "50667 Köln", "DE123456789"], t => Assert.Contains(PageCheck.Squeeze(t), tagged));
+        Assert.All(["Muster Werkzeug GmbH", "Industriestraße 12", "50667 Köln", "DE123456789"], t => Assert.Contains(PageCheck.Squeeze(t), ReadAloud(pdf)));
     }
+
+    /// <summary>The law wants some of this on the invoice, and somebody who cannot see it needs the telephone number most.</summary>
+    [Fact]
+    public void Nothing_is_only_in_the_footer()
+    {
+        using var pdf = new PdfInspector(EInvoiceSamples.Everything().ToPdf(Fixed with { Website = "www.verkaeufer.example" }).ToArray());
+        var text = ReadAloud(pdf);
+        Assert.All(["Vorstand: Bo Meier", "Amtsgericht Hamburg", "22/815/08154", "DE-HRB-98765", "Buchhaltung", "+49 40 555 0199", "fragen@verkaeufer.example", "www.verkaeufer.example"], t => Assert.Contains(PageCheck.Squeeze(t), text));
+        // At the end, so that nobody has to listen to it before the amounts.
+        Assert.True(text.IndexOf("22/815/08154", StringComparison.Ordinal) > text.LastIndexOf("SEK", StringComparison.Ordinal));
+    }
+
+    /// <summary>A last page with nothing but the small line about the sender would look like a mistake.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public void The_sender_is_never_alone_on_the_last_page(bool hasNotes)
+    {
+        var invoice = EInvoiceSamples.German();
+        for (var lines = 8; lines < 40; lines++)
+        {
+            using var pdf = new PdfInspector((invoice with { Lines = [.. Enumerable.Repeat(invoice.Lines[1], lines)], Notes = hasNotes ? [new("Vielen Dank für Ihren Auftrag.")] : [] }).ToPdf(Fixed).ToArray());
+            var last = PageCheck.Squeeze(string.Concat(pdf.Pdf.GetPages().Last().GetMarkedContents().Where(m => m.Tag != "Artifact" && !m.IsArtifact).SelectMany(m => m.Letters).Select(l => l.Value)));
+            Assert.Contains("rechnung@muster.example", last);
+            Assert.Contains(hasNotes ? "VielenDank" : "Gesamt", last);
+        }
+        // A note can be longer than a page.
+        using var terms = new PdfInspector((invoice with { Notes = [new(string.Concat(Enumerable.Repeat("Es gelten unsere Bedingungen. ", 500)))] }).ToPdf(Fixed).ToArray());
+        Assert.Contains("Bedingungen.Geschäftsführung", ReadAloud(terms));
+    }
+
+    [Fact]
+    public void Addresses_are_links_if_they_are_addresses()
+    {
+        var invoice = EInvoiceSamples.Everything();
+        Assert.Equal(["https://www.verkaeufer.example", "mailto:einkauf@kaeufer.example", "mailto:fragen@verkaeufer.example"], Links(invoice, "www.verkaeufer.example"));
+        Assert.Equal(["https://verkaeufer.example/shop?a=1"], Links(invoice with { Seller = invoice.Seller with { Email = null }, Buyer = invoice.Buyer with { Email = null } }, "https://verkaeufer.example/shop?a=1"));
+        // People write all kinds of things into these fields. A stranger must not be able to add a hidden receiver.
+        foreach (var text in new[] { "nur Fax", "a@b.example?bcc=c@d.example", "a@b.example, c@d.example", "@", "a@b", "javascript:alert(1)", "http://", "..", "a@..", "a@b.example\nc@d.example" })
+            Assert.Empty(Links(invoice with { Seller = invoice.Seller with { Email = text }, Buyer = invoice.Buyer with { Email = text } }, text));
+
+        static List<string> Links(Invoice invoice, string website)
+        {
+            using var pdf = new PdfInspector(invoice.ToPdf(Fixed with { Website = website }).ToArray());
+            return [.. pdf.Pdf.GetPages().SelectMany(p => p.GetHyperlinks()).Select(l => l.Uri).Distinct().Order(StringComparer.Ordinal)];
+        }
+    }
+
+    /// <summary>All text that screen readers find, in the order of the pages, without any spaces.</summary>
+    private static string ReadAloud(PdfInspector pdf) =>
+        PageCheck.Squeeze(string.Concat(pdf.Pdf.GetPages().SelectMany(p => p.GetMarkedContents()).Where(m => m.Tag != "Artifact" && !m.IsArtifact).SelectMany(m => m.Letters).Select(l => l.Value)));
 
     [Fact]
     public void The_example_in_the_readme_works()

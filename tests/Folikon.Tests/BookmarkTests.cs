@@ -55,14 +55,15 @@ public class BookmarkTests
     }
 
     [Fact]
-    public void One_heading_alone_gives_no_bookmarks()
+    public void One_heading_is_enough_for_bookmarks()
     {
-        using var pdf = Create(doc => { doc.Heading("Invoice"); doc.Heading(" "); doc.Paragraph("Text"); });
-        Assert.False(pdf.Catalog.Data.ContainsKey("Outlines"));
-        Assert.False(pdf.Catalog.Data.ContainsKey("Names"));
-        // Headings in headers and footers are on every page, and lead nowhere.
-        using var header = Create(doc => { doc.Header(h => h.Heading("Company")); doc.Heading("Invoice"); });
-        Assert.False(header.Catalog.Data.ContainsKey("Outlines"));
+        // Checkers such as PAC ask for bookmarks as soon as there is a heading. Headings in headers and footers are on every page, and lead nowhere.
+        using var pdf = Create(doc => { doc.Header(h => h.Heading("Company")); doc.Heading("Invoice"); doc.Heading(" "); doc.Paragraph("Text"); });
+        Assert.True(pdf.Pdf.TryGetBookmarks(out var bookmarks));
+        Assert.Equal(["Invoice"], bookmarks.Roots.Select(r => r.Title));
+        using var none = Create(doc => doc.Paragraph("Text"));
+        Assert.False(none.Catalog.Data.ContainsKey("Outlines"));
+        Assert.False(none.Catalog.Data.ContainsKey("Names"));
     }
 
     [Fact]

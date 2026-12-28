@@ -1,10 +1,12 @@
+using System.Text.RegularExpressions;
+
 namespace Folikon.EInvoice.Design;
 
 /// <summary>
 /// The ready-made design. It is made for reading on a screen: what to pay, until when and to which account is visible
 /// at once. Everything that is in the data also has a place here, because the specification asks for it.
 /// </summary>
-internal sealed class ModernDesign
+internal sealed partial class ModernDesign
 {
     private const double TextSize = 9.5, SmallSize = 8, PaymentSize = 8.5, FooterSize = 7, TitleSize = 26, CardSize = 15, TotalSize = 12, SmallestSize = 7, TotalsWidth = 200, Spacing = 8;
     private const char NoBreakSpace = '\u00A0';
@@ -70,7 +72,7 @@ internal sealed class ModernDesign
         if (_design.Created is { } created) doc.Created(created);
         doc.AttachInvoice(_invoice, _design.Relationship);
         // All distances are given where they belong, so the theme adds none.
-        doc.Theme(new Theme { Font = _design.Font, Fallbacks = _design.Fallbacks, TextSize = TextSize, ParagraphSpacing = 0, Accent = _accentText, TableHeader = White, StrongLines = _accentText, Lines = Hairline });
+        doc.Theme(new Theme { Font = _design.Font, Fallbacks = _design.Fallbacks, TextSize = TextSize, ParagraphSpacing = 0, Accent = _accentText, Links = _accentText, TableHeader = White, StrongLines = _accentText, Lines = Hairline });
         if (_design.ReplacesMissingCharacters) doc.ReplaceMissingCharacters();
         doc.Margins(top: 16.Mm, right: 18.Mm, bottom: 11.Mm, left: 18.Mm);
         doc.FirstPageHeader(_ => { });
@@ -146,7 +148,8 @@ internal sealed class ModernDesign
                     var line = c.Paragraph(Labels.Fill(_labels.VatId, vatId));
                     if (vatId.Length <= LongestVatId) line.NoWrap();
                 }
-                Lines(c, [CompanyNumber(buyer.CompanyId), buyer.Phone, buyer.Email]);
+                Lines(c, [CompanyNumber(buyer.CompanyId), buyer.Phone]);
+                if (buyer.Email is { } email) c.Paragraph(p => AddWithLink(p, email));
                 if (_invoice.DeliveryPlace is not { } place) return;
                 c.Space(Spacing);
                 Label(c, _labels.DeliverTo);
@@ -261,6 +264,7 @@ internal sealed class ModernDesign
             k.Space(Spacing);
             k.Paragraph(SignOf(reason) is { } sign ? $"{sign}{NoBreakSpace}{reason}" : reason);
         }
+        if (!Notes.Any()) AddSender(k, Spacing);
     });
 
     /// <summary>What connects a line with the reason why it has no VAT. With only one reason, nothing is needed.</summary>
@@ -342,14 +346,59 @@ internal sealed class ModernDesign
         }
     }
 
+    private IEnumerable<InvoiceNote> Notes => FrenchDetails.AllNotes(_invoice, _payment);
+
     private void AddNotes(DocumentBuilder doc)
     {
-        foreach (var note in FrenchDetails.AllNotes(_invoice, _payment))
+        ParagraphBuilder? last = null;
+        foreach (var note in Notes)
         {
             doc.Space(Spacing);
-            doc.Paragraph(note.Text);
+            last = doc.Paragraph(note.Text);
         }
+        if (last is null) return;
+        last.SpaceAfter(Spacing).KeepWithNext();
+        AddSender(doc, spaceBefore: 0);
     }
+
+    /// <summary>
+    /// Screen readers skip the footer. What is only there comes here once more: at the end, so that nobody has to listen to it
+    /// before the amounts. It stays with what is before it, because a page with nothing else would look like a mistake.
+    /// </summary>
+    private void AddSender(ContainerBuilder c, double spaceBefore)
+    {
+        var seller = _invoice.Seller;
+        string?[] all = [.. (seller.LegalInformation ?? "").ReplaceLineEndings("\n").Split('\n'), Filled(_labels.TaxNumber, seller.TaxNumber), CompanyNumber(seller.CompanyId), seller.ContactName, seller.Phone, seller.Email, _design.Website];
+        var parts = all.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!).ToList();
+        if (parts.Count == 0) return;
+        c.Space(spaceBefore);
+        c.Paragraph(p =>
+        {
+            foreach (var (i, part) in parts.Index())
+            {
+                if (i > 0) p.Text(" · ");
+                AddWithLink(p, part);
+            }
+        }).Size(FooterSize).Color(Grey);
+    }
+
+    /// <summary>Adds a text, and a link if it is an e-mail address or a website. Any text can be in these fields.</summary>
+    private static void AddWithLink(TextBuilder p, string text)
+    {
+        p.Text(text);
+        var address = MailAddress().IsMatch(text) ? "mailto:" + text : !WebAddress().IsMatch(text) ? null : text.Contains("://", StringComparison.Ordinal) ? text : "https://" + text;
+        if (address is null) return;
+        try { p.Link(address); }
+        // It only looked like one.
+        catch (DocumentException) { }
+    }
+
+    /// <summary>One address, without the signs that would add other receivers or a text.</summary>
+    [GeneratedRegex(@"^[^\s@?&%#,;:/<>""\\]+@[^\s@?&%#,;:/<>""\\.]+(\.[^\s@?&%#,;:/<>""\\.]+)+\z")]
+    private static partial Regex MailAddress();
+
+    [GeneratedRegex(@"^(https?://)?[^\s@?&%#,;:/<>""\\.]+(\.[^\s@?&%#,;:/<>""\\.]+)+(/[^\s<>""\\]*)?\z", RegexOptions.IgnoreCase)]
+    private static partial Regex WebAddress();
 
     private void AddFooter(ContainerBuilder footer)
     {

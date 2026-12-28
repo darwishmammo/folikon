@@ -42,7 +42,8 @@ public class ExampleTests
         var folder = TestDirectory.Create();
         OwnInvoiceDesignExample.Create(folder);
         using var pdf = Reader.Open(Path.Combine(folder, "own-invoice.pdf"));
-        var page = Plain(string.Concat(Assert.Single(pdf.GetPages()).Letters.Select(l => l.Value)));
+        // Without the footer, which screen readers skip.
+        var page = Plain(string.Concat(Assert.Single(pdf.GetPages()).GetMarkedContents().Where(m => m.Tag != "Artifact" && !m.IsArtifact).SelectMany(m => m.Letters).Select(l => l.Value)));
 
         var (invoice, totals) = (OwnInvoiceDesignExample.Invoice, OwnInvoiceDesignExample.Invoice.GetTotals());
         decimal[] amounts = [.. totals.Lines.SelectMany(l => new[] { l.Line.UnitPrice, l.Net }.Concat(l.Discounts.Select(d => d.Amount))), .. totals.VatAmounts.SelectMany(v => new[] { v.Base, v.Amount }), totals.Net, totals.Gross, totals.Prepaid, totals.Due];

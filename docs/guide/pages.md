@@ -26,6 +26,9 @@ They can contain everything except tables of contents and page breaks, and take 
 `FirstPageHeader` replaces the header on the first page, for example by a letterhead. `PageNumbers` can also stand in
 the document itself.
 
+Screen readers skip headers and footers, as the standard demands, because nobody wants to hear them on every page. So whatever
+matters, such as a telephone number, must be in the document as well.
+
 ## Columns, boxes and lines
 
 ```csharp
@@ -80,7 +83,7 @@ stay as they are. Page numbers continue.
 before it instead, as in many French books. `levels: 2` leaves out deeper headings. The numbers are always right, also if
 the contents need several pages.
 
-Every document with at least two headings has bookmarks, which readers show next to the pages. The panel opens by itself if
+Every document with headings has bookmarks, which readers show next to the pages. The panel opens by itself if
 there is a table of contents. `NoBookmarks` leaves them out.
 
 ## Backgrounds

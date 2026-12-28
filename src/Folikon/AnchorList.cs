@@ -64,10 +64,10 @@ internal sealed class AnchorList
         }
     }
 
-    /// <summary>The headings as bookmarks. A single one is not worth a panel next to the pages.</summary>
+    /// <summary>The headings as bookmarks. Checkers ask for them as soon as there is one heading.</summary>
     public IReadOnlyList<OutlineEntry> Bookmarks()
     {
-        if (_headings.Count < 2) return [];
+        if (_headings.Count == 0) return [];
         NameHeadings();
         return [.. _headings.Select(h => new OutlineEntry(PdfString.Shorten(h.Text, LongestTitle), h.HeadingLevel, h.Destination!))];
     }

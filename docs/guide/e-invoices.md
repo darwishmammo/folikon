@@ -48,7 +48,8 @@ invoice.SavePdf("invoice.pdf", new InvoiceDesign { Accent = Color.FromHex("#0B6E
 <img src="../../tests/Folikon.Conformance.Tests/Approved/guide-e-invoices.png" alt="An invoice in German with two items, the amount to pay in large type, bank details and totals" width="420">
 
 It has a logo, a colour, your font, and texts in German, French and English (`Culture`). It shows everything that is in the
-data, which the format demands.
+data, which the format demands. The details of the sender are in the footer and once more below the totals, because screen readers
+skip footers.
 
 ## Your own layout
 

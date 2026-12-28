@@ -176,6 +176,14 @@ internal sealed class TableBlock : Block
         {
             if (Header is { HasHeader: false } || Header is null && Body.Count > 0 && !ReadRows(0).HasHeader) throw NotReadable(null);
             var table = parent.AddChild(StructureType.Table);
+            if (Header is null && Body is RowList)
+            {
+                // Checkers warn about a body without a head, so all rows are directly in the table.
+                _elements[Section.Body] = _elements[Section.Footer] = table;
+                AddAllRows();
+                Footer?.AddStructure(table);
+                return;
+            }
             if (Header is not null) Header.AddStructure(_elements[Section.Header] = table.AddChild(StructureType.TableHead));
             _elements[Section.Body] = table.AddChild(StructureType.TableBody);
             // Rows that already exist can contain headings, whose order has to be right from the start.

@@ -48,7 +48,12 @@ public static class StudioDesign
                     c.Paragraph(invoice.Seller.Name).Size(11).Bold().Color(Pale).SpaceAfter(14);
                     c.Heading($"Rechnung {invoice.Number}").Size(24).Color(White).SpaceAfter(0);
                 });
-                r.Fit(c => c.Paragraph($"{Address(invoice.Seller)}\n{invoice.Seller.Email}").Color(Pale).AlignRight());
+                // Screen readers skip the footer, so the tax number is here as well.
+                r.Fit(c =>
+                {
+                    c.Paragraph($"{Address(invoice.Seller)}\nUSt-IdNr. {invoice.Seller.VatId}").Color(Pale).AlignRight().SpaceAfter(0);
+                    if (invoice.Seller.Email is { } email) c.Paragraph(email).Link($"mailto:{email}").Color(Pale).AlignRight();
+                });
             });
             doc.Space(31.Mm);
 

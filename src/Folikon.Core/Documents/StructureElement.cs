@@ -37,21 +37,38 @@ internal enum ListNumbering { None, Disc, Decimal, LowerAlpha, LowerRoman }
 /// <summary>Part of a document's logical structure. Its content is read in the order it was added.</summary>
 internal sealed class StructureElement
 {
+    /// <summary>What all elements of a document share.</summary>
+    private sealed class Shared(string language)
+    {
+        public string Language => language;
+        public HeadingOrder Added { get; } = new();
+
+        /// <summary>Elements that are complete, but not written yet.</summary>
+        public List<StructureElement> Closed { get; } = [];
+    }
+
     // A long table has hundreds of thousands of elements, and most of them contain one thing.
     private readonly List<Item> _items = new(1);
-    private readonly HeadingOrder _added;
+    private readonly Shared _shared;
     private readonly StructureElement? _parent;
-    private readonly string _documentLanguage;
+    private bool _isClosed;
 
-    private StructureElement(StructureType type, HeadingOrder added, StructureElement? parent, string documentLanguage) =>
-        (Type, _added, _parent, _documentLanguage) = (type, added, parent, documentLanguage);
+    private StructureElement(StructureType type, Shared shared, StructureElement? parent) => (Type, _shared, _parent) = (type, shared, parent);
 
-    /// <summary>An element inside this one, or marked content on a page, or the area of a link on a page.</summary>
-    internal readonly record struct Item(StructureElement? Child, int Page, int ContentId, PdfReference? Annotation = null);
+    /// <summary>
+    /// An element inside this one, or marked content on a page, or the area of a link on a page, or an element inside this
+    /// one that is already in the file.
+    /// </summary>
+    internal readonly record struct Item(StructureElement? Child, int Page = 0, int ContentId = 0, PdfReference? Annotation = null, PdfReference? Written = null);
 
     public StructureType Type { get; }
 
     internal IReadOnlyList<Item> Items => _items;
+
+    internal StructureElement? Parent => _parent;
+
+    /// <summary>Where it will be in the file. Set as soon as something refers to it.</summary>
+    internal PdfReference? Reference { get; set; }
 
     /// <summary>A BCP 47 code, if the language differs from the surrounding text.</summary>
     public string? Language
@@ -61,7 +78,7 @@ internal sealed class StructureElement
     }
 
     /// <summary>The language of text in this element, which can come from an element around it or from the document.</summary>
-    internal string EffectiveLanguage => Language ?? _parent?.EffectiveLanguage ?? _documentLanguage;
+    internal string EffectiveLanguage => Language ?? _parent?.EffectiveLanguage ?? _shared.Language;
 
     /// <summary>What a picture shows, for people who cannot see it.</summary>
     public string? Description { get; set; }
@@ -96,23 +113,64 @@ internal sealed class StructureElement
     };
 
     /// <summary>True if both elements were made for the same document.</summary>
-    internal bool IsInSameDocumentAs(StructureElement other) => ReferenceEquals(_added, other._added);
+    internal bool IsInSameDocumentAs(StructureElement other) => ReferenceEquals(_shared, other._shared);
 
-    internal static StructureElement NewDocument(string language = "") => new(StructureType.Document, new(), null, language);
+    internal static StructureElement NewDocument(string language = "") => new(StructureType.Document, new(language), null);
 
     /// <summary>Adds an element at the end of this one. A heading that skips a level is refused.</summary>
     public StructureElement AddChild(StructureType type)
     {
         // Checked right away, because the error then points to the heading and nothing has been sent yet.
-        _added.Add(type);
-        var child = new StructureElement(type, _added, this, _documentLanguage);
-        _items.Add(new(child, 0, 0));
+        _shared.Added.Add(type);
+        var child = new StructureElement(type, _shared, this);
+        Add(new(child));
         return child;
     }
 
-    internal void AddContent(int page, int contentId) => _items.Add(new(null, page, contentId));
+    /// <summary>
+    /// Says that this element and everything in it is complete, so that it can be written with the current page. Long tables
+    /// need this, because they would fill the memory otherwise. It is not possible for headings and pictures, whose order and
+    /// descriptions are checked at the end.
+    /// </summary>
+    public void Close()
+    {
+        CloseAll();
+        _shared.Closed.Add(this);
+    }
 
-    internal void AddAnnotation(int page, PdfReference annotation) => _items.Add(new(null, page, 0, annotation));
+    internal void AddContent(int page, int contentId) => Add(new(null, page, contentId));
+
+    internal void AddAnnotation(int page, PdfReference annotation) => Add(new(null, page, 0, annotation));
+
+    /// <summary>Returns the elements that were closed since the last time.</summary>
+    internal IReadOnlyList<StructureElement> TakeClosed()
+    {
+        if (_shared.Closed.Count == 0) return [];
+        StructureElement[] closed = [.. _shared.Closed];
+        _shared.Closed.Clear();
+        return closed;
+    }
+
+    /// <summary>Forgets an element that is in the file now.</summary>
+    internal void Forget(StructureElement child)
+    {
+        // It is one of the last, because it was closed on the current page.
+        var place = _items.FindLastIndex(i => ReferenceEquals(i.Child, child));
+        _items[place] = new(null, Written: child.Reference);
+    }
+
+    private void Add(Item item)
+    {
+        if (_isClosed) throw new InvalidOperationException($"This element ({Tag}) is closed, so nothing can be added to it.");
+        _items.Add(item);
+    }
+
+    private void CloseAll()
+    {
+        if (HeadingOrder.LevelOf(Type) > 0 || Type == StructureType.Figure) throw new InvalidOperationException($"An element with a heading or a picture cannot be closed before the end ({Tag}).");
+        foreach (var item in _items) item.Child?.CloseAll();
+        _isClosed = true;
+    }
 
     /// <summary>Checks everything that ends up in the file, in the order it is read.</summary>
     internal void Check() => Check(new());

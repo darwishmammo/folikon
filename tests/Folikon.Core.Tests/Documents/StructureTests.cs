@@ -39,6 +39,95 @@ public class StructureTests
             : string.Join(" ", ((DictionaryToken)pdf.Resolve(attributes)).Data.Select(a => $"{a.Key}={a.Value.ToString()!.TrimStart('/')}"));
     }
 
+    /// <summary>The rows of a long table must not wait in memory for the end of the document.</summary>
+    [Fact]
+    public void Closed_elements_are_written_with_their_page()
+    {
+        byte[] Create(bool closes, out int waiting)
+        {
+            var stream = new MemoryStream();
+            var document = new DocumentWriter(stream, SampleDocuments.Properties("Rows", "en"));
+            var body = document.Root.AddChild(StructureType.Table).AddChild(StructureType.TableBody);
+            StructureElement? open = null;
+            waiting = 0;
+            for (var p = 0; p < 30; p++)
+            {
+                var page = document.BeginPage(SampleDocuments.PageWidth, SampleDocuments.PageHeight);
+                document.Flush();
+                if (open is not null)
+                {
+                    // The last row of the page before continues here.
+                    page.DrawText(open.Items[0].Child!, 50, 40, 10, default, Shape("continued"));
+                    if (closes) open.Close();
+                }
+                for (var i = 0; i < 20; i++)
+                {
+                    var row = open = body.AddChild(StructureType.TableRow);
+                    Draw(page, row.AddChild(StructureType.HeaderCell), $"{p}/{i}", 60 + 20 * i);
+                    row.AddChild(StructureType.Cell);
+                    if (closes && i < 19) row.Close();
+                }
+            }
+            waiting = body.Items.Count(i => i.Child is not null);
+            document.Finish();
+            return stream.ToArray();
+        }
+
+        var (usual, early) = (Create(closes: false, out var all), Create(closes: true, out var rest));
+        // The rows of the last page, and one that would continue on the next page.
+        Assert.Equal((600, 21), (all, rest));
+        using var pdf = new PdfInspector(usual);
+        using var other = new PdfInspector(early);
+        Assert.Equal(Tag.Read(pdf).ToString(), Tag.Read(other).ToString());
+        Assert.StartsWith("Document(Table(TBody(TR(TH[0/0] TD) TR(TH[0/1] TD)", Tag.Read(other).ToString());
+        Assert.Contains("TR(TH[0/19continued] TD) TR(TH[1/0] TD)", Tag.Read(other).ToString());
+        // From each piece of content back to its element, which programs use when somebody clicks on a text.
+        for (var page = 0; page < 30; page++)
+        {
+            var owners = other.Get<ArrayToken>(other.Catalog, $"StructTreeRoot/ParentTree/Nums/{2 * page + 1}");
+            Assert.Equal(page == 0 ? 20 : 21, owners.Length);
+            Assert.All(owners.Data, o => Assert.Equal("TH", other.Name(other.Resolve(o), "S")));
+        }
+    }
+
+    [Fact]
+    public void Nothing_can_be_added_to_closed_elements()
+    {
+        var document = new DocumentWriter(new MemoryStream(), SampleDocuments.Properties("Rows", "en"));
+        var page = document.BeginPage(200, 100);
+        var body = document.Root.AddChild(StructureType.Table).AddChild(StructureType.TableBody);
+        var row = body.AddChild(StructureType.TableRow);
+        var cell = row.AddChild(StructureType.HeaderCell);
+        Draw(page, cell, "a");
+        row.Close();
+        Assert.Throws<InvalidOperationException>(() => row.AddChild(StructureType.Cell));
+        Assert.Throws<InvalidOperationException>(() => cell.AddChild(StructureType.Paragraph));
+        Assert.Throws<InvalidOperationException>(() => Draw(page, cell, "b"));
+        body.AddChild(StructureType.TableRow);
+
+        // Their order and descriptions are only checked at the end.
+        foreach (var type in new[] { StructureType.Heading1, StructureType.Figure })
+        {
+            var other = body.AddChild(StructureType.TableRow);
+            other.AddChild(StructureType.Cell).AddChild(type);
+            Assert.Throws<InvalidOperationException>(other.Close);
+        }
+    }
+
+    /// <summary>An empty table is left out as a whole, so its rows must not be in the file already.</summary>
+    [Fact]
+    public void Closed_rows_of_an_empty_table_are_left_out()
+    {
+        using var pdf = Write((document, page) =>
+        {
+            Draw(page, document.Root.AddChild(StructureType.Paragraph), "a");
+            var row = document.Root.AddChild(StructureType.Table).AddChild(StructureType.TableBody).AddChild(StructureType.TableRow);
+            row.AddChild(StructureType.Cell);
+            row.Close();
+        });
+        Assert.Equal("Document(P[a])", Tag.Read(pdf).ToString());
+    }
+
     [Fact]
     public void Empty_cells_stay_but_other_empty_elements_do_not()
     {
@@ -180,7 +269,7 @@ public class StructureTests
 
     private static ShapedRun Shape(string text) => Assert.Single(SampleDocuments.Shape(DefaultFonts.Regular, text, "en"));
 
-    private static void Draw(PageCanvas page, StructureElement element, string text) => page.DrawText(element, 10, 50, 12, default, Shape(text));
+    private static void Draw(PageCanvas page, StructureElement element, string text, double y = 50) => page.DrawText(element, 10, y, 12, default, Shape(text));
 
     private static PdfInspector Write(Action<DocumentWriter, PageCanvas> draw)
     {

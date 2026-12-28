@@ -48,7 +48,7 @@ internal sealed class TableBlock : Block
             var isLast = group.EndRow == _shared.Body.Count;
             if (space.HasRoomFor(y + rows.Height + (isLast ? footer?.Height ?? 0 : 0)))
             {
-                Add(rows);
+                Add(rows, isLast: true);
                 (next, group) = (group.EndRow, null);
                 continue;
             }
@@ -57,18 +57,18 @@ internal sealed class TableBlock : Block
             // Even a page of their own is not enough for these rows, or only the totals do not fit below them.
             if (space.HasRoomFor(y + rows.Height))
             {
-                Add(rows);
+                Add(rows, isLast: true);
                 return Continue(group.EndRow, null);
             }
             var (part, rest) = group.Divide(rows, space.Height - y, widths, _shared.Style.CellPadding, context);
-            Add(part);
+            Add(part, isLast: false);
             if (part.Height > 0) return Continue(next, rest);
             group = rest;
             continue;
 
-            void Add(LaidOutRows laidOut)
+            void Add(LaidOutRows laidOut, bool isLast)
             {
-                parts.Add(new(laidOut, group!, y, Section.Body));
+                parts.Add(new(laidOut, group!, y, Section.Body, isLast));
                 y += laidOut.Height;
                 hasRows = true;
             }
@@ -99,7 +99,8 @@ internal sealed class TableBlock : Block
 
     private enum Section { Header, Body, Footer }
 
-    private readonly record struct PlacedRows(LaidOutRows Rows, RowGroup Group, double Y, Section Section);
+    /// <param name="IsLast">True if no later page has more of these rows.</param>
+    private readonly record struct PlacedRows(LaidOutRows Rows, RowGroup Group, double Y, Section Section, bool IsLast = false);
 
     /// <summary>What the parts of a table on several pages have in common.</summary>
     private sealed class Shared
@@ -200,6 +201,12 @@ internal sealed class TableBlock : Block
             rows.AddStructure(body);
         }
 
+        /// <summary>Rows that already existed can contain headings and pictures, which are checked at the end.</summary>
+        public void CloseStructure(RowGroup rows)
+        {
+            if (_groups is null) rows.CloseStructure();
+        }
+
         private static DocumentException NotReadable(int? row) => new($"The table has no header{(row is null ? "" : $" in row {row}")}, so screen readers cannot say what its cells mean. Give it a header row, or make the first cell of each row a header.");
     }
 
@@ -215,7 +222,7 @@ internal sealed class TableBlock : Block
             Func<int, RgbColor?> background = r => r % 2 == 1 ? style.AlternateBackground : null;
             for (var i = 0; i < parts.Count; i++)
             {
-                var (rows, group, top, section) = parts[i];
+                var (rows, group, top, section, isLast) = parts[i];
                 switch (section)
                 {
                     case Section.Header:
@@ -228,6 +235,7 @@ internal sealed class TableBlock : Block
                         // Totals have their own line above them.
                         var isBeforeTotals = i + 1 < parts.Count && parts[i + 1].Section == Section.Footer;
                         rows.Draw(page, x, y + top, background, isBeforeTotals ? 0 : style.RowLine, style.RowLineColor);
+                        if (isLast) table.CloseStructure(group);
                         break;
                     default:
                         if (style.HeaderLine > 0) page.FillDecoration(x, y + top, rows.Width, style.HeaderLine, style.HeaderLineColor);

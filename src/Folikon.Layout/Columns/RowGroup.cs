@@ -15,15 +15,15 @@ internal sealed class RowGroup
     /// <summary>What a group has in common with its parts on other pages.</summary>
     private sealed class Origin(PlacedCell[] cells, int rowCount)
     {
-        private bool _isAdded;
+        private StructureElement[]? _rows;
 
         public void AddStructure(StructureElement section)
         {
-            if (_isAdded) return;
-            _isAdded = true;
+            if (_rows is not null) return;
+            _rows = new StructureElement[rowCount];
             for (var r = 0; r < rowCount; r++)
             {
-                var row = section.AddChild(StructureType.TableRow);
+                var row = _rows[r] = section.AddChild(StructureType.TableRow);
                 foreach (var (cellRow, _, cell) in cells)
                 {
                     if (cellRow != r) continue;
@@ -32,6 +32,11 @@ internal sealed class RowGroup
                     cell.Content.AddStructure(element);
                 }
             }
+        }
+
+        public void CloseStructure()
+        {
+            foreach (var row in _rows ?? []) row.Close();
         }
     }
 
@@ -122,6 +127,9 @@ internal sealed class RowGroup
 
     /// <summary>Called before the first part of the group is drawn.</summary>
     public void AddStructure(StructureElement section) => _origin.AddStructure(section);
+
+    /// <summary>Called after the last part of the group is drawn. The rows then do not have to wait in memory for the end of the document.</summary>
+    public void CloseStructure() => _origin.CloseStructure();
 
     /// <summary>Lays out all rows below each other, as high as they need to be.</summary>
     public LaidOutRows LayOut(double[] widths, Edges padding, LayoutContext context)

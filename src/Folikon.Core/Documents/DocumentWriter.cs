@@ -32,7 +32,11 @@ internal sealed class DocumentWriter
     private readonly PdfFileWriter _file;
     private readonly PdfReference _pageTree;
     private readonly List<PdfReference> _pages = [];
-    private readonly List<Owners> _owners = [];
+    /// <summary>
+    /// What leads from the content of a page to its elements, or from the area of a link to its element. Each gets the next
+    /// number when the page is finished, because pages are sent before the number of pages is known.
+    /// </summary>
+    private readonly List<PdfReference> _owners = [];
     private readonly Dictionary<FontFace, (string Name, EmbeddedFont Font)> _fonts = [];
     private readonly Dictionary<string, (int Page, double Y)> _destinations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _usedDestinations = new(StringComparer.Ordinal);
@@ -54,12 +58,6 @@ internal sealed class DocumentWriter
         _pictures = new EmbeddedPictures(_file, _images, FindFont);
         Root = StructureElement.NewDocument(properties.Language!);
     }
-
-    /// <summary>
-    /// What leads from the content of a page, or from the area of a link, back to its elements. Each gets the next
-    /// number when it is finished, because pages are sent before the number of pages is known.
-    /// </summary>
-    private readonly record struct Owners(IReadOnlyList<StructureElement> Elements, bool IsPage);
 
     /// <summary>The element that all headings and paragraphs belong to.</summary>
     public StructureElement Root { get; }
@@ -170,6 +168,9 @@ internal sealed class DocumentWriter
     {
         if (_page is not { } canvas) return;
         canvas.IsFinished = true;
+        // Without any content, it can still turn out that everything around an element is left out.
+        var closed = Root.TakeClosed().Where(e => !e.IsEmpty).ToList();
+        foreach (var element in closed) NumberInReadingOrder(element);
 
         var page = new PdfDictionary
         {
@@ -182,12 +183,12 @@ internal sealed class DocumentWriter
         _content.Clear();
         // Says in which colours transparent parts are mixed.
         if (canvas.HasTransparency) page["Group"] = PictureForm.TransparencyGroup();
-        if (canvas.ContentOwners.Count > 0) page["StructParents"] = NextKey(canvas.ContentOwners, isPage: true);
+        if (canvas.ContentOwners.Count > 0) page["StructParents"] = NextKey(_file.Add(new PdfArray(canvas.ContentOwners.Select(ReferenceOf))));
         if (canvas.Links.Count > 0)
         {
             foreach (var (reference, element, annotation) in canvas.Links)
             {
-                annotation["StructParent"] = NextKey([element], isPage: false);
+                annotation["StructParent"] = NextKey(ReferenceOf(element));
                 _file.Write(reference, annotation);
             }
             page["Annots"] = new PdfArray(canvas.Links.Select(l => l.Reference));
@@ -197,11 +198,25 @@ internal sealed class DocumentWriter
         _pages.Add(_file.Add(page));
         _page = null;
 
-        PdfInteger NextKey(IReadOnlyList<StructureElement> elements, bool isPage)
+        foreach (var element in closed)
         {
-            _owners.Add(new(elements, isPage));
+            foreach (var part in WithAllInside(element)) WriteElement(part);
+            element.Parent!.Forget(element);
+        }
+
+        PdfInteger NextKey(PdfReference owner)
+        {
+            _owners.Add(owner);
             return new(_owners.Count - 1);
         }
+    }
+
+    private PdfReference ReferenceOf(StructureElement element) => element.Reference ??= _file.Reserve();
+
+    /// <summary>Numbers that follow each other can be compressed better.</summary>
+    private void NumberInReadingOrder(StructureElement start)
+    {
+        foreach (var element in WithAllInside(start)) ReferenceOf(element);
     }
 
     private static PdfDictionary ResourcesOf(PageCanvas canvas)
@@ -332,39 +347,59 @@ internal sealed class DocumentWriter
 
     private IEnumerable<int> WriteStructure(PdfReference root)
     {
-        var references = new Dictionary<StructureElement, PdfReference>();
-        var document = references[Root] = _file.Reserve();
-        foreach (var waiting in WriteElement(Root, document, root, references)) yield return waiting;
+        NumberInReadingOrder(Root);
+        foreach (var element in WithAllInside(Root))
+        {
+            WriteElement(element, root);
+            if (_output.BufferedBytes > MaxWaitingAtEnd) yield return _output.BufferedBytes;
+        }
 
         var parents = new PdfArray();
-        foreach (var (key, (elements, isPage)) in _owners.Index())
+        foreach (var (key, owner) in _owners.Index())
         {
             parents.Add(new PdfInteger(key));
-            parents.Add(isPage ? _file.Add(new PdfArray(elements.Select(o => references[o]))) : references[elements[0]]);
-            if (_output.BufferedBytes > MaxWaitingAtEnd) yield return _output.BufferedBytes;
+            parents.Add(owner);
         }
         _file.Write(root, new PdfDictionary
         {
             ["Type"] = new PdfName("StructTreeRoot"),
-            ["K"] = document,
+            ["K"] = ReferenceOf(Root),
             ["ParentTree"] = _file.Add(new PdfDictionary { ["Nums"] = parents }),
             ["ParentTreeNextKey"] = new PdfInteger(_owners.Count),
         });
     }
 
-    private IEnumerable<int> WriteElement(StructureElement element, PdfReference reference, PdfReference parent, Dictionary<StructureElement, PdfReference> references)
+    /// <summary>An element and all elements inside it that belong into the file and are not there yet.</summary>
+    private static IEnumerable<StructureElement> WithAllInside(StructureElement start)
     {
-        var firstPage = element.Items.Where(i => i.Child is null).Select(i => (int?)i.Page).FirstOrDefault();
+        var next = new Stack<StructureElement>([start]);
+        while (next.TryPop(out var element))
+        {
+            yield return element;
+            for (var i = element.Items.Count - 1; i >= 0; i--)
+                if (element.Items[i].Child is { IsLeftOut: false } child) next.Push(child);
+        }
+    }
+
+    /// <param name="element">The element. Those inside it are written on their own.</param>
+    /// <param name="root">What the outermost element belongs to.</param>
+    private void WriteElement(StructureElement element, PdfReference? root = null)
+    {
+        int? firstPage = null;
+        foreach (var item in element.Items)
+        {
+            if (item.Child is not null || item.Written is not null) continue;
+            firstPage = item.Page;
+            break;
+        }
         var content = new PdfArray();
         foreach (var item in element.Items)
         {
             if (item.Child is { } child)
             {
-                if (child.IsLeftOut) continue;
-                var childReference = references[child] = _file.Reserve();
-                foreach (var waiting in WriteElement(child, childReference, reference, references)) yield return waiting;
-                content.Add(childReference);
+                if (!child.IsLeftOut) content.Add(ReferenceOf(child));
             }
+            else if (item.Written is { } written) content.Add(written);
             else if (item.Annotation is { } annotation)
             {
                 content.Add(new PdfDictionary { ["Type"] = new PdfName("OBJR"), ["Pg"] = _pages[item.Page], ["Obj"] = annotation });
@@ -384,14 +419,13 @@ internal sealed class DocumentWriter
         {
             ["Type"] = new PdfName("StructElem"),
             ["S"] = new PdfName(element.Tag),
-            ["P"] = parent,
+            ["P"] = element.Parent is { } parent ? ReferenceOf(parent) : root!,
         };
         if (firstPage is { } page) dictionary["Pg"] = _pages[page];
         if (content.Count > 0) dictionary["K"] = content;
         if (element.Attributes() is { } attributes) dictionary["A"] = attributes;
         if (element.Language is { } language) dictionary["Lang"] = PdfString.FromText(language);
         if (element.Description is { } description) dictionary["Alt"] = PdfString.FromText(description);
-        _file.Write(reference, dictionary);
-        if (_output.BufferedBytes > MaxWaitingAtEnd) yield return _output.BufferedBytes;
+        _file.Write(ReferenceOf(element), dictionary);
     }
 }

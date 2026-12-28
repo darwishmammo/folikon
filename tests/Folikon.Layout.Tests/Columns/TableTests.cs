@@ -178,6 +178,30 @@ public class TableTests
         Assert.Equal(["0 86 100 14 re", "0 86 100 1 re", "0 72 100 0.5 re", "0 58 50 14 re", "50 58 50 14 re", "0 58 100 0.5 re"], areas);
     }
 
+    /// <summary>Review focus: the row is one element, however many pages it needs, and it is complete before the next one begins.</summary>
+    [Fact]
+    public void Rows_over_three_pages_stay_one_row()
+    {
+        var tall = string.Join("\n", Enumerable.Range(0, 35).Select(i => $"Zeile {i}"));
+        // Rows that are made on demand, as for lists of data.
+        var rows = new Made(12, i => new([new(LayoutTest.Paragraph($"{i}"), Header: HeaderScope.Row), new(LayoutTest.Paragraph(i == 1 ? tall : $"Text {i}")), new(LayoutTest.Paragraph($"Ende {i}"))]));
+        var table = new TableBlock([new ColumnWidth.Share(1), new ColumnWidth.Share(1), new ColumnWidth.Share(1)], [], rows, [], new TableStyle());
+        var stream = new MemoryStream();
+        new Folikon.Layout.Pages.DocumentLayout(table, new Folikon.Layout.Pages.PageTemplate(300, 200, new(20), null, null, null, 10), LayoutTest.Context()).Write(new DocumentWriter(stream, Folikon.Tests.Shared.SampleDocuments.Properties("Table", "de-DE")));
+
+        using var pdf = new PdfInspector(stream.ToArray());
+        Assert.InRange(pdf.Pdf.NumberOfPages, 4, 6);
+        var found = Tag.Read(pdf).OfType("TR").Select(r => r.Children.Select(c => c.AllText.Trim()).ToList()).ToList();
+        Assert.Equal(12, found.Count);
+        for (var i = 0; i < 12; i++) Assert.Equal([$"{i}", i == 1 ? tall.Replace('\n', ' ') : $"Text {i}", $"Ende {i}"], found[i]);
+    }
+
+    private sealed class Made(int count, Func<int, TableRow> row) : IRowSource
+    {
+        public int Count => count;
+        public TableRow this[int index] => row(index);
+    }
+
     [Fact]
     public void Long_tables_do_not_keep_their_rows()
     {

@@ -32,6 +32,38 @@ public class DocumentTests
     }
 
     [Fact]
+    public void Pages_have_a_possible_size()
+    {
+        foreach (var size in new PageSize[] { new(20_000, 100), new(100, 20_000), new(1, 100), new(double.NaN, 100) })
+        {
+            Assert.Contains("5 metres", Assert.Throws<DocumentException>(() => Create(doc => doc.Page(size).Margins(0).Paragraph("a"))).Message);
+            Assert.Contains("5 metres", Assert.Throws<DocumentException>(() => Create(doc => doc.Section(s => s.Page(size).Margins(0).Paragraph("a")))).Message);
+        }
+    }
+
+    /// <summary>Answers to answers, or parts of parts, can come from users. A stack that is full would end the whole program.</summary>
+    [Fact]
+    public void Things_can_be_100_levels_deep_and_not_more()
+    {
+        Action<ContainerBuilder, Action<ContainerBuilder>>[] kinds =
+        [
+            (c, inner) => c.Box(b => inner(b)), (c, inner) => c.KeepTogether(inner), (c, inner) => c.Row(r => r.Item(inner)), (c, inner) => c.List(l => l.Item(inner)),
+            (c, inner) => c.Table(t => t.Row(r => r.Cell(inner).RowHeader())),
+        ];
+        foreach (var (i, kind) in kinds.Index())
+        {
+            void Nest(ContainerBuilder c, int levels)
+            {
+                if (levels == 0) c.Paragraph("a");
+                else kind(c, inner => Nest(inner, levels - 1));
+            }
+            Assert.Null(Limits.OnStack(1024 * 1024, () => Pdf.Create(doc => { doc.Title("Deep").Culture("en-GB").Page(new PageSize(14_000, 14_000)); Nest(doc, 100); }).ToArray()));
+            var error = Limits.OnStack(1024 * 1024, () => Pdf.Create(doc => { doc.Title("Deep").Culture("en-GB"); Nest(doc, 101); }).ToArray());
+            Assert.True(error?.SourceException is DocumentException { Message: var message } && message.Contains("100", StringComparison.Ordinal), $"Kind {i}: {error?.SourceException}");
+        }
+    }
+
+    [Fact]
     public void Null_arguments_are_named()
     {
         AssertNamed("title", doc => doc.Title(null!));

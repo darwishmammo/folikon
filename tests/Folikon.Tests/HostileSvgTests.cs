@@ -54,6 +54,7 @@ public partial class HostileSvgTests
         ["selectors"] = () => $"<style>{Repeat("a,", 4_000_000)}a{{fill:red}}</style>" + Rect,
         ["rules"] = () => $"<style>{Repeat("a{fill:red}", 800_000)}</style>" + Rect,
         ["classes"] = () => $"<style>{Repeat(".a.b{fill:red}", 20_000)}</style><rect class='{Repeat("c ", 1_000_000)}a' width='9' height='9'/>",
+        ["rules that all apply"] = () => $"<style>{Repeat(".a{fill:red}", 60_000)}</style>{Repeat("<rect class='a' width='9' height='9'/>", 1000)}",
         ["attributes"] = () => $"<rect {Each(300_000, i => $"a{i}='' ")} width='9' height='9'/>" + Repeat(Rect, 1000),
         ["unknown colours"] = () => Each(100_000, i => $"<rect width='9' height='9' fill='c{i}'/>"),
         ["dots"] = () => $"<path stroke='red' stroke-linecap='round' d='{Repeat("M0 0z", 1_900_000)}'/>",
@@ -164,6 +165,16 @@ public partial class HostileSvgTests
     /// <summary>What is between the quotes of an attribute.</summary>
     [GeneratedRegex("""(?<=[\w:-]=['"])[^'"<>]*(?=['"])""")]
     private static partial Regex Values();
+
+    /// <summary>The guide says how much memory an image needs. A second copy of all pixels would double it.</summary>
+    [Fact]
+    public void Saving_a_large_image_does_not_copy_its_pixels()
+    {
+        const int size = 4000;
+        var image = ImageSource.FromBytes(EmptyPng(size, 7));
+        var document = Pdf.Create(doc => doc.Title("Image").Culture("en-GB").Image(image, "a"));
+        Limits.Check(() => document.Save(Stream.Null), megabytes: size * size / 2 / 1e6);
+    }
 
     [GeneratedRegex(@"-?[0-9.]+(e-?[0-9]+)?")]
     private static partial Regex Numbers();

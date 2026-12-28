@@ -43,6 +43,9 @@ internal sealed class LayoutContext(IReadOnlyList<FontFamily> fallbacks, Missing
     /// <summary>All headings of the document that have a text, in the order in which they are read.</summary>
     public IReadOnlyList<Anchor> Headings { get; init; } = [];
 
+    /// <summary>Says when nobody needs the document any more. Checked before each page and each row that is measured.</summary>
+    public CancellationToken Cancellation { get; set; }
+
     /// <summary>The page being laid out, from 1.</summary>
     public int PageNumber { get; set; } = 1;
 

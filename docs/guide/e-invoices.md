@@ -59,11 +59,32 @@ var document = Pdf.Create(doc =>
     doc.AttachInvoice(invoice);                      // checks the invoice and adds the data
 
     var totals = invoice.GetTotals();                // the amounts that are in the data
+    doc.Paragraph($"{invoice.Seller.Name}, USt-IdNr. {invoice.Seller.VatId}");
+    doc.Heading($"Rechnung {invoice.Number}");
+    doc.Paragraph($"{invoice.Buyer.Name}\n{invoice.Buyer.Address.Line1}\n{invoice.Buyer.Address.PostalCode} {invoice.Buyer.Address.City}");
+    doc.Paragraph($"Rechnungsdatum {doc.Format.Date(invoice.Date)}, geliefert am {doc.Format.Date(invoice.DeliveryDate!.Value)}");
+    doc.Table(totals.Lines, t =>
+    {
+        t.Column("Leistung", x => x.Line.Name);
+        t.Column("Menge", x => x.Line.Quantity).AsNumber();
+        t.Column("Preis", x => x.Line.UnitPrice).AsMoney("EUR");
+        t.Column("Rabatt", x => -x.Discounts.Sum(d => d.Amount)).AsMoney("EUR");
+        t.Column("Betrag", x => x.Net).AsMoney("EUR");
+        t.Subtotal("Netto", totals.Net);
+        foreach (var vat in totals.VatAmounts) t.Subtotal($"USt. {doc.Format.Percent(vat.Vat.Rate)}", vat.Amount);
+        t.Total("Gesamtbetrag", totals.Due);
+    });
+    doc.Paragraph($"Zahlbar bis {doc.Format.Date(invoice.Payment!.DueDate!.Value)} auf {invoice.Payment.Iban}");
+});
+document.Save("own-invoice.pdf");
 ```
 
-Use the amounts of `GetTotals()`, so that page and data agree. **Folikon cannot check what your layout shows.** If it leaves
-something out or shows something else, the invoice contradicts itself, and that is your responsibility. A complete example is
-in [examples/OwnInvoiceDesign](../../examples/OwnInvoiceDesign).
+Use the amounts of `GetTotals()`, so that page and data agree. **Folikon cannot check what your layout shows.** The one above is
+right for this invoice, but would hide an order number or the reason why there is no VAT. Then the invoice contradicts itself, and
+that is your responsibility.
+
+The design in [examples/OwnInvoiceDesign](../../examples/OwnInvoiceDesign) shows much more, and refuses an invoice with
+something that it does not show. Its method `OnlyWhatIsShown` works for every layout, so take it over.
 
 ## Data from another program
 

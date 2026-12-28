@@ -33,6 +33,20 @@ internal sealed class DocumentSettings
     public List<Attachment> Attachments { get; } = [];
     public List<MetadataSchema> Metadata { get; } = [];
 
+    /// <summary>In how many other things the content is that is being added.</summary>
+    private int _depth;
+
+    /// <summary>Adds the content of something, such as a box or a cell. All of it goes through here, because the layout needs a part of the stack for each level.</summary>
+    public void Fill(ContainerBuilder builder, Action<ContainerBuilder> content)
+    {
+        const int deepest = 100;
+        if (_depth == deepest)
+            throw new DocumentException($"Boxes, columns, lists or tables are inside each other on more than {deepest} levels. Show the deeper ones below each other instead. If this is a mistake, look for a method that calls itself without an end.");
+        _depth++;
+        try { content(builder); }
+        finally { _depth--; }
+    }
+
     public CultureFormat NeedCulture() => Culture ?? throw new DocumentException("The document has no culture, so its language and formats are not known. Set one first, for example doc.Culture(\"de-DE\").");
 }
 

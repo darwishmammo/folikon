@@ -9,6 +9,7 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <Deterministic>true</Deterministic>
     <Version>1.0.0-rc.1</Version>
+    <Authors>Folikon contributors</Authors>
     <Company>Folikon contributors</Company>
     <Copyright>Copyright (c) 2026 Folikon contributors</Copyright>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

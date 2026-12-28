@@ -53,7 +53,7 @@ public sealed class ListBuilder : IBlockSource
     {
         ArgumentNullException.ThrowIfNull(content);
         var item = new ContainerBuilder(_settings, "a list");
-        content(item);
+        _settings.Fill(item, content);
         _items.Add(item);
         return this;
     }

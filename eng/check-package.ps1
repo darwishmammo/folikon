@@ -57,6 +57,7 @@ $report = foreach ($name in $expected.Keys | Sort-Object) {
         $wanted = @($expected[$name].Dependencies | ForEach-Object { $_ -replace '\{version\}', $version })
         if (Compare-Object @($wanted + '-') @($dependencies + '-')) { throw "$name has the dependencies '$($dependencies -join ', ')' instead of '$($wanted -join ', ')'." }
         if ($about.license.'#text' -ne 'MIT' -or $about.icon -ne 'icon.png' -or $about.readme -ne 'README.md') { throw "$name does not name its licence, icon or readme." }
+        if ($about.authors -ne 'Folikon contributors') { throw "$name has the author '$($about.authors)'." }
         if ($about.repository.commit -ne $commit -or $about.repository.url -notmatch '^https://') { throw "$name does not say from which commit it is: $($about.repository.OuterXml)" }
         if ($about.releaseNotes -notmatch "^https://\S+/blob/$commit/CHANGELOG\.md$") { throw "$name does not lead to its changes: '$($about.releaseNotes)'" }
         # The website of NuGet knows neither the files of the repository nor HTML.

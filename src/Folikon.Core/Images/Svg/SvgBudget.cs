@@ -12,8 +12,9 @@ internal readonly record struct DrawnWork(long Elements, long Points = 0, long P
 
 /// <summary>
 /// Counts the work that an SVG file causes, together with all pictures inside it. A file of a few hundred bytes can repeat
-/// something a million times, so each repetition counts. The limits keep every file below about 5 seconds and 150 MB, and
-/// no drawing that people make comes near them.
+/// something a million times, so each repetition counts. The limits keep every file below about 5 seconds and 150 MB that are
+/// in use at the same time, and no drawing that people make comes near them. A program can need more for a moment, because
+/// .NET only cleans up from time to time; docs/guide/servers.md has those numbers.
 /// </summary>
 internal sealed class SvgBudget
 {

@@ -24,7 +24,9 @@ doc.Table(orders, t =>
 - **Other types** need a text: `x => x.IsPaid ? "yes" : "no"`. Folikon does not guess how a value should look.
 - **Totals** take the last columns, and their label takes the others. Pass one value for each column from the right:
   `t.Total("Total", 12, 99.50m)`. Folikon does not add anything up, so the numbers are yours.
-- The function of a column can be called several times for the same item, so it must always return the same.
+- **The functions of the columns run when the document is saved,** not in `Pdf.Create`, and several times for each item. So
+  they must always return the same, and what they need, such as a database, must still be there. The list of items itself is
+  read at once.
 
 ## Widths
 
@@ -67,4 +69,5 @@ doc.Table(t =>
 - The header is repeated on every page. Screen readers only read it once.
 - Rows stay whole. Only a row that is taller than a page is divided.
 - Totals stay on the page of the last row.
-- Rows are written as soon as their page is full, so that a table with 100,000 rows needs little memory.
+- The rows of `Table(items, …)` are made for their page and then forgotten, so that a table with 100,000 rows needs little
+  memory. A table that is written cell by cell is in memory as a whole.

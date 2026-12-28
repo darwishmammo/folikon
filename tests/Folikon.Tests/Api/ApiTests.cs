@@ -38,6 +38,10 @@ public class ApiTests
         }
     }
 
+    [Fact]
+    public void Operators_are_part_of_the_api() =>
+        Assert.All(["op_Addition", "op_Subtraction", "op_Multiply", "op_Implicit"], name => Assert.Contains($" {name}(", File.ReadAllText(Path.Combine(Folder(), "Folikon.txt"))));
+
     /// <summary>With them, another property would be another constructor, and programs would have to be compiled again.</summary>
     [Fact]
     public void Results_cannot_be_created_or_taken_apart()
@@ -72,8 +76,8 @@ public class ApiTests
         return text.ToString();
 
         // What every record has.
-        bool IsUsual(MemberInfo member) => member is MethodInfo { IsSpecialName: true, Name: not ("op_Implicit" or "op_Explicit") } method && !method.IsDefined(typeof(ExtensionAttribute)) && !type.IsDefined(typeof(ExtensionAttribute))
-            || member is MethodInfo { Name: "Equals" or "GetHashCode" or "ToString" };
+        bool IsUsual(MemberInfo member) => member is MethodInfo { IsSpecialName: true } method && !method.Name.StartsWith("op_", StringComparison.Ordinal) && !method.IsDefined(typeof(ExtensionAttribute)) && !type.IsDefined(typeof(ExtensionAttribute))
+            || member is MethodInfo { Name: "Equals" or "GetHashCode" or "ToString" or "op_Equality" or "op_Inequality" };
     }
 
     private static string Describe(MemberInfo member)

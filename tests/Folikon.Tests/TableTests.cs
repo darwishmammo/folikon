@@ -219,6 +219,21 @@ public class TableTests
         Assert.Equal("Row", pdf.Name(table, "K/2/K/0/K/0/A/Scope"));
     }
 
+    /// <summary>PDF/UA asks for the same number of columns in each row, and a row that is covered from above would have none.</summary>
+    [Theory, InlineData("header"), InlineData("body"), InlineData("total")]
+    public void A_row_without_cells_of_its_own_is_an_error(string place)
+    {
+        var message = Assert.Throws<DocumentException>(() => Create(doc => doc.Table(t =>
+        {
+            var add = place switch { "header" => t.HeaderRow, "body" => (Func<Action<FreeRowBuilder>, FreeRowBuilder>)t.Row, _ => t.TotalRow };
+            if (place != "header") t.HeaderRow(r => { r.Cell("a"); r.Cell("b"); });
+            add(r => { r.Cell("a").Span(rows: 2); r.Cell("b").Span(rows: 2); });
+            add(r => { });
+            if (place == "header") t.Row(r => { r.Cell("a"); r.Cell("b"); });
+        }))).Message;
+        Assert.Contains("no cells of its own", message);
+    }
+
     /// <summary>Totals are always at the bottom. Moving the row there would show amounts in another order than the code.</summary>
     [Fact]
     public void A_row_after_a_total_is_an_error()

@@ -83,6 +83,17 @@ public class AttachmentTests
         Assert.Contains("description", Refused(doc => doc.Attach(new Attachment("a.xml", Xml, "text/xml", " "))));
     }
 
+    /// <summary>PDF/A limits the length of names and texts. Without these errors, the file would only claim to conform.</summary>
+    [Fact]
+    public void Refuses_what_is_too_long_for_the_standard()
+    {
+        Assert.Contains("127", Refused(doc => doc.Attach(new Attachment("a.xml", Xml, "text/" + new string('x', 123), "Data"))));
+        Assert.Contains("32,767", Refused(doc => doc.Attach(new Attachment("a.xml", Xml, "text/xml", new string('x', 32_768)))));
+        Assert.Contains("32,767", Refused(doc => doc.Attach(new Attachment(new string('ü', 16_384), Xml, "text/xml", "Data"))));
+        using var pdf = Create(doc => doc.Attach(new Attachment("a.xml", Xml, "text/" + new string('x', 122), new string('x', 32_767))).Paragraph("a"));
+        Assert.Equal(1, pdf.Pdf.NumberOfPages);
+    }
+
     [Fact]
     public void Later_changes_to_the_content_have_no_effect()
     {
@@ -122,6 +133,10 @@ public class AttachmentTests
         Assert.Contains("urn:factur-x", Refused(doc => doc.Metadata(Schema).Metadata(Schema with { Prefix = "gx" })));
         Assert.Contains("'a b'", Refused(doc => doc.Metadata(Schema with { Properties = [new("a b", "x", "y")] })));
         Assert.Contains("U+0001", Refused(doc => doc.Metadata(Schema with { Properties = [new("a", "\u0001", "y")] })));
+        Assert.Contains("'a'", Refused(doc => doc.Metadata(Schema with { Properties = [new("a", "1", "y"), new("a", "2", "y")] })));
+        Assert.All(["", " ", "http://www.aiim.org/pdfa/ns/id/", "http://purl.org/dc/elements/1.1/", "http://www.w3.org/XML/1998/namespace", "http://www.w3.org/2000/xmlns/"],
+            address => Assert.Contains($"'{address}'", Refused(doc => doc.Metadata(Schema with { NamespaceUri = address }))));
+        Assert.Contains("properties", Refused(doc => doc.Metadata(Schema with { Properties = [] })));
     }
 
     private static string Refused(Action<DocumentBuilder> build) =>

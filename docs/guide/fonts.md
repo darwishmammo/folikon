@@ -14,8 +14,8 @@ return new Theme { Font = corporate };
 TrueType and OpenType fonts work (`.ttf`, `.otf`, `.ttc`). `FromBytes` takes them from memory, for example from the resources of
 your program. Load a family once and use it again: it can be shared by documents and threads.
 
-Leave out styles that you do not use. If a document then asks for bold text, saving stops with an error, because a
-made-up bold would look wrong.
+Headings, table headers and totals are bold, so nearly every document needs the regular and the bold font. The others can be
+left out if you do not use them. If a style is missing, saving stops with an error, because a made-up bold would look wrong.
 
 **Licences:** Folikon puts the characters that you use into the file. The font has to allow that. If it says that it does
 not, Folikon refuses it. What it says is not always the whole contract, so check the licence of fonts that you buy.

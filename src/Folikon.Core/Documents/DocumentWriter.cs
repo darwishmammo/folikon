@@ -15,7 +15,9 @@ internal sealed class DocumentWriter
     /// <summary>How much of the end of a document is collected before it is sent. For long tables the structure alone has many megabytes.</summary>
     private const int MaxWaitingAtEnd = 256 * 1024;
 
-    private const double MinPageSize = 3, MaxPageSize = 14400; // points, the limits of the PDF standard
+    /// <summary>The limits of the PDF standard, in points.</summary>
+    public const double MinPageSize = 3, MaxPageSize = 14400;
+
 
     /// <summary>The order that readers expect in lists of names.</summary>
     private static readonly Comparer<byte[]> s_byBytes = Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b));

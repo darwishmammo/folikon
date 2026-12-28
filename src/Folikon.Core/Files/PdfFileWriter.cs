@@ -46,6 +46,14 @@ internal sealed class PdfFileWriter
     public PdfReference AddCompressed(PdfDictionary dictionary, ReadOnlyMemory<byte> data) =>
         Add(Compress(dictionary, data.Span));
 
+    /// <summary>For data that would need much memory in one piece.</summary>
+    public PdfReference AddCompressed(PdfDictionary dictionary, Action<Stream> write)
+    {
+        _compressed.SetLength(0);
+        using (var zlib = new ZLibStream(_compressed, CompressionLevel.Optimal, leaveOpen: true)) write(zlib);
+        return Add(Compressed(dictionary));
+    }
+
     public void WriteCompressed(PdfReference reference, PdfDictionary dictionary, ReadOnlyMemory<byte> data) =>
         Write(reference, Compress(dictionary, data.Span));
 
@@ -150,6 +158,11 @@ internal sealed class PdfFileWriter
     {
         _compressed.SetLength(0);
         using (var zlib = new ZLibStream(_compressed, CompressionLevel.Optimal, leaveOpen: true)) zlib.Write(data);
+        return Compressed(dictionary);
+    }
+
+    private PdfStream Compressed(PdfDictionary dictionary)
+    {
         dictionary["Filter"] = new PdfName("FlateDecode");
         return new(dictionary, _compressed.GetBuffer().AsMemory(0, (int)_compressed.Length));
     }

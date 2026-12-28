@@ -36,7 +36,7 @@ app.MapGet("/reports/{year:int}.pdf", (int year, ISales sales, CancellationToken
 
 The first way is right for most documents. With the second one, the first pages can already be on their way when an error
 comes, and the status can no longer change. ASP.NET Core then cuts the connection, and the browser reports a failed
-download. If the user closes the page, `cancelled` stops the work.
+download. If the user closes the page, `cancelled` stops the work, also while Folikon is still counting pages.
 
 The complete program is in [examples/WebApi](../../examples/WebApi).
 
@@ -61,7 +61,9 @@ If users can upload images, for example a logo, Folikon reads them safely:
 
 - It never opens another file or website, whatever an SVG file asks for.
 - Damaged files, and files that were made to overload a server, give an `ImageException`, usually within a second and at most
-  after about five. A single image can need up to about 150 MB for a moment.
+  after about five.
+- A large image can need up to about 250 MB for a moment, and some SVG files that were made for it 400 MB, even if the file
+  itself only has a few megabytes. If many people upload images, only let a few be processed at the same time.
 - An SVG file can have at most 10 million characters, draw 250,000 elements and have 2 million points, counting all
   repetitions. A PNG file can have 50 million pixels.
 
@@ -79,4 +81,5 @@ All errors that you can do something about are a `FolikonException`. The message
 | `ImageException`, `FontException` | A file is damaged, of another kind, or not allowed |
 | `InvoiceException` | An invoice breaks rules; `Problems` lists all of them |
 
-Everything else, such as an `IOException` when the disk is full, comes from .NET.
+Everything else comes from .NET, such as an `IOException` when the disk is full. An `ArgumentException` means a mistake in the
+program itself, for example a negative width, and comes from the line that has it.

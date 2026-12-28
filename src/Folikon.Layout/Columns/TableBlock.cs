@@ -141,6 +141,7 @@ internal sealed class TableBlock : Block
             Header?.Measure(needs, spanning, Style.CellPadding, context);
             for (var row = 0; row < Body.Count;)
             {
+                context.Cancellation.ThrowIfCancellationRequested();
                 var group = ReadRows(row);
                 group.Measure(needs, spanning, Style.CellPadding, context);
                 row = group.EndRow;

@@ -142,7 +142,10 @@ sealed class Folikon.ImageSource
 struct Folikon.Length
     double Points { get; init; }
     new(double Points)
+    static Length op_Addition(Length a, Length b)
     static Length op_Implicit(double points)
+    static Length op_Multiply(double factor, Length length)
+    static Length op_Subtraction(Length a, Length b)
     void Deconstruct(out double Points)
 static class Folikon.LengthUnits
     static Length get_Cm(double value)

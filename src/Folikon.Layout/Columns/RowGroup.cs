@@ -85,6 +85,9 @@ internal sealed class RowGroup
         for (; row < rows.Count && (row == first || takesAll || covered.Any(c => c.Rows > 0)); row++)
         {
             var current = row == first ? firstCells! : rows[row].Cells;
+            // PDF/UA asks for the same number of columns in each row, and this one would have none.
+            if (current.Count == 0 && row > first)
+                throw new DocumentException($"{rowName} {row + 1} of the table has no cells of its own, because cells from rows above cover all of it. Screen readers cannot find their way in such a table. Leave this row out, and let the cells above it cover one row less.");
             var width = covered.Count(c => c.Rows > 0) + current.Sum(c => c.ColumnSpan);
             if (width != columns)
                 throw new DocumentException($"{rowName} {row + 1} of the table fills {width} of {columns} columns, counting cells from rows above that reach into it. Every row must fill all columns; use empty cells or cells that span several columns.");

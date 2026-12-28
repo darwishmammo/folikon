@@ -77,6 +77,28 @@ public sealed class SavingTests : IDisposable
         });
     }
 
+    /// <summary>Someone who closes the page should not cost any more time, also before the first page is sent.</summary>
+    [Theory, InlineData(100, "measuring"), InlineData(6000, "counting"), InlineData(16_000, "drawing")]
+    public async Task Cancelling_works_at_any_time(int after, string during)
+    {
+        const int rows = 5000;
+        using var cancellation = new CancellationTokenSource();
+        var calls = 0;
+        var document = Pdf.Create(doc =>
+        {
+            doc.Title("Long").Culture("en-GB").TableOfContents();
+            doc.Heading("Rows");
+            doc.Table(Enumerable.Range(0, rows), t => t.Column("Number", x =>
+            {
+                if (++calls == after) cancellation.Cancel();
+                return x;
+            }));
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => document.SaveAsync(Stream.Null, cancellation.Token));
+        Assert.True(calls < after + 200, $"While {during}, {calls - after} more rows were read.");
+    }
+
     [Fact]
     public void The_same_document_can_be_saved_by_many_threads()
     {

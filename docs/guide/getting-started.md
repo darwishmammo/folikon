@@ -57,11 +57,14 @@ description. This way, every document can be read by everybody and archived for 
 
 ```csharp
 document.Save(stream);                                  // any stream, which stays open
-await document.SaveAsync(stream, cancellationToken);    // the same without blocking a thread
+await document.SaveAsync(stream, cancellationToken);    // does not block while it waits for the stream
 byte[] bytes = document.ToArray();                      // in memory
 
 foreach (var warning in document.Warnings) Console.WriteLine($"{warning.Code}: {warning.Message}");
 ```
+
+Only writing is asynchronous. Creating the pages is work for the processor, and `SaveAsync` does it on the thread that calls it.
+In a program with windows, use `await Task.Run(() => document.Save(path))`, so that the window does not freeze.
 
 A file is only replaced after everything went well. Warnings are about things you should know, although the document could
 be created, such as a part of an SVG image that Folikon cannot draw. All of them are in the [list of messages](../messages.md).

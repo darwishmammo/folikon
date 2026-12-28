@@ -36,7 +36,7 @@ internal static class GettingStarted
     public static async Task Save(PdfDocument document, Stream stream, CancellationToken cancellationToken)
     {
         document.Save(stream);                                  // any stream, which stays open
-        await document.SaveAsync(stream, cancellationToken);    // the same without blocking a thread
+        await document.SaveAsync(stream, cancellationToken);    // does not block while it waits for the stream
         byte[] bytes = document.ToArray();                      // in memory
 
         foreach (var warning in document.Warnings) Console.WriteLine($"{warning.Code}: {warning.Message}");

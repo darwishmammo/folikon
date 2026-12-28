@@ -64,6 +64,6 @@ internal sealed class EmbeddedImages(PdfFileWriter writer)
             ["BitsPerComponent"] = new PdfInteger(8),
             ["Columns"] = new PdfInteger(width),
         };
-        return writer.AddCompressed(dictionary, PngFilter.Apply(pixels, width * channels, channels));
+        return writer.AddCompressed(dictionary, stream => PngFilter.Write(stream, pixels, width * channels, channels));
     }
 }

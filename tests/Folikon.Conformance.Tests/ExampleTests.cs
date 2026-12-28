@@ -54,6 +54,51 @@ public class ExampleTests
         static string Plain(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
     }
 
+    /// <summary>People will use this design for their own invoices. So it shows each of these things, or refuses the invoice.</summary>
+    [Fact]
+    public void The_own_design_hides_nothing()
+    {
+        var invoice = OwnInvoiceDesignExample.Invoice;
+        var (line, payment) = (invoice.Lines[0], invoice.Payment!);
+        var shown = new Dictionary<string, Invoice>
+        {
+            ["ATU12345678"] = invoice with { Buyer = invoice.Buyer with { VatId = "ATU12345678", Address = new("Ring 1", "1010", "Wien", "AT") }, Lines = [new("Beratung", 1, Unit.Hour, 90, Vat.ReverseCharge)], Prepaid = 0 },
+            ["Steuerschuldnerschaft des Leistungsempfängers"] = invoice with { Buyer = invoice.Buyer with { VatId = "ATU12345678", Address = new("Ring 1", "1010", "Wien", "AT") }, Lines = [new("Beratung", 1, Unit.Hour, 90, Vat.ReverseCharge)], Prepaid = 0 },
+            ["Aus gutem Grund"] = invoice with { Lines = [new("Kurs", 1, Unit.Hour, 90, Vat.Exempt("Aus gutem Grund"))], Prepaid = 0 },
+            ["Hinterhaus"] = invoice with { Buyer = invoice.Buyer with { Address = invoice.Buyer.Address with { Line2 = "Hinterhaus" } } },
+            ["PO-1"] = invoice with { References = new() { Order = "PO-1" } },
+            ["KST-2"] = invoice with { References = new() { Buyer = "KST-2" } },
+            ["Zahlbar in drei Raten"] = invoice with { Payment = payment with { Terms = "Zahlbar in drei Raten", DueDate = null } },
+            ["24.01.2027"] = invoice with { Payment = payment with { EarlyPayments = [new(new(2027, 1, 24), 0.03m)] } },
+            ["Konto Nordlicht"] = invoice with { Payment = payment with { AccountName = "Konto Nordlicht" } },
+            ["RF-9"] = invoice with { Payment = payment with { Reference = "RF-9" } },
+            ["17.12.2026"] = invoice with { Period = null, DeliveryDate = new(2026, 12, 17) },
+            ["Mit Sorgfalt"] = invoice with { Lines = [line with { Note = "Mit Sorgfalt" }] },
+            ["ART-7"] = invoice with { Lines = [line with { ArticleNumber = "ART-7" }] },
+            ["4. Februar 2027"] = invoice with { Payment = payment with { Iban = null, Bic = null } },
+            ["0,0125"] = invoice with { Lines = [new("Klammern", 4000, Unit.Piece, 0.0125m, Vat.Standard(0.19m))], Prepaid = 0 },
+        };
+        foreach (var (text, changed) in shown)
+        {
+            using var pdf = Reader.Open(StudioDesign.Create(changed).ToArray());
+            Assert.Contains(Plain(text), Plain(string.Concat(pdf.GetPages().SelectMany(p => p.Letters).Select(l => l.Value))));
+        }
+
+        Invoice[] refused =
+        [
+            invoice with { Kind = InvoiceKind.CreditNote, Prepaid = 0, PrecedingInvoices = [new("1")], Payment = new() { Terms = "Wir überweisen den Betrag." } },
+            // Without the number of the company, the invoice would break a rule.
+            invoice with { Buyer = invoice.Buyer with { CompanyId = new("FN 445566x") }, Lines = [new("Beratung", 1, Unit.Hour, 90, Vat.ReverseCharge)], Prepaid = 0 },
+            invoice with { Notes = [new("Danke")] }, invoice with { DeliveryPlace = new(invoice.Buyer.Address) },
+            invoice with { Discounts = [Adjustment.Fixed(10, "Treue", Vat.Standard(0.19m))] }, invoice with { Lines = [line with { PriceQuantity = 100 }] }, invoice with { Lines = [line with { Gtin = "4012345001235" }] },
+            invoice with { Lines = [line with { Unit = Unit.Metre }] }, invoice with { References = new() { Contract = "V-1" } }, invoice with { Seller = invoice.Seller with { TaxNumber = "22/815/08154" } },
+            invoice with { Buyer = invoice.Buyer with { ContactName = "Kim" } }, Folikon.Samples.EInvoiceSamples.Everything(),
+        ];
+        Assert.All(refused, i => Assert.Throws<NotSupportedException>(() => StudioDesign.Create(i)));
+
+        static string Plain(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+    }
+
     [Fact]
     public async Task The_web_example_sends_documents()
     {

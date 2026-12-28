@@ -33,10 +33,10 @@ internal sealed partial record DocumentProperties
         CheckCharacters("author", Author ?? "");
         CheckCharacters("subject", Subject ?? "");
         foreach (var keyword in Keywords) CheckCharacters("keywords", keyword);
-        CheckSize("title", Title);
-        CheckSize("author", Author ?? "");
-        CheckSize("subject", Subject ?? "");
-        CheckSize("keywords", XmpMetadata.Join(Keywords));
+        CheckSize("document's title", Title);
+        CheckSize("document's author", Author ?? "");
+        CheckSize("document's subject", Subject ?? "");
+        CheckSize("document's keywords", XmpMetadata.Join(Keywords));
         foreach (var file in Files) file.Validate();
         foreach (var extension in Extensions) extension.Validate();
         if (FindTwice(Files, f => f.Name, StringComparer.OrdinalIgnoreCase) is { } name)
@@ -59,10 +59,10 @@ internal sealed partial record DocumentProperties
     public static DocumentException WrongLanguage(string text) =>
         new($"'{text}' is not a language code. Use a code such as \"de\" or \"de-DE\", with a hyphen between language and country.");
 
-    private static void CheckSize(string property, string value)
+    public static void CheckSize(string what, string value)
     {
         if (PdfString.SizeOf(value) > PdfString.MaxSize)
-            throw new DocumentException($"The document's {property} is too long: {value.Length} characters. The archiving standard allows 32,767 bytes, which is about 16,000 characters if some of them are not plain ASCII. Use a shorter text.");
+            throw new DocumentException($"The {what} is too long: {value.Length} characters. The archiving standard allows 32,767 bytes, which is about 16,000 characters if some of them are not plain ASCII. Use a shorter text.");
     }
 
     public static void CheckCharacters(string property, string value)

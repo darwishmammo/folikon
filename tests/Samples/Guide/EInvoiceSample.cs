@@ -60,7 +60,7 @@ internal static class EInvoiceSample
             doc.Table(totals.Lines, t =>
             {
                 t.Column("Leistung", x => x.Line.Name);
-                t.Column("Menge", x => x.Line.Quantity);
+                t.Column("Menge", x => x.Line.Quantity).AsNumber();
                 t.Column("Preis", x => x.Line.UnitPrice).AsMoney("EUR");
                 t.Column("Rabatt", x => -x.Discounts.Sum(d => d.Amount)).AsMoney("EUR");
                 t.Column("Betrag", x => x.Net).AsMoney("EUR");

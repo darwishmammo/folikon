@@ -116,7 +116,7 @@ public class ContainerBuilder
     }
 
     /// <summary>Adds a table with one row for each item. Its header is repeated on every page.</summary>
-    /// <param name="rows">The items. They are read once, right away.</param>
+    /// <param name="rows">The items. The list is read once, right away. The values of the columns are read later, each time the document is saved.</param>
     /// <param name="columns">Adds the columns, and totals if there are any.</param>
     /// <typeparam name="T">The type of the items.</typeparam>
     public TableBuilder<T> Table<T>(IEnumerable<T> rows, Action<TableBuilder<T>> columns)
@@ -171,7 +171,7 @@ public class ContainerBuilder
     {
         ArgumentNullException.ThrowIfNull(content);
         var builder = new ContainerBuilder(Settings, place);
-        content(builder);
+        Settings.Fill(builder, content);
         return builder;
     }
 

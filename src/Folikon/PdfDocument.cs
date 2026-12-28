@@ -50,9 +50,13 @@ public sealed class PdfDocument
         _warnings = warnings;
     }
 
-    /// <inheritdoc cref="Save(string)"/>
+    /// <summary>
+    /// Saves the document as a file. An existing file is replaced, but only if there is no error. Only writing is asynchronous.
+    /// The pages are created on the thread that calls this method, so a program with windows should use <c>Task.Run</c>.
+    /// </summary>
     /// <param name="path">The file.</param>
-    /// <param name="cancellationToken">Stops between two pages.</param>
+    /// <param name="cancellationToken">Stops the work, also before the first page.</param>
+    /// <exception cref="FolikonException">The document cannot be created. The message says why and what to do.</exception>
     public async Task SaveAsync(string path, CancellationToken cancellationToken = default)
     {
         var temporary = TemporaryPath(path);
@@ -69,9 +73,13 @@ public sealed class PdfDocument
         }
     }
 
-    /// <inheritdoc cref="Save(Stream)"/>
+    /// <summary>
+    /// Writes the document to a stream, which stays open. Only writing is asynchronous. The pages are created on the thread
+    /// that calls this method, so a program with windows should use <c>Task.Run</c>.
+    /// </summary>
     /// <param name="stream">Where to write.</param>
-    /// <param name="cancellationToken">Stops between two pages.</param>
+    /// <param name="cancellationToken">Stops the work, also before the first page.</param>
+    /// <exception cref="FolikonException">The document cannot be created. The message says why and what to do.</exception>
     public async Task SaveAsync(Stream stream, CancellationToken cancellationToken = default)
     {
         var (layout, writer, warnings) = Prepare(stream);
@@ -99,8 +107,11 @@ public sealed class PdfDocument
         return Path.Combine(folder, $".{Path.GetFileName(full)}.{Guid.NewGuid():N}.tmp");
     }
 
-    private static void CheckMargins(PageSize page, Edges margins)
+    private static void CheckPage(PageSize page, Edges margins)
     {
+        foreach (var side in new[] { page.Width.Points, page.Height.Points })
+            if (!(side >= DocumentWriter.MinPageSize && side <= DocumentWriter.MaxPageSize))
+                throw new DocumentException(string.Create(CultureInfo.InvariantCulture, $"A page cannot be {side:0.##} points wide or high. Each side must have at least {DocumentWriter.MinPageSize} points (1 millimetre) and at most {DocumentWriter.MaxPageSize} points (5 metres)."));
         Check("left and right", margins.Left + margins.Right, page.Width.Points, "wide");
         Check("top and bottom", margins.Top + margins.Bottom, page.Height.Points, "high");
 
@@ -167,7 +178,7 @@ public sealed class PdfDocument
         PageTemplate TemplateFor(SectionBuilder? section)
         {
             var (page, edges) = (section?.PageSize ?? settings.PageSize, section?.PageMargins ?? settings.Margins);
-            CheckMargins(page, edges);
+            CheckPage(page, edges);
             return new(page.Width.Points, page.Height.Points, edges, (section?.PageHeader ?? settings.Header)?.Build(margins), settings.FirstHeader?.Build(margins),
                 (section?.PageFooter ?? settings.Footer)?.Build(margins), gap, settings.ShowsOutlines,
                 Background(section?.PageBackground is { IsSet: true } own ? own.Image : settings.Background), settings.FirstBackground.IsSet ? Background(settings.FirstBackground.Image) : null);

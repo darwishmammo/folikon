@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Folikon.Core.Images.Svg;
 
 /// <summary>Applies style sheets, as far as programs for drawings use them: types, classes, IDs, and elements inside others.</summary>
@@ -94,6 +96,8 @@ internal sealed class SvgStyles
                     if (_byClass.TryGetValue(name, out list)) Match(list);
             if (_byType.TryGetValue(element.Name, out list)) Match(list);
             Match(_others);
+            // About as many comparisons as sorting needs.
+            _budget.AddComparisons(rules.Count * (long)BitOperations.Log2((uint)rules.Count + 1));
             rules.Sort((a, b) => a.Weight != b.Weight ? a.Weight.CompareTo(b.Weight) : a.Order.CompareTo(b.Order));
         }
         _budget.AddRead(rules.Sum(r => (long)r.Declarations.Count));

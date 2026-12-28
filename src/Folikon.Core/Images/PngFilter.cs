@@ -5,17 +5,27 @@ internal static class PngFilter
 {
     private const int Kinds = 5;
 
-    /// <summary>Puts the number of a filter before each row, choosing the one that leaves the smallest differences.</summary>
-    public static byte[] Apply(ReadOnlySpan<byte> pixels, int rowSize, int pixelSize)
+    /// <summary>
+    /// Writes each row after the number of a filter, choosing the one that leaves the smallest differences. This is done in
+    /// parts, because a large picture would need the same memory once more.
+    /// </summary>
+    public static void Write(Stream stream, ReadOnlySpan<byte> pixels, int rowSize, int pixelSize)
     {
-        var rows = pixels.Length / rowSize;
-        var result = new byte[rows * (rowSize + 1)];
+        const int usualPart = 64 * 1024;
+        var part = new byte[Math.Max(usualPart, rowSize + 1)];
+        var used = 0;
         ReadOnlySpan<byte> above = new byte[rowSize];
         var attempt = new byte[rowSize];
-        for (var row = 0; row < rows; row++)
+        for (var row = 0; row < pixels.Length / rowSize; row++)
         {
+            if (used + rowSize + 1 > part.Length)
+            {
+                stream.Write(part.AsSpan(0, used));
+                used = 0;
+            }
             var current = pixels.Slice(row * rowSize, rowSize);
-            var target = result.AsSpan(row * (rowSize + 1), rowSize + 1);
+            var target = part.AsSpan(used, rowSize + 1);
+            used += target.Length;
             var smallest = long.MaxValue;
             for (byte filter = 0; filter < Kinds; filter++)
             {
@@ -32,7 +42,7 @@ internal static class PngFilter
             }
             above = current;
         }
-        return result;
+        stream.Write(part.AsSpan(0, used));
     }
 
     /// <summary>Restores a row in place. Returns false if the filter does not exist.</summary>

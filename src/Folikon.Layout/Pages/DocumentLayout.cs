@@ -74,6 +74,7 @@ internal sealed class DocumentLayout
     /// <inheritdoc cref="Write"/>
     public async Task WriteAsync(DocumentWriter writer, CancellationToken ct)
     {
+        _context.Cancellation = ct;
         foreach (var _ in Draw(writer))
         {
             ct.ThrowIfCancellationRequested();
@@ -186,6 +187,7 @@ internal sealed class DocumentLayout
         var pageOf = new Dictionary<Anchor, int>(_drawnHeadings);
         for (Position? next = start; next is { } position; number++)
         {
+            _context.Cancellation.ThrowIfCancellationRequested();
             if (LayOut(position, number) is not { } page) break;
             pages.Add(new(page.Section, page.MarginHeight, page.ShowsPageCount));
             // Only now, because blocks are often placed several times before a page is right.

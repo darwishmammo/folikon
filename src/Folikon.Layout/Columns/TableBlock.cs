@@ -212,8 +212,10 @@ internal sealed class TableBlock : Block
         public override void Draw(PageCanvas page, double x, double y)
         {
             var style = table.Style;
-            foreach (var (i, (rows, group, top, section)) in parts.Index())
+            Func<int, RgbColor?> background = r => r % 2 == 1 ? style.AlternateBackground : null;
+            for (var i = 0; i < parts.Count; i++)
             {
+                var (rows, group, top, section) = parts[i];
                 switch (section)
                 {
                     case Section.Header:
@@ -225,7 +227,7 @@ internal sealed class TableBlock : Block
                         table.AddStructure(group);
                         // Totals have their own line above them.
                         var isBeforeTotals = i + 1 < parts.Count && parts[i + 1].Section == Section.Footer;
-                        rows.Draw(page, x, y + top, r => r % 2 == 1 ? style.AlternateBackground : null, isBeforeTotals ? 0 : style.RowLine, style.RowLineColor);
+                        rows.Draw(page, x, y + top, background, isBeforeTotals ? 0 : style.RowLine, style.RowLineColor);
                         break;
                     default:
                         if (style.HeaderLine > 0) page.FillDecoration(x, y + top, rows.Width, style.HeaderLine, style.HeaderLineColor);

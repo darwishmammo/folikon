@@ -69,7 +69,9 @@ internal sealed class ParagraphBlock : Block
         private const int MaxShortText = 40, MaxDescription = 1000;
 
         private readonly bool _dependsOnPage = content.Any(i => i is not TextInline), _showsPageCount = content.Any(i => i is PageCountInline);
-        private readonly Link?[] _links = FindLinks(content);
+
+        /// <summary>For each part, or null if there are no links at all, as in nearly all paragraphs.</summary>
+        private readonly Link?[]? _links = content.Any(i => i.Link is not null) ? FindLinks(content) : null;
         private StructureElement[]? _elements;
         private LineBuilder? _builder;
         private List<TextLine>? _lines;
@@ -100,6 +102,7 @@ internal sealed class ParagraphBlock : Block
         {
             var place = (width, _dependsOnPage ? context.PageNumber : 0, _dependsOnPage && _showsPageCount ? context.NeedPageCount() : 0);
             if (_lines is null || _linesAreFor != place) (_lines, _linesAreFor) = (BuilderFor(context).Build(width, 0), place);
+            if (start == 0) return _lines;
             var first = _lines.FindIndex(l => l.Start == start);
             // The page before had another width, so the lines are different from here on.
             return first == 0 ? _lines : first > 0 ? _lines.GetRange(first, _lines.Count - first) : BuilderFor(context).Build(width, start);
@@ -116,7 +119,7 @@ internal sealed class ParagraphBlock : Block
         {
             if (IsEmpty) return;
             var paragraph = parent.AddChild(headingLevel > 0 ? StructureType.Heading1 + headingLevel - 1 : type);
-            if (!Array.Exists(_links, l => l is not null) && LanguagesOf(0, content.Count).Skip(1).FirstOrDefault() is null)
+            if (_links is null && (content.Count == 1 || LanguagesOf(0, content.Count).Skip(1).FirstOrDefault() is null))
             {
                 _elements = new StructureElement[content.Count];
                 Use(paragraph, 0, content.Count);
@@ -126,8 +129,8 @@ internal sealed class ParagraphBlock : Block
             _elements = new StructureElement[content.Count];
             for (var start = 0; start < content.Count;)
             {
-                var (link, end) = (_links[start], start + 1);
-                while (link is not null && end < content.Count && _links[end] == link) end++;
+                var (link, end) = (LinkOf(start), start + 1);
+                while (link is not null && end < content.Count && LinkOf(end) == link) end++;
                 var element = paragraph.AddChild(link is null ? StructureType.Span : StructureType.Link);
                 if (link is not null) link.Element = element;
                 if (LanguagesOf(start, end).Count() == 1) Use(element, start, end);
@@ -148,10 +151,10 @@ internal sealed class ParagraphBlock : Block
         /// <summary>The element of a part, or null in headers and footers, which screen readers skip.</summary>
         public StructureElement? ElementOf(int piece) => _elements?[piece];
 
-        public Link? LinkOf(int piece) => _links[piece];
+        public Link? LinkOf(int piece) => _links?[piece];
 
         /// <summary>Parts without anything to see lead nowhere: an area that nobody sees would only be in the way.</summary>
-        private static Link?[] FindLinks(IReadOnlyList<Inline> content)
+        private static Link?[]? FindLinks(IReadOnlyList<Inline> content)
         {
             var links = new Link?[content.Count];
             for (var start = 0; start < content.Count;)
@@ -169,7 +172,7 @@ internal sealed class ParagraphBlock : Block
                 }
                 start = end;
             }
-            return links;
+            return Array.Exists(links, l => l is not null) ? links : null;
 
             static bool IsVisible(char c) => char.GetUnicodeCategory(c) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.SpaceSeparator);
         }

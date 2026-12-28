@@ -76,18 +76,39 @@ public sealed class TableBuilder<T> : IBlockSource
             new(new ParagraphBlock([new TextInline(total.Label, style)], HorizontalAlignment.Right), ColumnSpan: labelSpan, Header: HeaderScope.Row, Background: total.Settings.Fill),
         };
         foreach (var (value, (settings, _)) in total.Values.Zip(_columns.Skip(labelSpan)))
-            cells.Add(new(settings.ValueBlock(value, context, style, () => $"the total '{total.Label}'"), Background: total.Settings.Fill));
+            cells.Add(new(settings.ValueBlock(value, context, settings.StyleOf(style), new(0, total.Label)), Background: total.Settings.Fill));
         return new(cells);
     }
 
     /// <summary>Makes the cells of a row when they are needed, so that long tables do not fill the memory.</summary>
     private sealed class Rows(TableBuilder<T> table, BuildContext context) : IRowSource
     {
+        private readonly TextStyle[] _styles = [.. table._columns.Select(c => c.Settings.StyleOf(context.Style))];
+
         public int Count => table._rows.Count;
 
-        public TableRow this[int index] => new([.. table._columns.Select(c =>
-            new TableCell(c.Settings.ValueBlock(c.Value(table._rows[index]), context, context.Style, () => $"row {index + 1}")))]);
+        public TableRow this[int index]
+        {
+            get
+            {
+                var (item, cells) = (table._rows[index], new TableCell[_styles.Length]);
+                for (var i = 0; i < cells.Length; i++)
+                {
+                    var (settings, value) = table._columns[i];
+                    cells[i] = new(settings.ValueBlock(value(item), context, _styles[i], new(index + 1, null)));
+                }
+                return new(cells);
+            }
+        }
     }
+}
+
+/// <summary>Which cell a value belongs to, for error messages.</summary>
+/// <param name="Row">The number of its row, from 1.</param>
+/// <param name="Total">The label of the total, if it is one.</param>
+internal readonly record struct ValuePlace(int Row, string? Total)
+{
+    public override string ToString() => Total is null ? FormattableString.Invariant($"row {Row}") : $"the total '{Total}'";
 }
 
 /// <summary>Changes a row with a total.</summary>
@@ -175,18 +196,20 @@ public sealed class TableColumnBuilder
 
     internal ParagraphBlock HeaderBlock(TextStyle style) => Block(Header, style, Wrapping.Anywhere);
 
+    /// <summary>How the values look, which is the same for all rows.</summary>
+    internal TextStyle StyleOf(TextStyle style) => _isBold ? style with { Bold = true } : style;
+
     /// <summary>A cell with a value. Only text may be divided between lines, not numbers or dates.</summary>
-    internal ParagraphBlock ValueBlock(object? value, BuildContext context, TextStyle style, Func<string> where) =>
-        Block(Format(value, context.Culture, where), _isBold ? style with { Bold = true } : style,
-            _staysOnOneLine ? Wrapping.None : value is string ? Wrapping.Anywhere : Wrapping.BetweenWords);
+    internal ParagraphBlock ValueBlock(object? value, BuildContext context, TextStyle style, ValuePlace place) =>
+        Block(Format(value, context.Culture, place), style, _staysOnOneLine ? Wrapping.None : value is string ? Wrapping.Anywhere : Wrapping.BetweenWords);
 
     private ParagraphBlock Block(string text, TextStyle style, Wrapping wrapping) => new([new TextInline(text, style)],
         _alignment ?? (_kind is Kind.Number or Kind.Money or Kind.Percent ? HorizontalAlignment.Right : HorizontalAlignment.Left), wrapping: wrapping);
 
     /// <param name="value">The value of a cell.</param>
     /// <param name="culture">How numbers and dates are written.</param>
-    /// <param name="where">Which cell it is, for error messages.</param>
-    private string Format(object? value, CultureFormat culture, Func<string> where)
+    /// <param name="place">Which cell it is, for error messages.</param>
+    private string Format(object? value, CultureFormat culture, ValuePlace place)
     {
         if (value is null) return "";
         return _kind switch
@@ -202,13 +225,13 @@ public sealed class TableColumnBuilder
                 _ when ToDate(value) is { } date => culture.Date(date),
                 IFormattable other => other.ToString(null, CultureInfo.InvariantCulture),
                 // The text of any other object, such as "True" or the name of its type, is not meant for readers.
-                _ => throw new DocumentException($"The column '{Header}' has a value of the type {value.GetType().Name} in {where()}, and there is no way to write it. Return a text instead, for example x => x.IsPaid ? \"yes\" : \"no\"."),
+                _ => throw new DocumentException($"The column '{Header}' has a value of the type {value.GetType().Name} in {place}, and there is no way to write it. Return a text instead, for example x => x.IsPaid ? \"yes\" : \"no\"."),
             },
         };
 
         decimal Number() => ToNumber(value) ?? throw Wrong("a number");
 
-        DocumentException Wrong(string expected) => new($"The column '{Header}' expects {expected}, but {where()} has '{Convert.ToString(value, CultureInfo.InvariantCulture)}'. Return {expected}, or null for an empty cell.");
+        DocumentException Wrong(string expected) => new($"The column '{Header}' expects {expected}, but {place} has '{Convert.ToString(value, CultureInfo.InvariantCulture)}'. Return {expected}, or null for an empty cell.");
     }
 
     private static DateOnly? ToDate(object value) => value switch

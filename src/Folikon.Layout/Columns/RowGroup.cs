@@ -13,7 +13,7 @@ internal sealed class RowGroup
     private readonly record struct PlacedCell(int Row, int Column, TableCell Cell);
 
     /// <summary>What a group has in common with its parts on other pages.</summary>
-    private sealed class Origin(List<PlacedCell> cells, int rowCount)
+    private sealed class Origin(PlacedCell[] cells, int rowCount)
     {
         private bool _isAdded;
 
@@ -24,8 +24,9 @@ internal sealed class RowGroup
             for (var r = 0; r < rowCount; r++)
             {
                 var row = section.AddChild(StructureType.TableRow);
-                foreach (var (_, _, cell) in cells.Where(c => c.Row == r))
+                foreach (var (cellRow, _, cell) in cells)
                 {
+                    if (cellRow != r) continue;
                     var element = row.AddChild(cell.Header is null ? StructureType.Cell : StructureType.HeaderCell);
                     (element.ColumnSpan, element.RowSpan, element.Scope) = (cell.ColumnSpan, cell.RowSpan, cell.Header ?? HeaderScope.Column);
                     cell.Content.AddStructure(element);
@@ -34,12 +35,19 @@ internal sealed class RowGroup
         }
     }
 
-    private readonly List<PlacedCell> _cells;
+    private readonly PlacedCell[] _cells;
     private readonly int _rowCount;
     private readonly Origin _origin;
 
-    private RowGroup(List<PlacedCell> cells, int rowCount, int firstRow, int endRow, Origin? origin) =>
+    /// <summary>True for a single row in which each cell covers one column, as in nearly all tables.</summary>
+    private readonly bool _isSimple;
+
+    private RowGroup(PlacedCell[] cells, int rowCount, int firstRow, int endRow, Origin? origin)
+    {
         (_cells, _rowCount, FirstRow, EndRow, _origin) = (cells, rowCount, firstRow, endRow, origin ?? new(cells, rowCount));
+        _isSimple = rowCount == 1;
+        for (var i = 0; i < cells.Length && _isSimple; i++) _isSimple = cells[i].Column == i && cells[i].Cell is { ColumnSpan: 1, RowSpan: 1 };
+    }
 
     /// <summary>The number of the first row in the table, from 0.</summary>
     public int FirstRow { get; }
@@ -47,7 +55,7 @@ internal sealed class RowGroup
     /// <summary>The number of the row after the last one.</summary>
     public int EndRow { get; }
 
-    public bool HasHeader => _cells.Any(c => c.Cell.Header is not null);
+    public bool HasHeader => Array.Exists(_cells, c => c.Cell.Header is not null);
 
     /// <summary>Reads the next rows up to the end of the last cell that covers several of them.</summary>
     /// <param name="rows">All rows.</param>
@@ -57,13 +65,21 @@ internal sealed class RowGroup
     /// <param name="rowName">What to call a row in error messages.</param>
     public static RowGroup Read(IRowSource rows, int first, int columns, bool takesAll, string rowName)
     {
+        IReadOnlyList<TableCell>? firstCells = rows.Count > first ? rows[first].Cells : null;
+        if (!takesAll && firstCells?.Count == columns && firstCells.All(c => c is { ColumnSpan: 1, RowSpan: 1 }))
+        {
+            var simple = new PlacedCell[columns];
+            for (var i = 0; i < simple.Length; i++) simple[i] = new(0, i, firstCells[i]);
+            return new(simple, 1, first, first + 1, null);
+        }
+
         var cells = new List<PlacedCell>();
         // For each column, how many of the next rows are covered from above, and by a cell of which row.
         var covered = new (int Rows, int From)[columns];
         var row = first;
         for (; row < rows.Count && (row == first || takesAll || covered.Any(c => c.Rows > 0)); row++)
         {
-            var current = rows[row].Cells;
+            var current = row == first ? firstCells! : rows[row].Cells;
             var width = covered.Count(c => c.Rows > 0) + current.Sum(c => c.ColumnSpan);
             if (width != columns)
                 throw new DocumentException($"{rowName} {row + 1} of the table fills {width} of {columns} columns, counting cells from rows above that reach into it. Every row must fill all columns; use empty cells or cells that span several columns.");
@@ -87,7 +103,7 @@ internal sealed class RowGroup
         }
         if (covered.FirstOrDefault(c => c.Rows > 0) is { Rows: > 0 } open)
             throw new DocumentException($"{rowName} {open.From + 1} of the table has a cell that also covers {open.Rows + row - 1 - open.From} rows below it, but there are only {row - 1 - open.From}. Make the cell span fewer rows.");
-        return new(cells, row - first, first, row, null);
+        return new([.. cells], row - first, first, row, null);
     }
 
     /// <summary>Tells the solver how wide the cells want to be. Cells over several columns come second.</summary>
@@ -110,6 +126,7 @@ internal sealed class RowGroup
     /// <summary>Lays out all rows below each other, as high as they need to be.</summary>
     public LaidOutRows LayOut(double[] widths, Edges padding, LayoutContext context)
     {
+        if (_isSimple) return LayOutSimple(widths, padding, context);
         var parts = _cells.Select(c => PlaceContent(c, Unlimited, isFresh: true, widths, padding, context).Part!).ToList();
         var heights = new double[_rowCount];
         foreach (var span in _cells.Select(c => c.Cell.RowSpan).Distinct().Order())
@@ -122,6 +139,20 @@ internal sealed class RowGroup
             }
         }
         return Arrange(parts, heights, widths, padding);
+    }
+
+    private LaidOutRows LayOutSimple(double[] widths, Edges padding, LayoutContext context)
+    {
+        var (parts, height) = (new Fragment[_cells.Length], 0.0);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            parts[i] = _cells[i].Cell.Content.Place(new(widths[i] - padding.Horizontal, Unlimited, IsFresh: true), context).Part!;
+            var missing = parts[i].Height + padding.Vertical - height;
+            if (missing > 0) height += missing;
+        }
+        var (cells, left) = (new LaidOutCell[parts.Length], 0.0);
+        for (var i = 0; i < cells.Length; left += widths[i++]) cells[i] = new(left, 0, widths[i], height, FirstRow, _cells[i].Cell, parts[i]);
+        return new(cells, [height], padding);
     }
 
     /// <summary>Divides a group that is taller than a page: between two rows if possible, otherwise inside the first one.</summary>
@@ -161,8 +192,8 @@ internal sealed class RowGroup
                 $"There is no room for row {FirstRow + 1} of the table. It needs {whole.Height:0.#} points of height, but below the header there are only {height:0.#} points. Use a header with fewer lines, or make more room on the page."));
         }
         double[] partHeights = rows > 0 ? heights[..rows] : [parts.Max(p => p.Height) + padding.Vertical];
-        var first = new RowGroup(here, partHeights.Length, FirstRow, EndRow, _origin).Arrange(parts, partHeights, widths, padding);
-        return (first, new(later, _rowCount - rows, FirstRow + rows, EndRow, _origin));
+        var first = new RowGroup([.. here], partHeights.Length, FirstRow, EndRow, _origin).Arrange(parts, partHeights, widths, padding);
+        return (first, new([.. later], _rowCount - rows, FirstRow + rows, EndRow, _origin));
     }
 
     private static Placement PlaceContent(PlacedCell placed, double height, bool isFresh, double[] widths, Edges padding, LayoutContext context) =>
@@ -171,7 +202,7 @@ internal sealed class RowGroup
     private LaidOutRows Arrange(List<Fragment> parts, double[] heights, double[] widths, Edges padding)
     {
         var cells = _cells.Select((c, i) => new LaidOutCell(widths.AsSpan(0, c.Column).ToArray().Sum(), heights.AsSpan(0, c.Row).ToArray().Sum(),
-            widths.AsSpan(c.Column, c.Cell.ColumnSpan).ToArray().Sum(), heights.AsSpan(c.Row, c.Cell.RowSpan).ToArray().Sum(), FirstRow + c.Row, c.Cell, parts[i])).ToList();
+            widths.AsSpan(c.Column, c.Cell.ColumnSpan).ToArray().Sum(), heights.AsSpan(c.Row, c.Cell.RowSpan).ToArray().Sum(), FirstRow + c.Row, c.Cell, parts[i])).ToArray();
         return new(cells, heights, padding);
     }
 }
@@ -180,7 +211,7 @@ internal sealed class RowGroup
 internal readonly record struct LaidOutCell(double X, double Y, double Width, double Height, int TableRow, TableCell Cell, Fragment Content);
 
 /// <summary>Rows that are ready to be drawn.</summary>
-internal sealed class LaidOutRows(List<LaidOutCell> cells, double[] rowHeights, Edges padding)
+internal sealed class LaidOutRows(LaidOutCell[] cells, double[] rowHeights, Edges padding)
 {
     public double[] RowHeights => rowHeights;
     public double Height { get; } = rowHeights.Sum();
@@ -198,10 +229,19 @@ internal sealed class LaidOutRows(List<LaidOutCell> cells, double[] rowHeights, 
     /// <param name="color">The colour of the lines.</param>
     public void Draw(PageCanvas page, double x, double y, Func<int, RgbColor?> backgroundOf, double line, RgbColor color)
     {
-        Fill(page, x, y, cells.Select(c => (c.X, c.Y, c.Width, c.Height, c.Cell.Background ?? backgroundOf(c.TableRow))));
-        if (line > 0) Fill(page, x, y, cells.OrderBy(c => c.Y + c.Height).ThenBy(c => c.X)
-            // A row without content or padding has no height, and then no room for a line either.
-            .Where(c => c.Height > 0).Select(c => (c.X, c.Y + c.Height - Math.Min(line, c.Height), c.Width, Math.Min(line, c.Height), (RgbColor?)color)));
+        var areas = new AreaFiller(page, x, y);
+        foreach (var c in cells) areas.Add(c.X, c.Y, c.Width, c.Height, c.Cell.Background ?? backgroundOf(c.TableRow));
+        areas.Finish();
+        if (line > 0)
+        {
+            foreach (var c in IsInOrder() ? cells : (IEnumerable<LaidOutCell>)cells.OrderBy(c => c.Y + c.Height).ThenBy(c => c.X))
+            {
+                // A row without content or padding has no height, and then no room for a line either.
+                var thickness = Math.Min(line, c.Height);
+                if (c.Height > 0) areas.Add(c.X, c.Y + c.Height - thickness, c.Width, thickness, color);
+            }
+            areas.Finish();
+        }
         foreach (var cell in cells)
         {
             var free = cell.Height - padding.Vertical - cell.Content.Height;
@@ -209,27 +249,39 @@ internal sealed class LaidOutRows(List<LaidOutCell> cells, double[] rowHeights, 
         }
     }
 
-    /// <summary>Fills areas. Neighbours of the same colour become one area, because viewers show thin lines where two only touch.</summary>
-    private static void Fill(PageCanvas page, double x, double y, IEnumerable<(double X, double Y, double Width, double Height, RgbColor? Color)> areas)
+    /// <summary>True if the lower edges already come from top to bottom and from left to right, as in a single row.</summary>
+    private bool IsInOrder()
     {
-        (double X, double Y, double Width, double Height, RgbColor? Color)? open = null;
-        foreach (var area in areas)
+        for (var i = 1; i < cells.Length; i++)
         {
-            if (open is { } last && last.Color == area.Color && Same(last.Y, area.Y) && Same(last.Height, area.Height) && Same(last.X + last.Width, area.X))
+            double above = cells[i - 1].Y + cells[i - 1].Height, below = cells[i].Y + cells[i].Height;
+            if (above > below || above == below && cells[i - 1].X > cells[i].X) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Fills areas. Neighbours of the same colour become one area, because viewers show thin lines where two only touch.</summary>
+    private struct AreaFiller(PageCanvas page, double x, double y)
+    {
+        private (double X, double Y, double Width, double Height, RgbColor? Color)? _open;
+
+        public void Add(double left, double top, double width, double height, RgbColor? color)
+        {
+            if (_open is { } last && last.Color == color && Same(last.Y, top) && Same(last.Height, height) && Same(last.X + last.Width, left))
             {
-                open = last with { Width = area.X + area.Width - last.X };
-                continue;
+                _open = last with { Width = left + width - last.X };
+                return;
             }
             Finish();
-            open = area;
+            _open = (left, top, width, height, color);
         }
-        Finish();
 
-        void Finish()
+        public void Finish()
         {
-            if (open is { Color: { } color } area) page.FillDecoration(x + area.X, y + area.Y, area.Width, area.Height, color);
+            if (_open is { Color: { } color } area) page.FillDecoration(x + area.X, y + area.Y, area.Width, area.Height, color);
+            _open = null;
         }
 
-        static bool Same(double a, double b) => Math.Abs(a - b) < Space.Tolerance;
+        private static bool Same(double a, double b) => Math.Abs(a - b) < Space.Tolerance;
     }
 }

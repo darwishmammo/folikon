@@ -1,0 +1,20 @@
+name: Something is missing
+description: You cannot make a document that you need.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The readme says [what is missing on purpose](https://github.com/darwishmammo/folikon#what-is-missing) for now.
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to make?
+      description: What the document is for says more than the function that you have in mind. A sketch or a sample helps.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it today?
+      description: With a workaround, with another library, or not at all.

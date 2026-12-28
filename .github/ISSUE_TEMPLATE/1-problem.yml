@@ -1,0 +1,43 @@
+name: Something is wrong
+description: A document looks wrong, a check fails, or there is an error that should not be there.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. Please do not upload real invoices or other documents with personal data.
+        Security problems are better reported [in private](https://github.com/darwishmammo/folikon/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: If there is an error, copy the whole message. A picture helps if something looks wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: Code that shows it
+      description: The shorter, the better. It should run in a new project.
+      render: csharp
+      placeholder: |
+        Pdf.Create(doc =>
+        {
+            doc.Title("Test").Culture("en-GB");
+            // …
+        }).Save("test.pdf");
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Folikon
+      placeholder: 1.0.0-rc.2
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Where the program runs. If a document looks wrong, also where you look at it.
+      placeholder: Debian 13 in Docker, looked at in Acrobat on Windows 11

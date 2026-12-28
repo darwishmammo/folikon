@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/darwishmammo/folikon/security/advisories/new
+    about: Please report these in private, not as an issue.
+  - name: Guide
+    url: https://github.com/darwishmammo/folikon/blob/main/docs/guide/getting-started.md
+    about: How to make documents, tables, electronic invoices and more.

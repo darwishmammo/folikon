@@ -16,17 +16,23 @@ internal sealed class DocumentWriter
 
     private const double MinPageSize = 3, MaxPageSize = 14400; // points, the limits of the PDF standard
 
+    /// <summary>The order that readers expect in lists of names.</summary>
+    private static readonly Comparer<byte[]> s_byBytes = Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b));
+
     private readonly Stream _stream;
     private readonly DocumentProperties _properties;
     private readonly PdfOutput _output = new();
     private readonly PdfFileWriter _file;
     private readonly PdfReference _pageTree;
     private readonly List<PdfReference> _pages = [];
-    private readonly List<IReadOnlyList<StructureElement>> _contentOwners = [];
+    private readonly List<Owners> _owners = [];
     private readonly Dictionary<FontFace, (string Name, EmbeddedFont Font)> _fonts = [];
+    private readonly Dictionary<string, (int Page, double Y)> _destinations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _usedDestinations = new(StringComparer.Ordinal);
     private readonly EmbeddedImages _images;
     private PageCanvas? _page;
-    private bool _finished;
+    private IReadOnlyList<OutlineEntry> _outline = [];
+    private bool _finished, _isOutlineOpen;
 
     /// <summary>The stream only has to accept data. It is never asked for its position and stays open.</summary>
     public DocumentWriter(Stream stream, DocumentProperties properties)
@@ -39,6 +45,12 @@ internal sealed class DocumentWriter
         _images = new EmbeddedImages(_file);
         Root = StructureElement.NewDocument(properties.Language!);
     }
+
+    /// <summary>
+    /// What leads from the content of a page, or from the area of a link, back to its elements. Each gets the next
+    /// number when it is finished, because pages are sent before the number of pages is known.
+    /// </summary>
+    private readonly record struct Owners(IReadOnlyList<StructureElement> Elements, bool IsPage);
 
     /// <summary>The element that all headings and paragraphs belong to.</summary>
     public StructureElement Root { get; }
@@ -56,8 +68,31 @@ internal sealed class DocumentWriter
         CheckSize(width, nameof(width));
         CheckSize(height, nameof(height));
         EndPage();
-        return _page = new PageCanvas(_pages.Count, width, height, Root, FindFont, _images.Find);
+        return _page = new PageCanvas(this, _pages.Count, width, height);
     }
+
+    /// <summary>Sets the bookmarks. This is possible until the document is finished.</summary>
+    /// <param name="entries">The bookmarks in the order of the document.</param>
+    /// <param name="isOpen">True if readers show them at once.</param>
+    public void SetOutline(IReadOnlyList<OutlineEntry> entries, bool isOpen)
+    {
+        CheckNotFinished();
+        foreach (var entry in entries) PdfString.CheckSize(entry.Title, "title of a bookmark");
+        (_outline, _isOutlineOpen) = (entries, isOpen);
+    }
+
+    internal PdfReference ReserveObject() => _file.Reserve();
+
+    internal (string Name, PdfReference Reference) FindImage(RasterImage image) => _images.Find(image);
+
+    internal void AddDestination(string name, int page, double y)
+    {
+        PdfString.CheckSize(name, "name of a place");
+        if (!_destinations.TryAdd(name, (page, y)))
+            throw new DocumentException($"Two places have the name '{name}': one on page {_destinations[name].Page + 1} and one on page {page + 1}. Links would not know where to go, so give each a name of its own.");
+    }
+
+    internal void UseDestination(string name, int page) => _usedDestinations.TryAdd(name, page);
 
     /// <summary>Sends all finished pages to the stream. The current page can still be drawn on.</summary>
     public void Flush() => _output.FlushTo(_stream);
@@ -91,7 +126,7 @@ internal sealed class DocumentWriter
             throw new ArgumentOutOfRangeException(name, size, $"A page side must be at least {MinPageSize} points (1 millimetre) and at most {MaxPageSize} points (5 metres).");
     }
 
-    private (string Name, EmbeddedFont Font) FindFont(FontFace face)
+    internal (string Name, EmbeddedFont Font) FindFont(FontFace face)
     {
         if (!_fonts.TryGetValue(face, out var font))
             _fonts[face] = font = ($"F{_fonts.Count + 1}", new EmbeddedFont(face, _file));
@@ -122,10 +157,26 @@ internal sealed class DocumentWriter
             ["Resources"] = resources,
             ["Contents"] = _file.AddCompressed(new PdfDictionary(), content.ToArray()),
         };
-        if (canvas.ContentOwners.Count > 0) page["StructParents"] = new PdfInteger(_pages.Count);
+        if (canvas.ContentOwners.Count > 0) page["StructParents"] = NextKey(canvas.ContentOwners, isPage: true);
+        if (canvas.Links.Count > 0)
+        {
+            foreach (var (reference, element, annotation) in canvas.Links)
+            {
+                annotation["StructParent"] = NextKey([element], isPage: false);
+                _file.Write(reference, annotation);
+            }
+            page["Annots"] = new PdfArray(canvas.Links.Select(l => l.Reference));
+            // The tab key goes through the links in the order in which they are read.
+            page["Tabs"] = new PdfName("S");
+        }
         _pages.Add(_file.Add(page));
-        _contentOwners.Add(canvas.ContentOwners);
         _page = null;
+
+        PdfInteger NextKey(IReadOnlyList<StructureElement> elements, bool isPage)
+        {
+            _owners.Add(new(elements, isPage));
+            return new(_owners.Count - 1);
+        }
     }
 
     /// <summary>Writes everything after the pages. Returns now and then, so that the caller can send what is ready.</summary>
@@ -135,6 +186,7 @@ internal sealed class DocumentWriter
         EndPage();
         if (_pages.Count == 0) throw new DocumentException("The document has no pages. Add some content before saving it.");
         Root.Check();
+        CheckDestinations();
         _finished = true;
 
         _file.Write(_pageTree, new PdfDictionary
@@ -160,19 +212,51 @@ internal sealed class DocumentWriter
                 XmpMetadata.BuildXmp(_properties))),
             ["OutputIntents"] = new PdfArray(WriteOutputIntent()),
         };
-        if (_properties.Files.Count > 0) AddFiles(catalog);
+        var names = new PdfDictionary();
+        if (_destinations.Count > 0) names["Dests"] = WriteDestinations();
+        if (_properties.Files.Count > 0) AddFiles(catalog, names);
+        if (names.Keys.Count > 0) catalog["Names"] = names;
+        if (_outline.Count > 0)
+        {
+            catalog["Outlines"] = Outline.Write(_file, _outline);
+            if (_isOutlineOpen) catalog["PageMode"] = new PdfName("UseOutlines");
+        }
         _file.Finish(_file.Add(catalog), _file.Add(XmpMetadata.BuildInfo(_properties)));
+    }
+
+    /// <summary>No validator notices a link that leads nowhere.</summary>
+    private void CheckDestinations()
+    {
+        foreach (var (name, page) in _usedDestinations)
+            if (!_destinations.ContainsKey(name)) throw Missing($"A link on page {page + 1}", name);
+        foreach (var entry in _outline)
+            if (!_destinations.ContainsKey(entry.Destination)) throw Missing($"The bookmark '{entry.Title}'", entry.Destination);
+
+        static DocumentException Missing(string what, string name) =>
+            new($"{what} leads to '{name}', but no place in the document has this name. Capital letters make a difference. Correct the name, or give it to the place.");
+    }
+
+    private PdfReference WriteDestinations()
+    {
+        PdfArray names = [];
+        foreach (var (name, (page, y)) in _destinations.OrderBy(d => PdfString.BytesOf(d.Key), s_byBytes))
+        {
+            names.Add(PdfString.FromText(name));
+            // Readers keep the distance from the left and the zoom.
+            names.Add(new PdfArray(_pages[page], new PdfName("XYZ"), PdfNull.Instance, new PdfReal(y), PdfNull.Instance));
+        }
+        return _file.Add(new PdfDictionary { ["Names"] = names });
     }
 
     /// <summary>
     /// Adds the attachments. The catalog mentions each of them twice: as belonging to the document, which PDF/A
     /// asks for, and by name, which is where most programs look.
     /// </summary>
-    private void AddFiles(PdfDictionary catalog)
+    private void AddFiles(PdfDictionary catalog, PdfDictionary allNames)
     {
         var date = XmpMetadata.BuildInfo(_properties)["ModDate"];
         PdfArray associated = [], names = [];
-        foreach (var file in _properties.Files.OrderBy(f => PdfString.BytesOf(f.Name), Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b))))
+        foreach (var file in _properties.Files.OrderBy(f => PdfString.BytesOf(f.Name), s_byBytes))
         {
             var content = _file.AddCompressed(new PdfDictionary
             {
@@ -195,7 +279,7 @@ internal sealed class DocumentWriter
             names.Add(specification);
         }
         catalog["AF"] = associated;
-        catalog["Names"] = new PdfDictionary { ["EmbeddedFiles"] = new PdfDictionary { ["Names"] = names } };
+        allNames["EmbeddedFiles"] = new PdfDictionary { ["Names"] = names };
     }
 
     /// <summary>Says which kind of RGB the colours are, so that they look the same everywhere.</summary>
@@ -214,21 +298,19 @@ internal sealed class DocumentWriter
         var document = references[Root] = _file.Reserve();
         foreach (var waiting in WriteElement(Root, document, root, references)) yield return waiting;
 
-        // Leads from the content of each page back to its element.
-        var byPage = new PdfArray();
-        foreach (var (page, owners) in _contentOwners.Index())
+        var parents = new PdfArray();
+        foreach (var (key, (elements, isPage)) in _owners.Index())
         {
-            if (owners.Count == 0) continue;
-            byPage.Add(new PdfInteger(page));
-            byPage.Add(_file.Add(new PdfArray(owners.Select(o => references[o]))));
+            parents.Add(new PdfInteger(key));
+            parents.Add(isPage ? _file.Add(new PdfArray(elements.Select(o => references[o]))) : references[elements[0]]);
             if (_output.BufferedBytes > MaxWaitingAtEnd) yield return _output.BufferedBytes;
         }
         _file.Write(root, new PdfDictionary
         {
             ["Type"] = new PdfName("StructTreeRoot"),
             ["K"] = document,
-            ["ParentTree"] = _file.Add(new PdfDictionary { ["Nums"] = byPage }),
-            ["ParentTreeNextKey"] = new PdfInteger(_pages.Count),
+            ["ParentTree"] = _file.Add(new PdfDictionary { ["Nums"] = parents }),
+            ["ParentTreeNextKey"] = new PdfInteger(_owners.Count),
         });
     }
 
@@ -244,6 +326,10 @@ internal sealed class DocumentWriter
                 var childReference = references[child] = _file.Reserve();
                 foreach (var waiting in WriteElement(child, childReference, reference, references)) yield return waiting;
                 content.Add(childReference);
+            }
+            else if (item.Annotation is { } annotation)
+            {
+                content.Add(new PdfDictionary { ["Type"] = new PdfName("OBJR"), ["Pg"] = _pages[item.Page], ["Obj"] = annotation });
             }
             else if (item.Page == firstPage) content.Add(new PdfInteger(item.ContentId));
             else

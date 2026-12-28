@@ -17,19 +17,21 @@ internal enum DecorationKind { Layout, Header, Footer }
 /// </summary>
 internal sealed class PageCanvas
 {
-    private readonly Func<FontFace, (string Name, EmbeddedFont Font)> _findFont;
-    private readonly Func<RasterImage, (string Name, PdfReference Reference)> _findImage;
+    /// <summary>PDF/A wants every annotation to be printed, although a link shows nothing.</summary>
+    private const int PrintFlag = 4;
+
+    private readonly DocumentWriter _document;
     private readonly SortedDictionary<string, PdfReference> _fonts = new(StringComparer.Ordinal), _images = new(StringComparer.Ordinal);
     private readonly List<StructureElement> _contentOwners = [];
-    private readonly StructureElement _root;
+    private readonly List<LinkArea> _links = [];
     private readonly double _height;
     private readonly int _pageIndex;
 
-    internal PageCanvas(int pageIndex, double width, double height, StructureElement root, Func<FontFace, (string Name, EmbeddedFont Font)> findFont,
-        Func<RasterImage, (string Name, PdfReference Reference)> findImage)
-    {
-        (_pageIndex, Width, _height, _root, _findFont, _findImage) = (pageIndex, width, height, root, findFont, findImage);
-    }
+    internal PageCanvas(DocumentWriter document, int pageIndex, double width, double height) =>
+        (_document, _pageIndex, Width, _height) = (document, pageIndex, width, height);
+
+    /// <summary>An area that leads somewhere, without its number, which only is known when the page is finished.</summary>
+    internal readonly record struct LinkArea(PdfReference Reference, StructureElement Element, PdfDictionary Annotation);
 
     public double Width { get; }
     public double Height => _height;
@@ -49,6 +51,8 @@ internal sealed class PageCanvas
 
     /// <summary>For each piece of tagged content, by number, the element it belongs to.</summary>
     internal IReadOnlyList<StructureElement> ContentOwners => _contentOwners;
+
+    internal IReadOnlyList<LinkArea> Links => _links;
 
     internal bool IsFinished { get; set; }
 
@@ -76,7 +80,7 @@ internal sealed class PageCanvas
         CheckPlace(x, y);
         CheckSize(width, nameof(width));
         CheckSize(height, nameof(height));
-        var (name, reference) = _findImage(image);
+        var (name, reference) = _document.FindImage(image);
         _images[name] = reference;
 
         double left = x, bottom = _height - y - height, right = x + width, top = _height - y;
@@ -131,9 +135,55 @@ internal sealed class PageCanvas
         Operator("EMC");
     }
 
+    /// <summary>
+    /// Makes an area of the page lead somewhere. A link over several lines has one area for each of them. Does nothing
+    /// for repeated content, because the link was already read.
+    /// </summary>
+    /// <param name="link">The element with the text or picture of the link.</param>
+    /// <param name="target">Where it leads.</param>
+    /// <param name="description">What readers show or say about it, such as its text and address.</param>
+    public void AddLink(StructureElement link, LinkTarget target, string description, double x, double y, double width, double height)
+    {
+        if (link.Type != StructureType.Link) throw new ArgumentException("A link needs an element of the type Link.", nameof(link));
+        ArgumentException.ThrowIfNullOrWhiteSpace(description);
+        CheckDocument(link);
+        CheckNotFinished();
+        CheckPlace(x, y);
+        CheckSize(width, nameof(width));
+        CheckSize(height, nameof(height));
+        PdfString.CheckSize(description, "description of a link");
+        if (target is LinkTarget.Web web) PdfString.CheckSize(LinkTarget.ToAscii(web.Uri), "address of a link");
+        if (IsRepeated) return;
+
+        var annotation = new PdfDictionary
+        {
+            ["Type"] = new PdfName("Annot"),
+            ["Subtype"] = new PdfName("Link"),
+            ["Rect"] = new PdfArray(new PdfReal(x), new PdfReal(_height - y - height), new PdfReal(x + width), new PdfReal(_height - y)),
+            ["Border"] = new PdfArray(new PdfInteger(0), new PdfInteger(0), new PdfInteger(0)),
+            ["F"] = new PdfInteger(PrintFlag),
+            ["Contents"] = PdfString.FromText(description),
+        };
+        target.AddTo(annotation);
+        if (target is LinkTarget.Place place) _document.UseDestination(place.Name, _pageIndex);
+        var reference = _document.ReserveObject();
+        _links.Add(new(reference, link, annotation));
+        link.AddAnnotation(_pageIndex, reference);
+    }
+
+    /// <summary>Gives a place on this page a name, so that links and bookmarks can lead there.</summary>
+    /// <param name="name">The name. Each can only be given once in a document.</param>
+    /// <param name="y">What is at the top of the window after the jump.</param>
+    public void AddDestination(string name, double y)
+    {
+        CheckNotFinished();
+        CheckPlace(0, y);
+        _document.AddDestination(name, _pageIndex, _height - y);
+    }
+
     private void CheckDocument(StructureElement element)
     {
-        if (!element.IsInSameDocumentAs(_root))
+        if (!element.IsInSameDocumentAs(_document.Root))
             throw new ArgumentException("This element belongs to another document. Add it with AddChild on an element of the document that this page belongs to.", nameof(element));
     }
 
@@ -175,7 +225,7 @@ internal sealed class PageCanvas
     {
         CheckPlace(x, y);
         CheckSize(size, nameof(size));
-        var (name, font) = _findFont(run.Font);
+        var (name, font) = _document.FindFont(run.Font);
         var clusters = font.Encode(run);
         _fonts[name] = font.Reference;
         return new(name, run.Font, clusters);

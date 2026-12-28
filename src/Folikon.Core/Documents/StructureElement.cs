@@ -15,12 +15,24 @@ internal enum StructureType
 
     Table, TableHead, TableBody, TableFoot, TableRow, HeaderCell, Cell,
 
+    /// <summary>A list contains items. Each has a label, such as a number or a dot, and a body.</summary>
+    List, ListItem, Label, ListBody,
+
+    /// <summary>A table of contents. Each of its items has a reference with a link to what it names.</summary>
+    Contents, ContentsItem, Reference,
+
+    /// <summary>Text that leads somewhere. It needs at least one <see cref="PageCanvas.AddLink"/>.</summary>
+    Link,
+
     /// <summary>A picture. It needs a <see cref="StructureElement.Description"/>.</summary>
     Figure,
 }
 
 /// <summary>What a header cell is the header of.</summary>
 internal enum HeaderScope { Column, Row }
+
+/// <summary>What the labels of a list are, by the names of the PDF standard.</summary>
+internal enum ListNumbering { None, Disc, Decimal, LowerAlpha, LowerRoman }
 
 /// <summary>Part of a document's logical structure. Its content is read in the order it was added.</summary>
 internal sealed class StructureElement
@@ -33,8 +45,8 @@ internal sealed class StructureElement
     private StructureElement(StructureType type, HeadingOrder added, StructureElement? parent, string documentLanguage) =>
         (Type, _added, _parent, _documentLanguage) = (type, added, parent, documentLanguage);
 
-    /// <summary>Either an element inside this one, or marked content on a page.</summary>
-    internal readonly record struct Item(StructureElement? Child, int Page, int ContentId);
+    /// <summary>An element inside this one, or marked content on a page, or the area of a link on a page.</summary>
+    internal readonly record struct Item(StructureElement? Child, int Page, int ContentId, PdfReference? Annotation = null);
 
     public StructureType Type { get; }
 
@@ -61,6 +73,9 @@ internal sealed class StructureElement
 
     public HeaderScope Scope { get; set; }
 
+    /// <summary>What the labels of a list look like. Screen readers use it to say whether the order matters.</summary>
+    public ListNumbering Numbering { get; set; }
+
     /// <summary>Where a picture is on its page, in PDF coordinates: left, bottom, right, top.</summary>
     internal (double Left, double Bottom, double Right, double Top)? Bounds { get; set; }
 
@@ -69,11 +84,12 @@ internal sealed class StructureElement
 
     /// <summary>
     /// Empty elements are not written to the file. Rows and cells of a table are: without them the
-    /// other cells would seem to belong to the wrong columns. PDF/UA also wants a body in every table.
+    /// other cells would seem to belong to the wrong columns. PDF/UA also wants a body in every table,
+    /// and in every item of a list.
     /// </summary>
     internal bool IsLeftOut => IsEmpty && Type switch
     {
-        StructureType.TableRow or StructureType.HeaderCell or StructureType.Cell or StructureType.TableBody => false,
+        StructureType.TableRow or StructureType.HeaderCell or StructureType.Cell or StructureType.TableBody or StructureType.ListBody => false,
         StructureType.TableHead or StructureType.TableFoot => _items.Count == 0,
         _ => true,
     };
@@ -95,6 +111,8 @@ internal sealed class StructureElement
 
     internal void AddContent(int page, int contentId) => _items.Add(new(null, page, contentId));
 
+    internal void AddAnnotation(int page, PdfReference annotation) => _items.Add(new(null, page, 0, annotation));
+
     /// <summary>Checks everything that ends up in the file, in the order it is read.</summary>
     internal void Check() => Check(new());
 
@@ -103,6 +121,8 @@ internal sealed class StructureElement
         if (IsEmpty) return;
         read.Add(Type);
         if (Type == StructureType.Figure) CheckDescription();
+        if (Type == StructureType.Link && !_items.Exists(i => i.Annotation is not null))
+            throw new InvalidOperationException("An element is called a link but leads nowhere. This is a bug in Folikon; please report it.");
         foreach (var item in _items) item.Child?.Check(read);
     }
 
@@ -115,9 +135,10 @@ internal sealed class StructureElement
             throw new DocumentException($"The description of the picture on page {page} is too long: {Description.Length} characters. The archiving standard allows 32,767 bytes. Use a shorter description, and put long explanations into the text.");
     }
 
-    /// <summary>What programs need to know about a table cell or picture, or null if there is nothing to say.</summary>
+    /// <summary>What programs need to know about a table cell, a list or a picture, or null if there is nothing to say.</summary>
     internal PdfDictionary? Attributes()
     {
+        if (Type == StructureType.List) return new PdfDictionary { ["O"] = new PdfName("List"), ["ListNumbering"] = new PdfName(Numbering.ToString()) };
         if (Type == StructureType.Figure && Bounds is { } b)
         {
             return new PdfDictionary
@@ -148,6 +169,14 @@ internal sealed class StructureElement
         StructureType.TableRow => "TR",
         StructureType.HeaderCell => "TH",
         StructureType.Cell => "TD",
+        StructureType.List => "L",
+        StructureType.ListItem => "LI",
+        StructureType.Label => "Lbl",
+        StructureType.ListBody => "LBody",
+        StructureType.Contents => "TOC",
+        StructureType.ContentsItem => "TOCI",
+        StructureType.Reference => "Reference",
+        StructureType.Link => "Link",
         StructureType.Figure => "Figure",
         _ => $"H{HeadingOrder.LevelOf(Type)}",
     };

@@ -79,6 +79,35 @@ public class StructureTests
         Assert.Equal(["THead", "TBody"], Children(pdf, Single(pdf, pdf.Get(pdf.Catalog, "StructTreeRoot/K"))).Select(c => pdf.Name(c, "S")));
     }
 
+    /// <summary>Without it, screen readers do not know whether the order matters. No validator notices.</summary>
+    [Fact]
+    public void Lists_state_their_numbering()
+    {
+        using var pdf = Write((document, page) =>
+        {
+            foreach (var numbering in Enum.GetValues<ListNumbering>())
+            {
+                var list = document.Root.AddChild(StructureType.List);
+                list.Numbering = numbering;
+                var item = list.AddChild(StructureType.ListItem);
+                Draw(page, item.AddChild(StructureType.Label), "1.");
+                // An item without text still has a body.
+                item.AddChild(StructureType.ListBody).AddChild(StructureType.Paragraph);
+                list.AddChild(StructureType.ListItem).AddChild(StructureType.ListBody);
+            }
+        });
+
+        var lists = Children(pdf, pdf.Get(pdf.Catalog, "StructTreeRoot/K"));
+        Assert.Equal(["L None", "L Disc", "L Decimal", "L LowerAlpha", "L LowerRoman"], lists.Select(l => $"{pdf.Name(l, "S")} {pdf.Name(l, "A/ListNumbering")}"));
+        Assert.All(lists, l => Assert.Equal("List", pdf.Name(l, "A/O")));
+        // Items without anything are left out.
+        Assert.Equal(["Lbl", "LBody"], Children(pdf, Single(pdf, lists[0])).Select(c => pdf.Name(c, "S")));
+    }
+
+    [Fact]
+    public void Contents_have_their_own_tags() =>
+        Assert.Equal(["TOC", "TOCI", "Reference", "Link"], new[] { StructureType.Contents, StructureType.ContentsItem, StructureType.Reference, StructureType.Link }.Select(t => StructureElement.NewDocument().AddChild(t).Tag));
+
     [Fact]
     public void Another_language_is_stated_on_its_element()
     {

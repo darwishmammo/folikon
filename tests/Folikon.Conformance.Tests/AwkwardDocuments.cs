@@ -35,6 +35,7 @@ internal static class AwkwardDocuments
         ["heading-levels"] = s => Write(s, DefaultFonts.Regular, [.. "1231233456121".Select(level => (StructureType.Heading1 + (level - '1'), $"Level {level}"))]),
         ["images"] = WriteImages,
         ["languages"] = WriteLanguages,
+        ["links-and-lists"] = WriteLinksAndLists,
         ["long-table"] = WriteLongTable,
         ["no-heading"] = s => Write(s, DefaultFonts.Regular, (StructureType.Paragraph, "Text")),
         ["row-headers"] = s => WriteBlock(s, 300, 200, new TableBlock([new ColumnWidth.Content(), new ColumnWidth.Share(1)], [],
@@ -130,6 +131,60 @@ internal static class AwkwardDocuments
         page.Decoration = DecorationKind.Header;
         page.DrawImage(null, RasterImage.Load(photo), 20, 200, 40, 40);
         document.Finish();
+    }
+
+    /// <summary>Both kinds of links, one over two lines, lists inside lists, contents, and bookmarks in three levels, on three pages.</summary>
+    private static void WriteLinksAndLists(Stream stream)
+    {
+        var document = new DocumentWriter(stream, SampleDocuments.Properties("Links and lists", "en"));
+        var page = document.BeginPage(400, 300);
+        var contents = document.Root.AddChild(StructureType.Contents);
+        foreach (var (i, title) in new[] { "Lists", "Größe" }.Index())
+        {
+            var link = contents.AddChild(StructureType.ContentsItem).AddChild(StructureType.Reference).AddChild(StructureType.Link);
+            DrawAt(page, link, 20, 40 + 20 * i, title);
+            page.DrawDecorationText(100, 40 + 20 * i, 10, default, SampleDocuments.Shape(DefaultFonts.Regular, ". . . . .", "en")[0]);
+            DrawAt(page, link, 200, 40 + 20 * i, $"{i + 2}");
+            page.AddLink(link, new LinkTarget.Place(title), $"{title}, page {i + 2}", 20, 30 + 20 * i, 200, 14);
+        }
+        page.AddDestination("Contents", 30);
+
+        page = document.BeginPage(400, 300);
+        DrawAt(page, document.Root.AddChild(StructureType.Heading1), 20, 40, "Lists");
+        page.AddDestination("Lists", 30);
+        var (outer, y) = (document.Root.AddChild(StructureType.List), 60.0);
+        outer.Numbering = ListNumbering.Decimal;
+        for (var i = 1; i <= 2; i++)
+        {
+            var body = Item(outer, 20, $"{i}.", $"Item {i}");
+            var inner = body.AddChild(StructureType.List);
+            inner.Numbering = ListNumbering.Disc;
+            foreach (var text in new[] { "First", "", "Third" }) Item(inner, 40, "•", text);
+        }
+
+        page = document.BeginPage(400, 300);
+        DrawAt(page, document.Root.AddChild(StructureType.Heading1), 20, 40, "Größe");
+        page.AddDestination("Größe", 30);
+        var paragraph = document.Root.AddChild(StructureType.Paragraph);
+        DrawAt(page, paragraph, 20, 60, "The source is ");
+        var web = paragraph.AddChild(StructureType.Link);
+        DrawAt(page, web, 300, 60, "the office ");
+        DrawAt(page, web, 20, 75, "of statistics");
+        foreach (var (x, top, width) in new[] { (300, 50, 60), (20, 65, 70) })
+            page.AddLink(web, new LinkTarget.Web("https://www.example.org/münchen?a=1&b=(2)"), "To the office of statistics", x, top, width, 12);
+        DrawAt(page, paragraph, 100, 75, ". ");
+        document.SetOutline([new("Contents", 1, "Contents"), new("Lists", 1, "Lists"), new("Größe", 2, "Größe"), new("Deeper", 3, "Größe"), new("Last", 1, "Größe")], isOpen: true);
+        document.Finish();
+
+        StructureElement Item(StructureElement list, double x, string label, string text)
+        {
+            var item = list.AddChild(StructureType.ListItem);
+            DrawAt(page, item.AddChild(StructureType.Label), x, y, label);
+            var body = item.AddChild(StructureType.ListBody);
+            if (text.Length > 0) DrawAt(page, body.AddChild(StructureType.Paragraph), x + 20, y, text);
+            y += 15;
+            return body;
+        }
     }
 
     private static void WriteLanguages(Stream stream)

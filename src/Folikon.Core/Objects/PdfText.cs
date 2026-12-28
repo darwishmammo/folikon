@@ -53,6 +53,15 @@ internal sealed class PdfString : PdfObject
     /// <summary>The number of bytes the text takes in the file.</summary>
     public static int SizeOf(string text) => IsPlain(text) ? text.Length : 2 + 2 * text.Length;
 
+    /// <summary>Refuses text that PDF/A does not allow.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="what">What it is, such as "title".</param>
+    public static void CheckSize(string text, string what)
+    {
+        if (SizeOf(text) > MaxSize)
+            throw new DocumentException($"The {what} is too long: it has {text.Length} characters and begins with '{text[..40]}'. The archiving standard allows 32,767 bytes.");
+    }
+
     /// <summary>The bytes that readers compare when they look for a name.</summary>
     public static byte[] BytesOf(string text) => IsPlain(text) ? Encoding.ASCII.GetBytes(text) : [0xFE, 0xFF, .. Encoding.BigEndianUnicode.GetBytes(text)];
 

@@ -31,6 +31,43 @@ public class ParagraphTests
         }
     }
 
+    /// <summary>At the end of a line, a letter has no neighbour whose shape or distance could depend on it.</summary>
+    [Fact]
+    public void Letters_alone_have_the_width_that_shaping_gives()
+    {
+        var context = Context();
+        foreach (var (language, text) in EuText.Sentences.Append(new("sr", "ћирилица fi ffl e\u0301 m\u0303 — б д")))
+        {
+            foreach (var style in new[] { Style, Style with { Size = 14.3 }, Style with { Bold = true }, Style with { Italic = true, Size = 7 } }.Select(s => s with { Language = language }))
+            {
+                var letters = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+                while (letters.MoveNext())
+                {
+                    var letter = letters.GetTextElement();
+                    if (string.IsNullOrWhiteSpace(letter)) continue;
+                    var expected = context.Shape(letter, style).Sum(r => r.Glyphs.Sum(g => g.AdvanceX) * style.Size / r.Font.UnitsPerEm);
+                    // The second answer comes from memory.
+                    Assert.Equal((expected, expected), (context.WidthAlone(letter, style), context.WidthAlone(letter, style)));
+                }
+            }
+        }
+    }
+
+    /// <summary>Shaping is the most expensive part of a document.</summary>
+    [Fact]
+    public void Measuring_a_text_needs_little_memory()
+    {
+        var text = string.Concat(Enumerable.Repeat(German + " ", 60));
+        var context = Context();
+        Paragraph(text).MeasureWidth(context);
+        var other = text.Replace('ü', 'ö');
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Paragraph(other).MeasureWidth(context);
+        var perLetter = (GC.GetAllocatedBytesForCurrentThread() - before) / (double)other.Length;
+        TestContext.Current.TestOutputHelper?.WriteLine($"{perLetter:0} bytes");
+        Assert.True(perLetter < 185, $"{perLetter:0} bytes for each letter.");
+    }
+
     [Theory, InlineData(55), InlineData(90), InlineData(200)]
     public void Keeps_every_character(double width)
     {

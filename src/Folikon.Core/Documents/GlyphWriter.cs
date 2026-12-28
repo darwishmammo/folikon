@@ -17,7 +17,7 @@ internal static class GlyphWriter
         var isLineOpen = false;
         double unitsPerEm = font.Face.UnitsPerEm;
 
-        for (var start = 0; start < run.Glyphs.Count;)
+        for (var start = 0; start < run.Glyphs.Length;)
         {
             var end = EmbeddedFont.EndOfCluster(run, start);
             var actualText = font.ActualTextOf(run, start, end);

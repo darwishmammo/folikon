@@ -35,40 +35,55 @@ internal sealed class TextPreparer(ITextShaper shaper, FontSet fonts, MissingCha
     public IReadOnlyList<ShapedRun> Prepare(string text, string language)
     {
         RejectControlCharacters(text);
-        var runs = new List<ShapedRun>();
-        foreach (var part in Split(text, language))
+        var runs = new List<ShapedRun>(1);
+        if (text.Length == 0) return runs;
+        var part = FirstPart(text, 0, language);
+        while (part.End < text.Length)
         {
-            var content = text[part.Start..part.End];
-            runs.Add(part.Font is { } font ? shaper.Shape(content, font, language, TextDirection.LeftToRight) : Substitute(content));
+            var next = FirstPart(text, part.End, language);
+            if (Joins(part, next.Font, next.Script)) part = part with { End = next.End, Script = next.Script == TextScript.Common ? part.Script : next.Script };
+            else
+            {
+                runs.Add(Shape(part));
+                part = next;
+            }
         }
+        runs.Add(Shape(part));
         return runs;
+
+        ShapedRun Shape(Part whole)
+        {
+            var content = whole.Start == 0 && whole.End == text.Length ? text : text[whole.Start..whole.End];
+            return whole.Font is { } font ? shaper.Shape(content, font, language, TextDirection.LeftToRight) : Substitute(content);
+        }
     }
 
-    private List<Part> Split(string text, string language)
+    /// <summary>One character as a reader sees it, such as a letter with its accents.</summary>
+    private Part FirstPart(string text, int start, string language)
     {
-        var parts = new List<Part>();
-        for (var start = 0; start < text.Length;)
-        {
-            // One character as a reader sees it, such as a letter with its accents.
-            var end = start + StringInfo.GetNextTextElementLength(text, start);
-            var element = text[start..end];
-            var script = ScriptOf(element);
-            var font = script == TextScript.Unsupported ? null : fonts.All.FirstOrDefault(f => CanShow(f, element, language));
-            if (font is null) HandleMissing(text, start, element, script);
+        // Two characters of ASCII never belong together. The only exception is a line break, which is not allowed here.
+        var isPlain = char.IsAscii(text[start]) && (start + 1 == text.Length || char.IsAscii(text[start + 1]));
+        var end = start + (isPlain ? 1 : StringInfo.GetNextTextElementLength(text, start));
+        var element = text.AsSpan(start..end);
+        var script = ScriptOf(element);
+        var font = script == TextScript.Unsupported ? null : FindFont(element, language);
+        if (font is null) HandleMissing(text, start, element.ToString(), script);
+        return new(start, end, font, script);
+    }
 
-            if (parts.Count > 0 && Joins(parts[^1], font, script))
-                parts[^1] = parts[^1] with { End = end, Script = script == TextScript.Common ? parts[^1].Script : script };
-            else
-                parts.Add(new(start, end, font, script));
-            start = end;
-        }
-        return parts;
+    private FontFace? FindFont(ReadOnlySpan<char> element, string language)
+    {
+        // Nearly always the first one has it.
+        if (CanShow(fonts.Primary, element, language)) return fonts.Primary;
+        foreach (var font in fonts.Fallbacks)
+            if (CanShow(font, element, language)) return font;
+        return null;
     }
 
     private static bool Joins(Part previous, FontFace? font, TextScript script) => ReferenceEquals(previous.Font, font)
         && (font is null || script == previous.Script || script == TextScript.Common || previous.Script == TextScript.Common);
 
-    private static TextScript ScriptOf(string element)
+    private static TextScript ScriptOf(ReadOnlySpan<char> element)
     {
         foreach (var rune in element.EnumerateRunes())
         {
@@ -78,13 +93,13 @@ internal sealed class TextPreparer(ITextShaper shaper, FontSet fonts, MissingCha
         return TextScript.Common;
     }
 
-    private bool CanShow(FontFace font, string element, string language)
+    private bool CanShow(FontFace font, ReadOnlySpan<char> element, string language)
     {
         var hasAll = true;
         foreach (var rune in element.EnumerateRunes())
             hasAll &= font.GetGlyph(rune.Value) != 0 || ScriptClassifier.IsIgnorable(rune);
         // The shaper knows more ways to show a character, such as building an accented letter from parts.
-        return hasAll || shaper.Shape(element, font, language, TextDirection.LeftToRight).Glyphs.All(g => g.GlyphId != 0);
+        return hasAll || Array.TrueForAll(shaper.Shape(element.ToString(), font, language, TextDirection.LeftToRight).Glyphs, g => g.GlyphId != 0);
     }
 
     private void HandleMissing(string text, int position, string element, TextScript script)
@@ -112,12 +127,13 @@ internal sealed class TextPreparer(ITextShaper shaper, FontSet fonts, MissingCha
         var glyphs = new List<ShapedGlyph>();
         for (var i = 0; i < text.Length; i += StringInfo.GetNextTextElementLength(text, i))
             glyphs.Add(new(symbol, i, font.GetAdvance(symbol), 0, 0));
-        return new(font, text, glyphs);
+        return new(font, text, [.. glyphs]);
     }
 
     private static void RejectControlCharacters(string text)
     {
-        for (var i = 0; i < text.Length; i++)
+        var first = text.AsSpan().IndexOfAnyExceptInRange(' ', '~');
+        for (var i = first < 0 ? text.Length : first; i < text.Length; i++)
         {
             if (Rune.DecodeFromUtf16(text.AsSpan(i), out var rune, out var length) != OperationStatus.Done)
                 throw new DocumentException($"The text has half of a two-part character (U+{(int)text[i]:X4}) at position {i} in {Quote(text, i)}. It was probably cut in the middle, for example by Substring.");

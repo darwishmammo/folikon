@@ -11,7 +11,7 @@ namespace Folikon.Layout.Text;
 /// <param name="X">The distance from the start of the line, in points.</param>
 internal readonly record struct TextSegment(ShapedRun Run, TextStyle Style, int Piece, double X)
 {
-    public double Width => Run.Glyphs.Sum(g => g.AdvanceX) * Style.Size / Run.Font.UnitsPerEm;
+    public double Width => Run.Advance * Style.Size / Run.Font.UnitsPerEm;
 }
 
 /// <summary>One line of a paragraph.</summary>
@@ -44,6 +44,9 @@ internal sealed partial class LineBuilder
 {
     private const char SoftHyphen = '\u00AD';
 
+    /// <summary>What <see cref="Normalize"/> replaces.</summary>
+    private static readonly System.Buffers.SearchValues<char> s_unusual = System.Buffers.SearchValues.Create("\r\v\f\u0085\u2028\u2029\t");
+
     /// <summary>No amount or date is longer. Longer rows of digits are references, which may be divided.</summary>
     private const int MaxNumberLength = 24;
 
@@ -63,27 +66,29 @@ internal sealed partial class LineBuilder
     private readonly TextStyle[] _styles;
     private readonly string _text;
     private readonly LineBreak[] _breaks;
-    private readonly List<Cluster> _clusters = [];
+    private readonly List<Cluster> _clusters;
     private bool[]? _characterStarts;
 
     public LineBuilder(IReadOnlyList<Inline> content, Wrapping wrapping, LayoutContext context)
     {
         _context = context;
         _breaksWords = wrapping == Wrapping.Anywhere;
-        _styles = [.. content.Select(i => i.Style)];
-        var pieces = content.Select(i => Normalize(i.TextFor(context))).ToList();
-        _text = string.Concat(pieces);
+        _styles = new TextStyle[content.Count];
+        var pieces = new string[content.Count];
+        for (var i = 0; i < pieces.Length; i++) (_styles[i], pieces[i]) = (content[i].Style, Normalize(content[i].TextFor(context)));
+        _text = pieces.Length == 1 ? pieces[0] : string.Concat(pieces);
         _breaks = LineBreaker.Find(_text);
         if (wrapping == Wrapping.None) _breaks.AsSpan().Replace(LineBreak.Allowed, LineBreak.No);
+        _clusters = new(_text.Length);
         var start = 0;
-        for (var piece = 0; piece < pieces.Count; piece++)
+        for (var piece = 0; piece < pieces.Length; piece++)
         {
             var end = start + pieces[piece].Length;
             for (var lineStart = start; lineStart < end;)
             {
                 var newline = _text.IndexOf('\n', lineStart, end - lineStart);
                 var lineEnd = newline < 0 ? end : newline;
-                if (lineEnd > lineStart) _clusters.AddRange(Shape(lineStart, lineEnd, piece));
+                if (lineEnd > lineStart) Shape(lineStart, lineEnd, piece, _clusters);
                 if (newline >= 0) _clusters.Add(new(newline, newline + 1, 0, piece, null, newline, 0, 0, IsSpace: true));
                 lineStart = lineEnd + (newline < 0 ? 0 : 1);
             }
@@ -94,7 +99,7 @@ internal sealed partial class LineBuilder
     public int Length => _text.Length;
 
     /// <summary>All kinds of line breaks become \n, also those that Word uses. Tabs have no meaning in a paragraph and count as a space.</summary>
-    private static string Normalize(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal)
+    private static string Normalize(string text) => !text.AsSpan().ContainsAny(s_unusual) ? text : text.Replace("\r\n", "\n", StringComparison.Ordinal)
         .Replace('\r', '\n').Replace('\v', '\n').Replace('\f', '\n').Replace('\u0085', '\n').Replace('\u2028', '\n').Replace('\u2029', '\n').Replace('\t', ' ');
 
     /// <summary>The lines from a place in the text up to its end.</summary>
@@ -200,7 +205,7 @@ internal sealed partial class LineBuilder
 
             // Glyphs that follow each other in the same run are drawn together.
             var next = i + 1;
-            while (next < end && cluster.Run is not null && _clusters[next].Run == cluster.Run && _clusters[next].FirstGlyph == _clusters[next - 1].EndGlyph) next++;
+            while (next < end && cluster.Run is not null && ReferenceEquals(_clusters[next].Run, cluster.Run) && _clusters[next].FirstGlyph == _clusters[next - 1].EndGlyph) next++;
             if (cluster.Run is not null) segments.Add(new(Slice(cluster, _clusters[next - 1]), _styles[cluster.Piece], cluster.Piece, x));
             for (; i < next; i++)
             {
@@ -227,7 +232,7 @@ internal sealed partial class LineBuilder
     private static ShapedRun Slice(Cluster first, Cluster last)
     {
         var run = first.Run!;
-        if (first.FirstGlyph == 0 && last.EndGlyph == run.Glyphs.Count && first.Start == first.RunStart) return run;
+        if (first.FirstGlyph == 0 && last.EndGlyph == run.Glyphs.Length && first.Start == first.RunStart) return run;
         var offset = first.Start - first.RunStart;
         var glyphs = new ShapedGlyph[last.EndGlyph - first.FirstGlyph];
         for (var i = 0; i < glyphs.Length; i++)
@@ -238,23 +243,24 @@ internal sealed partial class LineBuilder
         return new(run.Font, run.Text[offset..(last.End - first.RunStart)], glyphs);
     }
 
-    private IEnumerable<Cluster> Shape(int start, int end, int piece)
+    /// <summary>Finds the clusters of a part of the text.</summary>
+    private void Shape(int start, int end, int piece, List<Cluster> clusters)
     {
         var style = _styles[piece];
         var runStart = start;
-        foreach (var run in _context.Shape(_text[start..end], style))
+        foreach (var run in _context.Shape(start == 0 && end == _text.Length ? _text : _text[start..end], style))
         {
+            var glyphs = run.Glyphs;
             // Invisible characters have no glyph. Those at the start belong to no other cluster.
-            var covered = run.Glyphs.Count == 0 ? run.Text.Length : run.Glyphs[0].Cluster;
-            if (covered > 0) yield return new(runStart, runStart + covered, 0, piece, null, runStart, 0, 0, IsSpace: false);
-            for (var first = 0; first < run.Glyphs.Count;)
+            var covered = glyphs.Length == 0 ? run.Text.Length : glyphs[0].Cluster;
+            if (covered > 0) clusters.Add(new(runStart, runStart + covered, 0, piece, null, runStart, 0, 0, IsSpace: false));
+            for (var first = 0; first < glyphs.Length;)
             {
                 var next = first;
                 var advance = 0;
-                for (; next < run.Glyphs.Count && run.Glyphs[next].Cluster == run.Glyphs[first].Cluster; next++) advance += run.Glyphs[next].AdvanceX;
-                int textStart = run.Glyphs[first].Cluster, textEnd = next < run.Glyphs.Count ? run.Glyphs[next].Cluster : run.Text.Length;
-                yield return new(runStart + textStart, runStart + textEnd, advance * style.Size / run.Font.UnitsPerEm, piece, run, runStart, first, next,
-                    IsSpace(run.Text.AsSpan(textStart..textEnd)));
+                for (; next < glyphs.Length && glyphs[next].Cluster == glyphs[first].Cluster; next++) advance += glyphs[next].AdvanceX;
+                int textStart = glyphs[first].Cluster, textEnd = next < glyphs.Length ? glyphs[next].Cluster : run.Text.Length;
+                clusters.Add(new(runStart + textStart, runStart + textEnd, advance * style.Size / run.Font.UnitsPerEm, piece, run, runStart, first, next, IsSpace(run.Text.AsSpan(textStart..textEnd))));
                 first = next;
             }
             runStart += run.Text.Length;
@@ -295,14 +301,12 @@ internal sealed partial class LineBuilder
     [GeneratedRegex(@"^[(+\-\u2212]*(?:(?:\p{Sc}|[\p{L}.]{1,5}[\u00A0\u202F]|\p{Lu}{3}(?=[+\-\u2212]\d[\d'\u2019,]*[.,]\d))[\u00A0\u202F]?[+\-\u2212]?)?\d[\d.,'\u2019:/\-\u00A0\u202F]*(?:%|\p{Sc}|[\u00A0\u202F](?:%|\p{Sc}|[\p{L}.]{1,5}))?[).,;:!?]*$", RegexOptions.CultureInvariant)]
     private static partial Regex Number();
 
-    private double WidthOf(int start, int end, int piece) => WidthOf(_context.Shape(_text[start..end], _styles[piece]), _styles[piece]);
-
-    private static double WidthOf(IReadOnlyList<ShapedRun> runs, TextStyle style) => runs.Sum(r => r.Glyphs.Sum(g => g.AdvanceX) * style.Size / r.Font.UnitsPerEm);
+    private double WidthOf(int start, int end, int piece) => LayoutContext.WidthOf(_context.Shape(_text[start..end], _styles[piece]), _styles[piece]);
 
     /// <summary>The width at the end of a line. Inside the text, kerning with the next letter may have changed it.</summary>
-    private double WidthAlone(Cluster cluster) => cluster.Run is null || cluster.IsSpace ? cluster.Width : WidthOf(cluster.Start, cluster.End, cluster.Piece);
+    private double WidthAlone(Cluster cluster) => cluster.Run is null || cluster.IsSpace ? cluster.Width : _context.WidthAlone(_text.AsSpan(cluster.Start..cluster.End), _styles[cluster.Piece]);
 
-    private double HyphenWidth(int piece) => WidthOf(_context.Shape("-", _styles[piece]), _styles[piece]);
+    private double HyphenWidth(int piece) => _context.WidthAlone("-", _styles[piece]);
 
     private double HyphenAfter(Cluster cluster) => _text[cluster.End - 1] == SoftHyphen && cluster.End < _text.Length ? HyphenWidth(cluster.Piece) : 0;
 
@@ -335,8 +339,11 @@ internal sealed partial class LineBuilder
     private void Split(int index, int position)
     {
         var cluster = _clusters[index];
+        var parts = new List<Cluster>();
+        Shape(cluster.Start, position, cluster.Piece, parts);
+        Shape(position, cluster.End, cluster.Piece, parts);
         _clusters.RemoveAt(index);
-        _clusters.InsertRange(index, [.. Shape(cluster.Start, position, cluster.Piece), .. Shape(position, cluster.End, cluster.Piece)]);
+        _clusters.InsertRange(index, parts);
     }
 
     private DocumentException TooNarrow(int first, double width)

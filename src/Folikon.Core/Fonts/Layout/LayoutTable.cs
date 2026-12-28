@@ -122,6 +122,8 @@ internal sealed class LayoutTable
 
     public Lookup? GetLookup(int index)
     {
+        // This is the case for every glyph after the first few.
+        if (_loaded.TryGetValue(index, out var known)) return known;
         if (index >= _lookups.U16(0)) return null;
         return _loaded.GetOrAdd(index, i => new Lookup(_lookups.Slice(_lookups.U16(2 + 2 * i)), _extensionType, _contextType, _glyphCount, Spend));
     }

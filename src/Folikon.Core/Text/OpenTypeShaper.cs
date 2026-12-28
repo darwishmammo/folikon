@@ -50,6 +50,12 @@ internal static class CharacterMapper
     public static List<ShapingGlyph> Map(string text, FontFace font)
     {
         var glyphs = new List<ShapingGlyph>(text.Length);
+        // Letters and digits without accents become one glyph each.
+        if (System.Text.Ascii.IsValid(text))
+        {
+            for (var i = 0; i < text.Length; i++) glyphs.Add(new() { CodePoint = text[i], Glyph = font.GetGlyph(text[i]), Cluster = i });
+            return glyphs;
+        }
         var letter = new List<ShapingGlyph>();
         var index = 0;
         foreach (var rune in text.EnumerateRunes())

@@ -13,6 +13,11 @@ internal sealed class FontFace
     private readonly CharacterMap _characters;
     private readonly FontData _advances;
     private readonly int _advanceCount;
+    /// <summary>
+    /// The glyphs of the characters up to the end of Cyrillic plus 1, or 0 if nobody has asked for them yet. Several threads
+    /// can fill it at once, because they all find the same.
+    /// </summary>
+    private readonly int[] _frequent = new int[0x530];
     private readonly Lazy<FontLayout> _layout;
     private readonly Lazy<CffFile> _cff;
 
@@ -116,6 +121,13 @@ internal sealed class FontFace
 
     /// <summary>The glyph for a code point, or 0 if the font does not have it.</summary>
     public ushort GetGlyph(int codePoint)
+    {
+        if ((uint)codePoint >= (uint)_frequent.Length) return Find(codePoint);
+        if (_frequent[codePoint] == 0) _frequent[codePoint] = Find(codePoint) + 1;
+        return (ushort)(_frequent[codePoint] - 1);
+    }
+
+    private ushort Find(int codePoint)
     {
         var glyph = _characters.Find(codePoint);
         return glyph < GlyphCount ? (ushort)glyph : (ushort)0;

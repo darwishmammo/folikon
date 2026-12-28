@@ -19,7 +19,7 @@ dotnet build (Join-Path $root 'eng/Speed') -c Release --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { throw 'The program could not be built.' }
 $program = Join-Path $root 'eng/Speed/bin/Release/net10.0/Speed.dll'
 
-$results = foreach ($document in @{ Rows = 10; Runs = 200 }, @{ Rows = 300; Runs = 15 }, @{ Rows = 34000; Runs = 0 }) {
+$results = foreach ($document in @{ Rows = 10; Runs = 200 }, @{ Rows = 300; Runs = 40 }, @{ Rows = 34000; Runs = 0 }) {
     foreach ($library in $Only ? $Only : @('folikon', 'migradoc')) {
         $start = [Diagnostics.ProcessStartInfo]::new('dotnet', "`"$program`" $library $($document.Rows) $($document.Runs)")
         $start.RedirectStandardOutput = $true

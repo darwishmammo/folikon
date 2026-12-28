@@ -78,9 +78,7 @@ internal static class PictureText
             if (_kerning.TryGetValue(key, out var known)) return known;
             if (fonts.Shape(first + second, span.IsBold, span.IsItalic) is not [var both] || Shape(first, span) is not [var a] || Shape(second, span) is not [var b]) return _kerning[key] = 0;
             // Letters that are drawn as one have no distance.
-            return _kerning[key] = both.Glyphs.Count == a.Glyphs.Count + b.Glyphs.Count ? Advance(both) - Advance(a) - Advance(b) : 0;
-
-            static int Advance(ShapedRun run) => run.Glyphs.Sum(g => g.AdvanceX);
+            return _kerning[key] = both.Glyphs.Length == a.Glyphs.Length + b.Glyphs.Length ? (int)(both.Advance - a.Advance - b.Advance) : 0;
         }
     }
 
@@ -297,7 +295,7 @@ internal static class PictureText
                 if (!ReferenceEquals(font, run.Font)) FinishRun();
                 font = run.Font;
                 var spaced = Widen(run, span.Size, spacing + (text[start] == ' ' ? span.WordSpacing : 0)).Glyphs;
-                for (var i = 0; i < spaced.Count; i++) glyphs.Add(spaced[i] with { Cluster = spaced[i].Cluster + runText.Length, AdvanceX = spaced[i].AdvanceX + (i == spaced.Count - 1 ? kerning : 0) });
+                for (var i = 0; i < spaced.Length; i++) glyphs.Add(spaced[i] with { Cluster = spaced[i].Cluster + runText.Length, AdvanceX = spaced[i].AdvanceX + (i == spaced.Length - 1 ? kerning : 0) });
                 runText.Append(run.Text);
             }
             letters++;
@@ -319,7 +317,7 @@ internal static class PictureText
     {
         if (spacing == 0) return run;
         var units = (int)Math.Clamp(Math.Round(spacing * run.Font.UnitsPerEm / size), -1e6, 1e6);
-        var glyphs = run.Glyphs.ToArray();
+        var glyphs = (ShapedGlyph[])run.Glyphs.Clone();
         for (var i = 0; i < glyphs.Length; i++)
             if (i == glyphs.Length - 1 || glyphs[i + 1].Cluster != glyphs[i].Cluster) glyphs[i] = glyphs[i] with { AdvanceX = glyphs[i].AdvanceX + units };
         return run with { Glyphs = glyphs };
@@ -344,5 +342,5 @@ internal static class PictureText
 
     private static int EndOfLetter(string text, int start) => start + StringInfo.GetNextTextElementLength(text, start);
 
-    private static double WidthOf(ShapedRun run, double size) => run.Glyphs.Sum(g => (double)g.AdvanceX) * size / run.Font.UnitsPerEm;
+    private static double WidthOf(ShapedRun run, double size) => (double)run.Advance * size / run.Font.UnitsPerEm;
 }

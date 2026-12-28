@@ -25,6 +25,23 @@ public sealed class SavingTests : IDisposable
         Assert.All([File.ReadAllBytes(Path.Combine(_folder, "a.pdf")), File.ReadAllBytes(Path.Combine(_folder, "b.pdf")), stream.ToArray(), asyncStream.ToArray()], b => Assert.Equal(expected, b));
     }
 
+    /// <summary>Fonts and their rules are shared by all threads, and each of them remembers what it has looked up.</summary>
+    [Fact]
+    public void A_document_can_be_saved_by_several_threads()
+    {
+        var fonts = FontFamily.FromBytes(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fonts", "SourceSans3-Regular.otf")));
+        var document = Pdf.Create(doc =>
+        {
+            Start(doc).Theme(new Theme { Fallbacks = [fonts] }).Footer(f => f.PageNumbers("{0}/{1}"));
+            doc.Paragraph("fi ffl Übergröße Ελλάδα България e\u0301 m\u0303 Tel. +49 221 555-01");
+            doc.Table(Enumerable.Range(0, 200), t => { t.Column("Text", x => $"Größe {x} für Köln"); t.Column("Zahl", x => x * 1.5m).AsMoney("EUR"); });
+        });
+        var results = new byte[40][];
+        Parallel.For(0, results.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => results[i] = document.ToArray());
+        Assert.All(results, r => Assert.Equal(results[0], r));
+        Assert.Equal(document.ToArray(), results[0]);
+    }
+
     [Fact]
     public async Task A_failed_save_leaves_the_old_file_alone()
     {

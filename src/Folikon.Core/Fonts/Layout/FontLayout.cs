@@ -22,7 +22,7 @@ internal sealed class FontLayout(FontFace font)
     {
         if (Substitutions is not { } table) return;
         var lookups = _substitutionLookups.GetOrAdd((script, LanguageTag(language)),
-            key => table.FindLookups(ScriptTag(key.Item1), key.Item2, SubstitutionFeatures));
+            static (key, table) => table.FindLookups(ScriptTag(key.Item1), key.Item2, SubstitutionFeatures), table);
         new Substitution(table, Definitions, buffer).Run(lookups);
     }
 
@@ -36,7 +36,7 @@ internal sealed class FontLayout(FontFace font)
         if (Positions is { } table)
         {
             var lookups = _positionLookups.GetOrAdd((script, LanguageTag(language)),
-                key => table.FindLookups(ScriptTag(key.Item1), key.Item2, PositionFeatures));
+                static (key, table) => table.FindLookups(ScriptTag(key.Item1), key.Item2, PositionFeatures), table);
             new Positioning(table, Definitions, buffer).Run(lookups);
         }
         // Fonts with both kinds of kerning mean the newer one.
@@ -45,7 +45,7 @@ internal sealed class FontLayout(FontFace font)
     }
 
     private bool HasNewKerning(TextScript script, string language) => Positions is { } table
-        && _hasNewKerning.GetOrAdd((script, LanguageTag(language)), key => table.HasFeature(ScriptTag(key.Item1), key.Item2, "kern"));
+        && _hasNewKerning.GetOrAdd((script, LanguageTag(language)), static (key, table) => table.HasFeature(ScriptTag(key.Item1), key.Item2, "kern"), table);
 
     private static string ScriptTag(TextScript script) => script switch
     {
@@ -56,13 +56,20 @@ internal sealed class FontLayout(FontFace font)
     };
 
     /// <summary>OpenType's own language codes, for languages that fonts may treat differently.</summary>
-    private static string? LanguageTag(string language) => language.Split('-', '_')[0].ToLowerInvariant() switch
+    private static string? LanguageTag(string language)
     {
-        "bg" => "BGR ", "ca" => "CAT ", "cs" => "CSY ", "da" => "DAN ", "de" => "DEU ", "el" => "ELL ", "en" => "ENG ",
-        "es" => "ESP ", "et" => "ETI ", "fi" => "FIN ", "fr" => "FRA ", "ga" => "IRI ", "hr" => "HRV ", "hu" => "HUN ",
-        "is" => "ISL ", "it" => "ITA ", "lt" => "LTH ", "lv" => "LVI ", "mk" => "MKD ", "mt" => "MTS ", "nb" => "NOR ",
-        "nl" => "NLD ", "nn" => "NYN ", "no" => "NOR ", "pl" => "PLK ", "pt" => "PTG ", "ro" => "ROM ", "sk" => "SKY ",
-        "sl" => "SLV ", "sr" => "SRB ", "sv" => "SVE ", "tr" => "TRK ", "uk" => "UKR ",
-        _ => null,
-    };
+        Span<char> code = stackalloc char[2];
+        var end = language.AsSpan().IndexOfAny('-', '_');
+        if ((end < 0 ? language.Length : end) != code.Length) return null;
+        language.AsSpan(0, code.Length).ToLowerInvariant(code);
+        return code switch
+        {
+            "bg" => "BGR ", "ca" => "CAT ", "cs" => "CSY ", "da" => "DAN ", "de" => "DEU ", "el" => "ELL ", "en" => "ENG ",
+            "es" => "ESP ", "et" => "ETI ", "fi" => "FIN ", "fr" => "FRA ", "ga" => "IRI ", "hr" => "HRV ", "hu" => "HUN ",
+            "is" => "ISL ", "it" => "ITA ", "lt" => "LTH ", "lv" => "LVI ", "mk" => "MKD ", "mt" => "MTS ", "nb" => "NOR ",
+            "nl" => "NLD ", "nn" => "NYN ", "no" => "NOR ", "pl" => "PLK ", "pt" => "PTG ", "ro" => "ROM ", "sk" => "SKY ",
+            "sl" => "SLV ", "sr" => "SRB ", "sv" => "SVE ", "tr" => "TRK ", "uk" => "UKR ",
+            _ => null,
+        };
+    }
 }

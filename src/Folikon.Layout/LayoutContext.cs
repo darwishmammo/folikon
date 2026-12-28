@@ -23,6 +23,16 @@ internal sealed class LayoutContext(IReadOnlyList<FontFamily> fallbacks, Missing
 
     private readonly record struct ShapingKey(string Text, FontFamily Font, bool Bold, bool Italic, string Language);
 
+    /// <summary>The width of something in font units.</summary>
+    /// <param name="UnitsPerEm">How many of them the font has for its size, or 0 if several fonts are needed.</param>
+    private readonly record struct LetterWidth(int Units, int UnitsPerEm);
+
+    private readonly record struct LetterStyle(FontFamily? Font, bool Bold, bool Italic, string Language);
+
+    private readonly Dictionary<LetterStyle, Dictionary<string, LetterWidth>> _letters = [];
+    private Dictionary<string, LetterWidth>.AlternateLookup<ReadOnlySpan<char>> _currentLetters;
+    private LetterStyle _currentStyle;
+
     private readonly OpenTypeShaper _shaper = new();
     private readonly Dictionary<ShapingKey, IReadOnlyList<ShapedRun>> _shaped = [];
     private readonly Dictionary<(FontFamily, bool, bool), TextPreparer> _preparers = [];
@@ -102,6 +112,31 @@ internal sealed class LayoutContext(IReadOnlyList<FontFamily> fallbacks, Missing
         if (_shaped.TryGetValue(key, out var known)) return known;
         if (_shaped.Count >= MaxShapedTexts) _shaped.Clear();
         return _shaped[key] = PreparerFor(style).Prepare(text, style.Language);
+    }
+
+    /// <summary>The width of a letter without any neighbours. Every letter could be the last one of a line, so this is asked very often.</summary>
+    public double WidthAlone(ReadOnlySpan<char> letter, TextStyle style)
+    {
+        var letterStyle = new LetterStyle(style.Font, style.Bold, style.Italic, style.Language);
+        if (_currentStyle != letterStyle)
+        {
+            if (!_letters.TryGetValue(letterStyle, out var letters)) _letters[letterStyle] = letters = new(StringComparer.Ordinal);
+            (_currentStyle, _currentLetters) = (letterStyle, letters.GetAlternateLookup<ReadOnlySpan<char>>());
+        }
+        if (!_currentLetters.TryGetValue(letter, out var width))
+        {
+            if (_currentLetters.Dictionary.Count >= MaxShapedTexts) _currentLetters.Dictionary.Clear();
+            _currentLetters[letter] = width = Shape(letter.ToString(), style) is [var run] ? new((int)run.Advance, run.Font.UnitsPerEm) : default;
+        }
+        // The same calculation as for whole texts, so that both are rounded in the same way.
+        return width.UnitsPerEm > 0 ? width.Units * style.Size / width.UnitsPerEm : WidthOf(Shape(letter.ToString(), style), style);
+    }
+
+    public static double WidthOf(IReadOnlyList<ShapedRun> runs, TextStyle style)
+    {
+        var width = 0.0;
+        for (var i = 0; i < runs.Count; i++) width += runs[i].Advance * style.Size / runs[i].Font.UnitsPerEm;
+        return width;
     }
 
     /// <summary>True if there is still room to keep a laid out text of this length for the next run.</summary>

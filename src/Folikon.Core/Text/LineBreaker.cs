@@ -39,6 +39,9 @@ internal static class LineBreaker
 
     private static readonly Unit Edge = new((int)Class.Edge, 0, false, false);
 
+    /// <summary>The values of the most frequent characters, so that not each of them has to be searched for.</summary>
+    private static readonly int[] s_ascii = [.. Enumerable.Range(0, 128).Select(ValueOf)];
+
     /// <summary>Entry i says whether a line may or must end after the UTF-16 unit i. It always must at the end (3).</summary>
     public static LineBreak[] Find(string text)
     {
@@ -54,6 +57,8 @@ internal static class LineBreaker
         return result;
     }
 
+    private static int ValueOf(int codePoint) => ScriptClassifier.FindRange(UnicodeData.LineBreaks, 3, codePoint) is >= 0 and var row ? UnicodeData.LineBreaks[row + 2] : 0;
+
     private static List<Unit> Split(string text)
     {
         const int dottedCircle = 0x25CC;
@@ -62,8 +67,7 @@ internal static class LineBreaker
         foreach (var rune in text.EnumerateRunes())
         {
             position += rune.Utf16SequenceLength;
-            var row = ScriptClassifier.FindRange(UnicodeData.LineBreaks, 3, rune.Value);
-            var value = row < 0 ? 0 : UnicodeData.LineBreaks[row + 2];
+            var value = rune.IsAscii ? s_ascii[rune.Value] : ValueOf(rune.Value);
             if ((Class)(value & ClassBits) is CM or ZWJ)
             {
                 var isJoiner = (Class)(value & ClassBits) == ZWJ;

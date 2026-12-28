@@ -28,10 +28,10 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
     public void Use(ShapedRun run)
     {
         // Damage is reported here and not at the end, when most of the document may already have been sent.
-        for (var i = 0; i < run.Glyphs.Count; i++)
+        for (var i = 0; i < run.Glyphs.Length; i++)
             if (!_textOf.ContainsKey(run.Glyphs[i].GlyphId)) face.CheckOutline(run.Glyphs[i].GlyphId);
 
-        for (var start = 0; start < run.Glyphs.Count;)
+        for (var start = 0; start < run.Glyphs.Length;)
         {
             var end = EndOfCluster(run, start);
             AddCluster(run, start, end);
@@ -43,7 +43,7 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
     public static int EndOfCluster(ShapedRun run, int start)
     {
         var end = start + 1;
-        while (end < run.Glyphs.Count && run.Glyphs[end].Cluster == run.Glyphs[start].Cluster) end++;
+        while (end < run.Glyphs.Length && run.Glyphs[end].Cluster == run.Glyphs[start].Cluster) end++;
         return end;
     }
 
@@ -112,7 +112,7 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
     }
 
     private static ReadOnlySpan<char> TextOf(ShapedRun run, int start, int end) =>
-        run.Text.AsSpan(run.Glyphs[start].Cluster..(end < run.Glyphs.Count ? run.Glyphs[end].Cluster : run.Text.Length));
+        run.Text.AsSpan(run.Glyphs[start].Cluster..(end < run.Glyphs.Length ? run.Glyphs[end].Cluster : run.Text.Length));
 
     private void AddCluster(ShapedRun run, int start, int end)
     {

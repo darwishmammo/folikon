@@ -83,7 +83,7 @@ public class PositioningTests
         // Lithuanian uses such letters in dictionaries; no single character exists for them.
         var glyphs = Shaper.Shape("m\u0303", DefaultFonts.Regular, "lt", TextDirection.LeftToRight).Glyphs;
 
-        Assert.Equal(2, glyphs.Count);
+        Assert.Equal(2, glyphs.Length);
         Assert.Equal(0, glyphs[1].AdvanceX);
         Assert.True(glyphs[1].OffsetX < 0);
         Assert.Equal(Width("m"), glyphs.Sum(g => g.AdvanceX));

@@ -172,7 +172,7 @@ public class EmbeddedFontTests
     private static IEnumerable<EncodedCluster> Clusters(EmbeddedFont font, ShapedRun run)
     {
         font.Use(run);
-        for (var start = 0; start < run.Glyphs.Count;)
+        for (var start = 0; start < run.Glyphs.Length;)
         {
             var end = EmbeddedFont.EndOfCluster(run, start);
             yield return new([.. run.Glyphs.Skip(start).Take(end - start)], font.ActualTextOf(run, start, end));

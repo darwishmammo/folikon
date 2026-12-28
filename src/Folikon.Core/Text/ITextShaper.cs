@@ -12,7 +12,21 @@ internal enum TextDirection { LeftToRight, RightToLeft }
 /// <param name="OffsetY">Vertical shift from the baseline; positive is up.</param>
 internal readonly record struct ShapedGlyph(ushort GlyphId, int Cluster, int AdvanceX, int OffsetX, int OffsetY);
 
-internal sealed record ShapedRun(FontFace Font, string Text, IReadOnlyList<ShapedGlyph> Glyphs);
+/// <summary>Text in one font.</summary>
+/// <param name="Glyphs">Nobody changes them after shaping, because documents share them. It is an array, because every letter is looked at several times.</param>
+internal sealed record ShapedRun(FontFace Font, string Text, ShapedGlyph[] Glyphs)
+{
+    /// <summary>The width of all glyphs in font units. Pictures can ask for a lot of space between letters.</summary>
+    public long Advance
+    {
+        get
+        {
+            var sum = 0L;
+            foreach (var glyph in Glyphs) sum += glyph.AdvanceX;
+            return sum;
+        }
+    }
+}
 
 /// <summary>
 /// Turns text into positioned glyphs. All text measuring goes through this interface, so that an

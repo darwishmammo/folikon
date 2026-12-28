@@ -97,6 +97,8 @@ public class SvgReaderTests
         Assert.Equal((2, LineCap.Round, LineJoin.Bevel, 7, 4), (stroke.Pen.Width, stroke.Pen.Cap, stroke.Pen.Join, stroke.Pen.MiterLimit, stroke.Pen.DashOffset));
         Assert.Equal([1, 2, 3, 1, 2, 3], stroke.Pen.Dashes);
         Assert.Equal(new(3, 0, 0, 1, 0, 0), stroke.Matrix);
+        // Millions of dashes would keep readers busy for minutes, and nobody could see them.
+        Assert.Equal([0, 2], new[] { 1_000_000, 1000 }.Select(length => ((DrawingStep.Stroke)Assert.Single(Picture($"<path d='M0 0h{length}' stroke='red' stroke-dasharray='1'/>").Steps)).Pen.Dashes.Count));
         // Some programs want lines that are always equally wide.
         var fixedWidth = (DrawingStep.Stroke)Assert.Single(Picture("<path d='M0 0h5' stroke='red' stroke-width='2' vector-effect='non-scaling-stroke' transform='scale(3)' fill='none'/>").Steps);
         Assert.Equal((Matrix.Identity, "M0 0 L15 0", 2), (fixedWidth.Matrix, Show(fixedWidth.Path), fixedWidth.Pen.Width));

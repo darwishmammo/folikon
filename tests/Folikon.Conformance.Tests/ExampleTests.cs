@@ -117,9 +117,17 @@ public class ExampleTests
         var folder = TestDirectory.Create();
         foreach (var (i, name) in new[] { "report.pdf", "invoice.pdf" }.Index()) await File.WriteAllBytesAsync(Path.Combine(folder, name), files[i], Cancellation);
         Assert.All(await VeraPdf.ValidateAsync(Directory.GetFiles(folder), Cancellation), r => Assert.True(r.Compliant, $"{r.File} fails {r.Flavour}:\n{r.Details}"));
-        Assert.All(files.Index(), f => Assert.Equal(files[f.Index % 5 == 0 ? 0 : 1].Length, f.Item.Length));
+        // They were made at the same time, and must not contain anything of each other. After the pages comes the time, which differs.
+        Assert.All(files.Index(), f => Assert.True(BeforeTime(files[f.Index % 5 == 0 ? 0 : 1]).SequenceEqual(BeforeTime(f.Item)), $"File {f.Index} has other content."));
         using var report = Reader.Open(files[0]);
         Assert.True(report.NumberOfPages > 50);
+
+        static ReadOnlySpan<byte> BeforeTime(byte[] file)
+        {
+            var time = file.AsSpan().IndexOf("<xmp:CreateDate>"u8);
+            Assert.True(time > file.Length / 2, $"The time is at {time} of {file.Length} bytes.");
+            return file.AsSpan(0, time);
+        }
     }
 
     [Fact]

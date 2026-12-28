@@ -10,7 +10,7 @@ public partial class DocsTests
 {
     private static readonly string Root = Path.GetFullPath(Path.Combine(ThisFolder(), "..", ".."));
 
-    private static readonly IReadOnlyList<string> Pages = [Path.Combine(Root, "README.md"), Path.Combine(Root, "src", "Folikon.EInvoice", "README.md"), .. Directory.GetFiles(Path.Combine(Root, "docs"), "*.md"), .. Directory.GetFiles(Path.Combine(Root, "docs", "guide"), "*.md")];
+    private static readonly IReadOnlyList<string> Pages = [.. Directory.GetFiles(Root, "*.md"), Path.Combine(Root, "src", "Folikon.EInvoice", "README.md"), .. Directory.GetFiles(Path.Combine(Root, "docs"), "*.md"), .. Directory.GetFiles(Path.Combine(Root, "docs", "guide"), "*.md")];
 
     /// <summary>Everything that is compiled and run: the samples of the guide, the examples, and those of the two readmes.</summary>
     private static readonly IReadOnlyList<string> Sources =

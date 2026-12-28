@@ -73,7 +73,8 @@ Start with [Getting started](docs/guide/getting-started.md). Then read what you 
 [Text](docs/guide/text.md) · [Tables](docs/guide/tables.md) · [Pages](docs/guide/pages.md) ·
 [Images and charts](docs/guide/images.md) · [Fonts](docs/guide/fonts.md) ·
 [Electronic invoices](docs/guide/e-invoices.md) · [Accessibility and archiving](docs/guide/accessibility.md) ·
-[Servers](docs/guide/servers.md) · [All messages](docs/messages.md) · [What stays the same](docs/versions.md)
+[Servers](docs/guide/servers.md) · [All messages](docs/messages.md) · [Changes](CHANGELOG.md) ·
+[What stays the same](docs/versions.md)
 
 Four complete programs are in [examples](examples): an invoice, an invoice in a design of its own, a report, and a web
 service.
@@ -86,21 +87,10 @@ service.
 - Some parts of SVG, such as filters, masks and patterns. Each gives a warning; see
   [Images](docs/guide/images.md#svg-and-charts).
 
-## Build and test
+## Help and take part
 
-You need the .NET 10 SDK, and Docker for the last two commands.
-
-```
-dotnet build
-dotnet test --project tests/Folikon.Core.Tests          # also Folikon.Layout.Tests, Folikon.Tests, Folikon.EInvoice.Tests
-pwsh eng/check-package.ps1                              # the packages and the examples in new projects
-dotnet test --project tests/Folikon.Conformance.Tests   # veraPDF, Mustang, approved pictures, examples
-pwsh eng/check-platforms.ps1                            # same files everywhere, Native AOT
-```
-
-To use local programs instead of Docker, set `FOLIKON_VERAPDF` to the command of veraPDF, and `FOLIKON_JAVA` to Java 17 or
-later. The tests download Mustang once, to `artifacts/tools`. Why things are as they are is in the
-[design](docs/superpowers/specs/2026-12-27-folikon-v1-design.md).
+Please report mistakes as an issue, and security problems [privately](SECURITY.md). [Contributing](CONTRIBUTING.md) says how to
+build and test Folikon, and the [design](docs/superpowers/specs/2026-12-27-folikon-v1-design.md) why things are as they are.
 
 ## Licence
 

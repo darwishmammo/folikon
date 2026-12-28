@@ -5,7 +5,8 @@ Builds the packages Folikon and Folikon.EInvoice and uses them from a new projec
 
 .DESCRIPTION
 Checks that the packages contain exactly the expected files, that Folikon has no dependencies, and that
-Folikon.EInvoice has only Folikon. Everything is written to the folder 'artifacts'. Nothing is published.
+Folikon.EInvoice has only Folikon. Then it builds the examples with the packages. Everything is written to the folder
+'artifacts'. Nothing is published, but the pipeline publishes exactly the files that were checked here.
 #>
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -18,37 +19,71 @@ foreach ($folder in $packages, $project) {
 
 $expected = @{
     'Folikon' = @{
-        Files = 'README.md', 'THIRD-PARTY-NOTICES.md', 'licenses/OFL.txt', 'licenses/UNICODE-LICENSE.txt',
+        Files = 'README.md', 'THIRD-PARTY-NOTICES.md', 'icon.png', 'licenses/OFL.txt', 'licenses/UNICODE-LICENSE.txt',
             'lib/net10.0/Folikon.dll', 'lib/net10.0/Folikon.xml', 'lib/net10.0/Folikon.Core.dll', 'lib/net10.0/Folikon.Core.xml', 'lib/net10.0/Folikon.Layout.dll'
+        Symbols = 'lib/net10.0/Folikon.pdb', 'lib/net10.0/Folikon.Core.pdb', 'lib/net10.0/Folikon.Layout.pdb'
         Dependencies = @()
     }
     'Folikon.EInvoice' = @{
-        Files = 'README.md', 'THIRD-PARTY-NOTICES.md', 'licenses/UNICODE-LICENSE.txt', 'lib/net10.0/Folikon.EInvoice.dll', 'lib/net10.0/Folikon.EInvoice.xml'
+        Files = 'README.md', 'THIRD-PARTY-NOTICES.md', 'icon.png', 'licenses/UNICODE-LICENSE.txt', 'lib/net10.0/Folikon.EInvoice.dll', 'lib/net10.0/Folikon.EInvoice.xml'
+        Symbols = @('lib/net10.0/Folikon.EInvoice.pdb')
         Dependencies = @('Folikon {version}')
     }
 }
+
+# As on GitHub. Without a remote repository, another address shows that the links are right.
+$settings = @('-c', 'Release', '--nologo', '-v', 'quiet', '-p:ContinuousIntegrationBuild=true')
+$commit = git -C $root rev-parse HEAD
+if (-not (git -C $root remote)) { $settings += '-p:RepositoryUrl=https://github.com/example/folikon' }
+
+function Get-Files($archive) { $archive.Entries.FullName | Where-Object { $_ -notmatch '^(_rels|package|\[Content_Types\])' } | Sort-Object }
+function Get-Text($archive, $name) {
+    $reader = [IO.StreamReader]::new($archive.GetEntry($name).Open())
+    try { $reader.ReadToEnd() } finally { $reader.Dispose() }
+}
+
 $report = foreach ($name in $expected.Keys | Sort-Object) {
-    dotnet pack (Join-Path $root "src/$name") -c Release -o $packages --nologo -v quiet
+    dotnet pack (Join-Path $root "src/$name") -o $packages @settings
     if ($LASTEXITCODE -ne 0) { throw "The package $name could not be built." }
 
     $package = Get-ChildItem $packages -Filter *.nupkg | Where-Object Name -match "^$([regex]::Escape($name))\.\d"
     $version = $package.BaseName.Substring($name.Length + 1)
     $archive = [IO.Compression.ZipFile]::OpenRead($package.FullName)
     try {
-        $files = $archive.Entries.FullName | Where-Object { $_ -notmatch '^(_rels|package|\[Content_Types\])' } | Sort-Object
-        $difference = Compare-Object (@($expected[$name].Files) + "$name.nuspec" | Sort-Object) $files
+        $difference = Compare-Object (@($expected[$name].Files) + "$name.nuspec" | Sort-Object) (Get-Files $archive)
         if ($difference) { throw "$name has other files than expected:`n$($difference | Out-String)" }
-        $reader = [IO.StreamReader]::new($archive.GetEntry("$name.nuspec").Open())
-        $nuspec = [xml]$reader.ReadToEnd()
-        $reader.Dispose()
-        $dependencies = @($nuspec.package.metadata.dependencies.group.dependency | Where-Object { $_ } | ForEach-Object { "$($_.id) $($_.version)" })
+        $about = ([xml](Get-Text $archive "$name.nuspec")).package.metadata
+        $dependencies = @($about.dependencies.group.dependency | Where-Object { $_ } | ForEach-Object { "$($_.id) $($_.version)" })
         $wanted = @($expected[$name].Dependencies | ForEach-Object { $_ -replace '\{version\}', $version })
         if (Compare-Object @($wanted + '-') @($dependencies + '-')) { throw "$name has the dependencies '$($dependencies -join ', ')' instead of '$($wanted -join ', ')'." }
+        if ($about.license.'#text' -ne 'MIT' -or $about.icon -ne 'icon.png' -or $about.readme -ne 'README.md') { throw "$name does not name its licence, icon or readme." }
+        if ($about.repository.commit -ne $commit -or $about.repository.url -notmatch '^https://') { throw "$name does not say from which commit it is: $($about.repository.OuterXml)" }
+        if ($about.releaseNotes -notmatch "^https://\S+/blob/$commit/CHANGELOG\.md$") { throw "$name does not lead to its changes: '$($about.releaseNotes)'" }
+        # The website of NuGet knows neither the files of the repository nor HTML.
+        $readme = Get-Text $archive 'README.md'
+        $broken = [regex]::Matches($readme, '\]\((?!https://)[^)]*\)|<img[^>]*>|!\[[^\]]*\]\((?!https://raw\.githubusercontent\.com/)[^)]*\)').Value
+        if ($broken) { throw "The readme of $name has parts that do not work on the website of NuGet: $($broken -join ', ')" }
+        if ($readme -notmatch "/blob/$commit/docs/") { throw "The readme of $name has no links to the guide." }
+    }
+    finally { $archive.Dispose() }
+
+    $archive = [IO.Compression.ZipFile]::OpenRead([IO.Path]::ChangeExtension($package.FullName, 'snupkg'))
+    try {
+        $difference = Compare-Object (@($expected[$name].Symbols) + "$name.nuspec" | Sort-Object) (Get-Files $archive)
+        if ($difference) { throw "The symbols of $name have other files than expected:`n$($difference | Out-String)" }
     }
     finally { $archive.Dispose() }
     "ok     $($package.Name): $([Math]::Round($package.Length / 1KB)) KB, dependencies: $($dependencies.Count ? $dependencies -join ', ' : 'none')"
 }
 $report
+
+# Anybody can build the same files again from the same commit.
+$output = Join-Path $root 'src/Folikon.EInvoice/bin/Release/net10.0'
+$first = Get-FileHash "$output/Folikon*.dll", "$output/Folikon*.pdb"
+dotnet build (Join-Path $root 'src/Folikon.EInvoice') --no-incremental @settings | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'The second build failed.' }
+if (Compare-Object $first (Get-FileHash "$output/Folikon*.dll", "$output/Folikon*.pdb") -Property Path, Hash) { throw 'A second build gives other files.' }
+"ok     a second build gives the same $($first.Count) files"
 
 # The project has its own settings and package folder, so that nothing comes from this repository. Only Folikon.EInvoice
 # is named, because it brings Folikon with it.

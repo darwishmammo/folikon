@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Before a version is published, see release.yml.
+  workflow_call:
 
 permissions:
   contents: read
@@ -49,6 +51,12 @@ jobs:
         with:
           global-json-file: global.json
       - run: pwsh eng/check-package.ps1
+      # A release publishes exactly these files.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: artifacts/packages
+          if-no-files-found: error
 
   conformance:
     name: PDF/A, PDF/UA, e-invoices and pictures
@@ -85,6 +93,28 @@ jobs:
           name: hashes-${{ matrix.os }}
           path: hashes.txt
 
+  preview:
+    name: Pictures of macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet run --project tests/Folikon.Smoke -c Release -- samples
+      # 'sips' draws the first page with the same engine as Preview. A person has to look at the pictures.
+      - name: Draw the first pages
+        run: |
+          mkdir pictures
+          for file in samples/*.pdf; do
+            sips --setProperty format png "$file" --out "pictures/$(basename "$file" .pdf).png"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pictures-macos
+          path: pictures
+          if-no-files-found: error
+
   sample-hashes-native:
     name: Sample files (Native AOT)
     runs-on: ubuntu-latest
@@ -110,10 +140,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: hashes
+          pattern: hashes-*
       - name: Compare
         run: |
           cd hashes
-          test "$(ls | wc -l)" -eq 4
+          test "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 4
           for folder in *; do
             echo "== $folder"
             tr -d '\r' < "$folder/hashes.txt" | tee "$folder/clean.txt"

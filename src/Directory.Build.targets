@@ -1,0 +1,38 @@
+<Project>
+  <!-- What the two packages have in common. The address of the repository comes from Git, so that it is written nowhere. -->
+  <PropertyGroup Condition="'$(PackageReadmeFile)' != ''">
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <BeforePack>$(BeforePack);PrepareReadme</BeforePack>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PackageReadmeFile)' != ''">
+    <None Include="$(MSBuildThisFileDirectory)icon.png;$(MSBuildThisFileDirectory)../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+
+  <!-- The website of NuGet shows the readme without the files of the repository, and without HTML. So links get the address of
+       this commit, and pictures the notation of Markdown. It only loads pictures from some addresses, and github.com is none. -->
+  <Target Name="PrepareReadme" DependsOnTargets="InitializeSourceControlInformation">
+    <PropertyGroup>
+      <_Repository>$(RepositoryUrl)</_Repository>
+      <_Repository Condition="'$(_Repository)' == ''">$(PrivateRepositoryUrl)</_Repository>
+      <_Repository>$([System.Text.RegularExpressions.Regex]::Replace('$(_Repository)', '(\.git)?/?$', ''))</_Repository>
+      <_Pictures>$(_Repository.Replace('https://github.com/', 'https://raw.githubusercontent.com/'))</_Pictures>
+      <_PackedReadme>$(IntermediateOutputPath)README.md</_PackedReadme>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_Repository)' != ''">
+      <PackageReleaseNotes>$(_Repository)/blob/$(SourceRevisionId)/CHANGELOG.md</PackageReleaseNotes>
+      <_Readme>$([System.IO.File]::ReadAllText('$(ReadmeSource)'))</_Readme>
+      <_Readme>$([System.Text.RegularExpressions.Regex]::Replace($(_Readme), '&lt;img src="(?!https:)(?:\.\./)*([^"]+)" alt="([^"]*)"[^&gt;]*&gt;', '![$2]($(_Pictures)/$(SourceRevisionId)/$1)'))</_Readme>
+      <_Readme>$([System.Text.RegularExpressions.Regex]::Replace($(_Readme), '\]\((?!https:)(?:\.\./)*([^)]+)\)', ']($(_Repository)/blob/$(SourceRevisionId)/$1)'))</_Readme>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="'$(_Repository)' != ''" File="$(_PackedReadme)" Lines="$([MSBuild]::Escape($(_Readme)))" Overwrite="true" />
+    <Copy Condition="'$(_Repository)' == ''" SourceFiles="$(ReadmeSource)" DestinationFiles="$(_PackedReadme)" />
+    <ItemGroup>
+      <None Include="$(_PackedReadme)" Pack="true" PackagePath="/" Visible="false" />
+    </ItemGroup>
+  </Target>
+</Project>

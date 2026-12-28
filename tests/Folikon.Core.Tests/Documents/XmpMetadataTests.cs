@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using System.Xml.Linq;
 using Folikon.Core.Documents;
@@ -11,6 +12,9 @@ public class XmpMetadataTests
         Xmp = "http://ns.adobe.com/xap/1.0/", Pdf = "http://ns.adobe.com/pdf/1.3/", PdfaId = "http://www.aiim.org/pdfa/ns/id/",
         PdfuaId = "http://www.aiim.org/pdfua/ns/id/", Extension = "http://www.aiim.org/pdfa/ns/extension/",
         Schema = "http://www.aiim.org/pdfa/ns/schema#", Property = "http://www.aiim.org/pdfa/ns/property#";
+
+    /// <summary>With the version of the assembly, but without the end of a preview, such as "-rc.1".</summary>
+    private static readonly string Producer = "Folikon " + typeof(DocumentWriter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('-')[0];
 
     private static readonly DocumentProperties Full = new()
     {
@@ -32,7 +36,7 @@ public class XmpMetadataTests
         Assert.Equal(("Rechnung 2026-001", "de-DE", "Müller & Söhne", "Lieferung <Dezember>"),
             (Value(xmp, Dc + "title"), Value(xmp, Dc + "language"), Value(xmp, Dc + "creator"), Value(xmp, Dc + "description")));
         Assert.Equal(("2026-12-27T09:05:03+01:00", "2026-12-27T09:05:03+01:00"), (Value(xmp, Xmp + "CreateDate"), Value(xmp, Xmp + "ModifyDate")));
-        Assert.Equal(("Folikon 0.1.0", "Rechnung, Dezember"), (Value(xmp, Pdf + "Producer"), Value(xmp, Pdf + "Keywords")));
+        Assert.Equal((Producer, "Rechnung, Dezember"), (Value(xmp, Pdf + "Producer"), Value(xmp, Pdf + "Keywords")));
     }
 
     [Fact]
@@ -73,7 +77,7 @@ public class XmpMetadataTests
         Assert.Equal(Write(PdfString.FromText("Rechnung 2026-001")), Write(info["Title"]));
         Assert.Equal(Write(PdfString.FromText("Müller & Söhne")), Write(info["Author"]));
         Assert.Equal("(Rechnung, Dezember)", Write(info["Keywords"]));
-        Assert.Equal("(Folikon 0.1.0)", Write(info["Producer"]));
+        Assert.Equal($"({Producer})", Write(info["Producer"]));
         Assert.Equal("(D:20261227090503+01'00')", Write(info["CreationDate"]));
         Assert.Equal("(D:20261227090503+01'00')", Write(info["ModDate"]));
     }

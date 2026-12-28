@@ -6,7 +6,7 @@ table, totals, and a footer with page numbers:
 | Rows | Pages | Time | Allocated memory | Peak of the program |
 |---:|---:|---:|---:|---:|
 | 10 | 1 | 5 ms | 1 MB | 55 MB |
-| 300 | 11 | 32 to 45 ms | 13 MB | 63 MB |
+| 300 | 11 | 32 to 46 ms | 13 MB | 63 MB |
 | 34,000 | 1,134 | 4.0 s | 1.7 GB | 123 MB |
 
 They were measured on 28 December 2026 on a desktop computer from 2018 (Intel Core i7-9700K, one core used) with Windows 11 and
@@ -30,7 +30,7 @@ slowest of several measurements. Every file has everything that PDF/A-3a and PDF
 | Rows | Folikon | MigraDoc |
 |---:|---:|---:|
 | 10 | 5 ms | 6 ms |
-| 300 | 32 to 45 ms | 92 to 135 ms |
+| 300 | 32 to 46 ms | 92 to 135 ms |
 | 34,000 | 4.0 s, peak 123 MB | 60 s, peak 910 MB |
 
 The files are not equal: those of MigraDoc were made without PDF/A and without a structure for screen readers, which is less

@@ -1,3 +1,5 @@
+using Folikon.Core.Documents;
+using Folikon.Core.Objects;
 using Folikon.Layout.Text;
 
 namespace Folikon;
@@ -5,10 +7,14 @@ namespace Folikon;
 /// <summary>The places of a document that links can lead to, and the links that need them.</summary>
 internal sealed class AnchorList
 {
-    private const int MostSuggestions = 3, LongestCompared = 100;
+    private const int MostSuggestions = 3, LongestCompared = 100, LongestTitle = 1000;
 
     private readonly Dictionary<string, Anchor?> _named = new(StringComparer.Ordinal);
     private readonly List<string> _used = [];
+    private readonly List<Anchor> _headings = [];
+
+    /// <summary>All headings that have a text, in the order of the document.</summary>
+    public IReadOnlyList<Anchor> Headings => _headings;
 
     /// <summary>Adds a paragraph or heading, in the order of the document.</summary>
     /// <param name="anchor">The place.</param>
@@ -16,6 +22,7 @@ internal sealed class AnchorList
     /// <param name="isEmpty">True if it has no text, so that it will be nowhere.</param>
     public void Add(Anchor anchor, string? name, bool isEmpty)
     {
+        if (anchor.HeadingLevel > 0 && !isEmpty) _headings.Add(anchor);
         if (name is null) return;
         if (!_named.TryAdd(name, isEmpty ? null : anchor))
             throw new DocumentException($"Two places have the name '{name}'. Links would not know where to go, so give each a name of its own.");
@@ -33,6 +40,25 @@ internal sealed class AnchorList
                 throw new DocumentException($"A link leads to '{name}', but no place in the document has this name. {Suggest(name)}");
             if (anchor is null) throw new DocumentException($"A link leads to '{name}', but the paragraph with this name is empty, so it is on no page. Give it a text, or leave the link out.");
         }
+    }
+
+    /// <summary>Gives names to headings that have none, so that bookmarks and the table of contents can lead to them.</summary>
+    public void NameHeadings()
+    {
+        var number = 0;
+        foreach (var heading in _headings.Where(h => h.Destination is null))
+        {
+            do heading.Destination = FormattableString.Invariant($"heading-{++number}");
+            while (_named.ContainsKey(heading.Destination));
+        }
+    }
+
+    /// <summary>The headings as bookmarks. A single one is not worth a panel next to the pages.</summary>
+    public IReadOnlyList<OutlineEntry> Bookmarks()
+    {
+        if (_headings.Count < 2) return [];
+        NameHeadings();
+        return [.. _headings.Select(h => new OutlineEntry(PdfString.Shorten(h.Text, LongestTitle), h.HeadingLevel, h.Destination!))];
     }
 
     private string Suggest(string name)

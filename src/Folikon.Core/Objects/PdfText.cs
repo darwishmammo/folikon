@@ -62,6 +62,13 @@ internal sealed class PdfString : PdfObject
             throw new DocumentException($"The {what} is too long: it has {text.Length} characters and begins with '{text[..40]}'. The archiving standard allows 32,767 bytes.");
     }
 
+    /// <summary>The beginning of a text that may be too long for its purpose.</summary>
+    public static string Shorten(string text, int length)
+    {
+        if (text.Length <= length) return text;
+        return text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)] + "…";
+    }
+
     /// <summary>The bytes that readers compare when they look for a name.</summary>
     public static byte[] BytesOf(string text) => IsPlain(text) ? Encoding.ASCII.GetBytes(text) : [0xFE, 0xFF, .. Encoding.BigEndianUnicode.GetBytes(text)];
 

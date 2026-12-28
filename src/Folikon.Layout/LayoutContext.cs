@@ -27,7 +27,11 @@ internal sealed class LayoutContext(IReadOnlyList<FontFamily> fallbacks, Missing
     private readonly Dictionary<ShapingKey, IReadOnlyList<ShapedRun>> _shaped = [];
     private readonly Dictionary<(FontFamily, bool, bool), TextPreparer> _preparers = [];
     private readonly HashSet<int> _reported = [];
+    private Dictionary<Anchor, int> _pageOf = [];
     private int _keptCharacters;
+
+    /// <summary>All headings of the document that have a text, in the order in which they are read.</summary>
+    public IReadOnlyList<Anchor> Headings { get; init; } = [];
 
     /// <summary>The page being laid out, from 1.</summary>
     public int PageNumber { get; set; } = 1;
@@ -61,6 +65,12 @@ internal sealed class LayoutContext(IReadOnlyList<FontFamily> fallbacks, Missing
         PageUses++;
         return PageCount ?? throw new PageCountNeededException();
     }
+
+    /// <summary>The page on which a heading was when the pages were last counted, or null if that is not known.</summary>
+    public int? PageOf(Anchor anchor) => _pageOf.TryGetValue(anchor, out var page) ? page : null;
+
+    /// <summary>Remembers where the headings are.</summary>
+    public void SetPages(Dictionary<Anchor, int> pageOf) => _pageOf = pageOf;
 
     /// <summary>Adds an outline to the part of a block, if developers want to see it.</summary>
     public Placement Outline(Placement placement, double width) =>

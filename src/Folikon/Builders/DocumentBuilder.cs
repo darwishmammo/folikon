@@ -130,6 +130,9 @@ public sealed class DocumentBuilder : ContainerBuilder
         return Set(s => s.Warnings.Add(warning));
     }
 
+    /// <summary>Leaves out the bookmarks, which readers show next to the pages. Without this, all headings are bookmarks if there are at least two.</summary>
+    public DocumentBuilder NoBookmarks() => Set(s => s.HasBookmarks = false);
+
     /// <summary>Draws a thin line around each block, to see why something is where it is. Only for development.</summary>
     public DocumentBuilder ShowOutlines() => Set(s => s.ShowsOutlines = true);
 

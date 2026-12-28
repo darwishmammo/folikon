@@ -24,6 +24,7 @@ internal sealed class DocumentSettings
     public ContainerBuilder? Footer { get; set; }
     public MissingCharacterPolicy MissingCharacters { get; set; } = MissingCharacterPolicy.Fail;
     public bool ShowsOutlines { get; set; }
+    public bool HasBookmarks { get; set; } = true;
     public List<Diagnostic> Warnings { get; } = [];
     public List<Attachment> Attachments { get; } = [];
     public List<MetadataSchema> Metadata { get; } = [];

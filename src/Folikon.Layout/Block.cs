@@ -1,4 +1,5 @@
 using Folikon.Core.Documents;
+using Folikon.Layout.Text;
 
 namespace Folikon.Layout;
 
@@ -29,6 +30,12 @@ internal abstract class Fragment
 
     /// <summary>How far the first line of text stands below the top, or null if it does not begin with text.</summary>
     public virtual double? FirstBaseline => null;
+
+    /// <summary>The fragments inside this one, except for those that repeat something from an earlier page.</summary>
+    public virtual IEnumerable<Fragment> Parts => [];
+
+    /// <summary>The place that begins here, or null.</summary>
+    public virtual Anchor? Anchor => null;
 
     /// <summary>Draws it with its top left corner at the given place.</summary>
     public abstract void Draw(PageCanvas page, double x, double y);

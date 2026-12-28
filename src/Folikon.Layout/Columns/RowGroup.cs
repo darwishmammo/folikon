@@ -186,6 +186,8 @@ internal sealed class LaidOutRows(List<LaidOutCell> cells, double[] rowHeights, 
     public double Height { get; } = rowHeights.Sum();
     public double Width { get; } = cells.Max(c => c.X + c.Width);
 
+    public IEnumerable<Fragment> Contents => cells.Select(c => c.Content);
+
     public Fragment ContentOf(int cell) => cells[cell].Content;
 
     /// <param name="page">Where to draw.</param>

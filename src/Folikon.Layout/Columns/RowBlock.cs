@@ -65,6 +65,8 @@ internal sealed class RowBlock(IReadOnlyList<RowItem> items, double gap) : Block
     {
         public override double Height => height;
 
+        public override IEnumerable<Fragment> Parts => items.Select(i => i.Part);
+
         public override void Draw(PageCanvas page, double x, double y)
         {
             foreach (var item in items) item.Part.Draw(page, x + item.X, y + item.Alignment.OffsetIn(height - item.Part.Height));

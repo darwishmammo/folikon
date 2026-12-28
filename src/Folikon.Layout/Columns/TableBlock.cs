@@ -207,6 +207,8 @@ internal sealed class TableBlock : Block
     {
         public override double Height => height;
 
+        public override IEnumerable<Fragment> Parts => parts.Where(p => !(isContinued && p.Section == Section.Header)).SelectMany(p => p.Rows.Contents);
+
         public override void Draw(PageCanvas page, double x, double y)
         {
             var style = table.Style;

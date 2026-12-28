@@ -138,10 +138,11 @@ public sealed class PdfDocument
         var margins = new BuildContext(theme, settings.Culture, style with { Size = marginTextSize * theme.TextSize, Color = theme.Muted.Rgb }, Report);
         var template = new PageTemplate(settings.PageSize.Width.Points, settings.PageSize.Height.Points, settings.Margins,
             settings.Header?.Build(margins), settings.FirstHeader?.Build(margins), settings.Footer?.Build(margins), gap, settings.ShowsOutlines);
-        var context = new LayoutContext([.. theme.Fallbacks.Select(f => f.Fonts)], settings.MissingCharacters, Report);
         var anchors = new AnchorList();
         var body = _content.Build(margins with { Style = style, Anchors = anchors });
         anchors.Check();
+        if (settings.HasBookmarks) writer.SetOutline(anchors.Bookmarks(), isOpen: false);
+        var context = new LayoutContext([.. theme.Fallbacks.Select(f => f.Fonts)], settings.MissingCharacters, Report) { Headings = anchors.Headings };
         return (new DocumentLayout(body, template, context), writer, warnings);
 
         void Report(Diagnostic warning)

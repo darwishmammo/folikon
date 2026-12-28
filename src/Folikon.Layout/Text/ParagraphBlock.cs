@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Folikon.Core.Documents;
+using Folikon.Core.Objects;
 
 namespace Folikon.Layout.Text;
 
@@ -164,10 +165,7 @@ internal sealed class ParagraphBlock : Block
                     // One space between words, however the text is written.
                     var plain = string.Join(' ', text.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
                     if (plain.Any(IsVisible))
-                    {
-                        if (plain.Length > MaxDescription) plain = plain[..MaxDescription] + "…";
-                        Array.Fill(links, new Link(link.Target, link.Description ?? plain), start, end - start);
-                    }
+                        Array.Fill(links, new Link(link.Target, link.Description ?? PdfString.Shorten(plain, MaxDescription)), start, end - start);
                 }
                 start = end;
             }
@@ -202,9 +200,11 @@ internal sealed class ParagraphFragment(ParagraphBlock.Shared paragraph, IReadOn
 
     public override double? FirstBaseline => lines.Count > 0 ? lines[0].Baseline : null;
 
+    public override Anchor? Anchor => lines.Count > 0 ? anchor : null;
+
     public override void Draw(PageCanvas page, double x, double y)
     {
-        if (lines.Count > 0 && anchor?.Destination is { } destination && paragraph.ElementOf(0) is not null) page.AddDestination(destination, y);
+        if (Anchor?.Destination is { } destination && paragraph.ElementOf(0) is not null) page.AddDestination(destination, y);
         foreach (var line in lines)
         {
             DrawLine(page, line, x + paragraph.Alignment.OffsetIn(width - line.VisibleWidth), y);

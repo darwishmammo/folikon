@@ -1,6 +1,7 @@
 using System.Globalization;
 using Folikon.Core.Documents;
 using Folikon.Layout.Blocks;
+using Folikon.Layout.Text;
 
 namespace Folikon.Layout.Pages;
 
@@ -106,6 +107,7 @@ internal sealed class DocumentLayout
     {
         _context.PageCount = assumed;
         var (margins, isShownInBody) = (new List<double>(), false);
+        var pageOf = new Dictionary<Anchor, int>();
         for (Block? next = rest; next is not null; number++)
         {
             var (header, footer) = Margins(number);
@@ -113,9 +115,18 @@ internal sealed class DocumentLayout
             var page = LayOut(next, number, header, footer);
             isShownInBody |= _context.WasPageCountUsed;
             margins.Add((header?.Height ?? 0) + (footer?.Height ?? 0));
+            // Only now, because blocks are often placed several times before a page is right.
+            if (_context.Headings.Count > 0) FindHeadings(page.Body, number, pageOf);
             next = page.Rest;
         }
+        _context.SetPages(pageOf);
         return (number - 1, margins, isShownInBody);
+    }
+
+    private static void FindHeadings(Fragment fragment, int number, Dictionary<Anchor, int> pageOf)
+    {
+        if (fragment.Anchor is { HeadingLevel: > 0 } heading) pageOf.TryAdd(heading, number);
+        foreach (var part in fragment.Parts) FindHeadings(part, number, pageOf);
     }
 
     /// <summary>True if headers and footers are as high with the real number of pages as with the assumed one.</summary>

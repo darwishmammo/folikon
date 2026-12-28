@@ -109,6 +109,8 @@ internal sealed class ListBlock : Block
 
         public override double? FirstBaseline => label?.FirstBaseline + labelTop ?? content.FirstBaseline + top;
 
+        public override IEnumerable<Fragment> Parts => [content];
+
         public override void Draw(PageCanvas page, double x, double y)
         {
             label?.Draw(page, x, y + labelTop);

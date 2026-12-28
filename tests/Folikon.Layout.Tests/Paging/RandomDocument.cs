@@ -15,6 +15,9 @@ internal sealed class RandomDocument(int seed)
     private readonly StringBuilder _words = new();
     private int _count;
 
+    /// <summary>All headings so far. They can be anywhere, also in tables and lists.</summary>
+    public List<Anchor> Headings { get; } = [];
+
     /// <summary>All words so far, without spaces.</summary>
     public string Words => _words.ToString();
 
@@ -70,7 +73,9 @@ internal sealed class RandomDocument(int seed)
     private ParagraphBlock Text(int words, bool keepsWithNext = false)
     {
         var text = string.Join(" ", Enumerable.Range(0, words).Select(_ => Word()));
-        return new([new TextInline(text, Style with { Size = _random.Next(6, 13) })], (HorizontalAlignment)_random.Next(3)) { KeepsWithNext = keepsWithNext, SpaceAfter = _random.Next(6) };
+        var heading = words > 0 && _random.Next(6) == 0 ? new Anchor(null, text, 1) : null;
+        if (heading is not null) Headings.Add(heading);
+        return new([new TextInline(text, Style with { Size = _random.Next(6, 13) })], (HorizontalAlignment)_random.Next(3), heading?.HeadingLevel ?? 0) { KeepsWithNext = keepsWithNext, SpaceAfter = _random.Next(6), Anchor = heading };
     }
 
     /// <summary>Words such as "xbca", which contain no ligature and no place where a line could end.</summary>

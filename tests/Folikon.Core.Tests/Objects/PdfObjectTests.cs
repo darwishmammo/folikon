@@ -68,6 +68,11 @@ public class PdfObjectTests
     public void Refuses_numbers_pdf_cannot_express(double value) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new PdfReal(value));
 
+    /// <summary>Some characters take two places, and half of one is no text.</summary>
+    [Fact]
+    public void Text_is_never_cut_inside_a_character() =>
+        Assert.Equal(["ab", "a…", "ab\U0001F600"], new[] { ("ab", 2), ("a\U0001F600", 2), ("ab\U0001F600", 4) }.Select(t => PdfString.Shorten(t.Item1, t.Item2)));
+
     [Fact]
     public void Setting_a_key_again_replaces_the_value_in_place()
     {

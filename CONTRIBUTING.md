@@ -50,6 +50,7 @@ Only for maintainers. Once, before the first version:
 
 For every version:
 
-1. Set `Version` in [Directory.Build.props](Directory.Build.props) and add the version to [CHANGELOG.md](CHANGELOG.md).
+1. Set `Version` in [Directory.Build.props](Directory.Build.props) and add the version with its date to
+   [CHANGELOG.md](CHANGELOG.md). For the first final version, remove `--prerelease` and the status from the readme and the guide.
 2. Push the tag, for example `git tag v1.2.0 && git push origin v1.2.0`.
 3. The workflow runs all checks and then waits. Look at the pictures of macOS, and approve.

@@ -7,11 +7,11 @@ table, totals, and a footer with page numbers:
 |---:|---:|---:|---:|---:|
 | 10 | 1 | 5 ms | 1 MB | 55 MB |
 | 300 | 11 | 32 to 45 ms | 13 MB | 63 MB |
-| 34,000 | 1,134 | 4.0 s | 1.7 GB | 120 MB |
+| 34,000 | 1,134 | 4.0 s | 1.7 GB | 123 MB |
 
 They were measured on 28 December 2026 on a desktop computer from 2018 (Intel Core i7-9700K, one core used) with Windows 11 and
-.NET 10.0.14. The first two are the median of many documents, the last one was made once. Every file has everything that
-PDF/A-3a and PDF/UA-1 ask for.
+.NET 10.0.14. The first two are the median of many documents, the last one was made once. Two values are the fastest and the
+slowest of several measurements. Every file has everything that PDF/A-3a and PDF/UA-1 ask for.
 
 ## What to expect
 
@@ -30,11 +30,12 @@ PDF/A-3a and PDF/UA-1 ask for.
 | Rows | Folikon | MigraDoc |
 |---:|---:|---:|
 | 10 | 5 ms | 6 ms |
-| 300 | 32 to 45 ms | 109 to 135 ms |
-| 34,000 | 4.0 s, peak 120 MB | 59 s, peak 913 MB |
+| 300 | 32 to 45 ms | 92 to 135 ms |
+| 34,000 | 4.0 s, peak 123 MB | 60 s, peak 910 MB |
 
 The files are not equal: those of MigraDoc were made without PDF/A and without a structure for screen readers, which is less
-work. Only libraries whose licence allows such a comparison are listed.
+work and makes long files smaller (3.6 instead of 9.2 MB for the longest one). Only libraries whose licence allows such a
+comparison are listed.
 
 ## Measure it yourself
 

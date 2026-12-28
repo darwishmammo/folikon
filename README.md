@@ -29,13 +29,14 @@ document.Save("quote.pdf");
 
 <img src="tests/Folikon.Conformance.Tests/Approved/guide-getting-started.png" alt="A quote with a heading, a greeting, a table with two items and a total, and a sentence with a date in bold" width="420">
 
-> **Status:** version 1.0 is being prepared. Nothing is published yet.
+> **Status:** release candidate for version 1.0. The API is settled, and [only grows](docs/versions.md) within 1.x. Please
+> report what does not work before 1.0 is final.
 
 ## Install
 
 ```
-dotnet add package Folikon             # invoices, reports, letters
-dotnet add package Folikon.EInvoice    # adds Factur-X and ZUGFeRD
+dotnet add package Folikon --prerelease             # invoices, reports, letters
+dotnet add package Folikon.EInvoice --prerelease    # adds Factur-X and ZUGFeRD
 ```
 
 You need .NET 10 and nothing else: no native files, no browser, no fonts. Folikon is free, also in commercial programs

@@ -5,7 +5,7 @@ Folikon creates PDF files from C#. This page takes you from an empty project to 
 ## Install
 
 ```
-dotnet add package Folikon
+dotnet add package Folikon --prerelease
 ```
 
 You need .NET 10. There is nothing else to install: no native files, no fonts, no browser. For electronic invoices, add

@@ -8,7 +8,7 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest</AnalysisLevel>
     <Deterministic>true</Deterministic>
-    <Version>0.1.0-preview.2</Version>
+    <Version>1.0.0-rc.1</Version>
     <Company>Folikon contributors</Company>
     <Copyright>Copyright (c) 2026 Folikon contributors</Copyright>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

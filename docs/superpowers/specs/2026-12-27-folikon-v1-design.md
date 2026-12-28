@@ -1,7 +1,7 @@
 # Folikon version 1: design
 
 Date: 27 December 2026
-Status: approved by the owner on 27 December 2026. Changed with the owner's approval for stage 3 on the same day, see [E-invoices](#e-invoices), and for stage 5 on 28 December, see [How we prove it works](#how-we-prove-it-works).
+Status: approved by the owner on 27 December 2026, and built in five stages. The release candidate 1.0.0-rc.1 is ready since 28 December 2026. Changed with the owner's approval for stage 3 on 27 December, see [E-invoices](#e-invoices), and for stage 5 on 28 December, see [How we prove it works](#how-we-prove-it-works).
 
 The project started under the working name DotPdf. See [The name](#the-name).
 

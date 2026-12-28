@@ -13,4 +13,8 @@ if [ -z "${notes//[[:space:]]/}" ]; then
   echo "CHANGELOG.md has nothing about version $version. Add the heading '## $version' with the changes." >&2
   exit 1
 fi
+if grep -q "^## $version (not published" CHANGELOG.md; then
+  echo "CHANGELOG.md says that version $version is not published yet. Write the date there." >&2
+  exit 1
+fi
 printf '%s\n' "$notes"

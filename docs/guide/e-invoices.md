@@ -4,7 +4,7 @@
 inside. The format is called ZUGFeRD in Germany and Factur-X in France, and both are the same.
 
 ```
-dotnet add package Folikon.EInvoice
+dotnet add package Folikon.EInvoice --prerelease
 ```
 
 ```csharp

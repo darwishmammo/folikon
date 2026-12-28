@@ -9,6 +9,9 @@ internal sealed class Anchor(string? name, string text, int headingLevel)
     public string Text => text;
     public int HeadingLevel => headingLevel;
 
+    /// <summary>The language of the text, if it is not that of the document.</summary>
+    public string? Language { get; init; }
+
     /// <summary>What the place is called in the file. Without it, nothing can lead there.</summary>
     public string? Destination { get; set; } = name;
 }

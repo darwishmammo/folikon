@@ -94,12 +94,22 @@ internal sealed class DocumentLayout
     {
         // One digit is right for most documents, and all numbers with one digit take about the same room.
         var assumed = Math.Max(9, number);
-        for (var attempt = 0; attempt < MaxAttempts; attempt++)
+        _context.IsCounting = true;
+        try
         {
-            var (count, margins, isShownInBody) = CountOnce(rest, number, assumed);
-            if (count == assumed || !isShownInBody && HaveSameMargins(number, count, margins)) return count;
-            assumed = count;
+            for (var attempt = 0; attempt < MaxAttempts; attempt++)
+            {
+                _context.WerePageDigitsUsed = false;
+                var (count, margins, isShownInBody) = CountOnce(rest, number, assumed);
+                var digits = count.ToString(CultureInfo.InvariantCulture).Length;
+                var fitsContents = !_context.WerePageDigitsUsed || digits <= _context.PageDigits;
+                if (fitsContents && (count == assumed || !isShownInBody && HaveSameMargins(number, count, margins))) return count;
+                assumed = count;
+                // Never fewer again, so that contents cannot go back and forth between two results.
+                _context.PageDigits = Math.Max(_context.PageDigits, digits);
+            }
         }
+        finally { _context.IsCounting = false; }
         throw new DocumentException("The number of pages never settles: showing it changes the layout, which changes the number again. Give the text that shows it more room, so that a larger number does not need another line.");
     }
 

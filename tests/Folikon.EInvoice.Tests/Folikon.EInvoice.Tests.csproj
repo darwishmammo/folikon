@@ -7,6 +7,7 @@
     <ProjectReference Include="../../src/Folikon.EInvoice/Folikon.EInvoice.csproj" />
     <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
     <Compile Include="../Folikon.Core.Tests/PdfInspector.cs" LinkBase="Shared" />
+    <Compile Include="../Folikon.Core.Tests/Tag.cs" LinkBase="Shared" />
     <Using Include="Xunit" />
     <Compile Include="../Samples/EInvoice/*.cs" LinkBase="Samples" />
     <None Include="../assets/*.otf" Link="fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

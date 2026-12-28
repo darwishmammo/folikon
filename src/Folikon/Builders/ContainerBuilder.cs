@@ -62,6 +62,17 @@ public class ContainerBuilder
     /// <param name="items">Adds the items.</param>
     public ListBuilder NumberedList(Action<ListBuilder> items) => AddList(items, isNumbered: true);
 
+    /// <summary>
+    /// Adds a table of contents with all headings that follow, their pages, and links to them. Headings before it, such as
+    /// "Contents", are not listed.
+    /// </summary>
+    /// <param name="levels">How many levels of headings are listed, from 1 to 6.</param>
+    public ContentsBuilder TableOfContents(int levels = 3)
+    {
+        if (levels is < 1 or > 6) throw new DocumentException($"A table of contents cannot have {levels} levels. Use 1 to 6.");
+        return Add(new ContentsBuilder(levels));
+    }
+
     /// <summary>Adds columns side by side.</summary>
     /// <param name="columns">Adds the columns from left to right.</param>
     public void Row(Action<RowBuilder> columns)

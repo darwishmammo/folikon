@@ -5,7 +5,7 @@ using Folikon.Layout.Text;
 namespace Folikon.Layout;
 
 /// <summary>
-/// Stops laying out a page because something on it shows the number of pages, which is not known yet.
+/// Stops laying out a page because something on it shows the number of pages or the page of a heading, which are not known yet.
 /// <see cref="Pages.DocumentLayout"/> then counts them and starts the page again.
 /// </summary>
 internal sealed class PageCountNeededException : Exception;
@@ -66,8 +66,27 @@ internal sealed class LayoutContext(IReadOnlyList<FontFamily> fallbacks, Missing
         return PageCount ?? throw new PageCountNeededException();
     }
 
+    /// <summary>True while pages are only counted.</summary>
+    public bool IsCounting { get; set; }
+
+    /// <summary>For how many digits a table of contents leaves room.</summary>
+    public int PageDigits { get; set; } = 2;
+
+    /// <summary>Set when something asks for the number of digits.</summary>
+    public bool WerePageDigitsUsed { get; set; }
+
+    public int UsePageDigits()
+    {
+        WerePageDigitsUsed = true;
+        PageUses++;
+        return PageDigits;
+    }
+
     /// <summary>The page on which a heading was when the pages were last counted, or null if that is not known.</summary>
     public int? PageOf(Anchor anchor) => _pageOf.TryGetValue(anchor, out var page) ? page : null;
+
+    /// <summary>The page of a heading for something that shows it. Stops the layout if it has to be found first. While pages are counted, the result can be wrong.</summary>
+    public int NeedPageOf(Anchor anchor) => PageOf(anchor) ?? (IsCounting ? 0 : throw new PageCountNeededException());
 
     /// <summary>Remembers where the headings are.</summary>
     public void SetPages(Dictionary<Anchor, int> pageOf) => _pageOf = pageOf;

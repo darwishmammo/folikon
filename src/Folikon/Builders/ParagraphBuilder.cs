@@ -184,7 +184,7 @@ public sealed class ParagraphBuilder : IBlockSource
         Anchor? anchor = null;
         if (context.Anchors is not null && (_anchor is not null || _headingLevel > 0))
         {
-            anchor = new(_anchor, _text.PlainText, _headingLevel);
+            anchor = new(_anchor, _text.PlainText, _headingLevel) { Language = _changes.Language };
             context.Anchors.Add(anchor, _anchor, isEmpty: anchor.Text.Length == 0);
         }
         return new ParagraphBlock(_text.Build(context, _changes.Apply(style), _changes), _alignment, _headingLevel, _wrapping)

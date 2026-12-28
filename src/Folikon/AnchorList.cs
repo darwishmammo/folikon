@@ -16,6 +16,16 @@ internal sealed class AnchorList
     /// <summary>All headings that have a text, in the order of the document.</summary>
     public IReadOnlyList<Anchor> Headings => _headings;
 
+    /// <summary>True if the document has a table of contents.</summary>
+    public bool HasContents { get; private set; }
+
+    /// <summary>Called for a table of contents. Returns which heading is the next one after it.</summary>
+    public int AddContents()
+    {
+        HasContents = true;
+        return _headings.Count;
+    }
+
     /// <summary>Adds a paragraph or heading, in the order of the document.</summary>
     /// <param name="anchor">The place.</param>
     /// <param name="name">Its name, if it has one.</param>

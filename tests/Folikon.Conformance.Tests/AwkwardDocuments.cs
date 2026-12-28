@@ -26,6 +26,18 @@ internal static class AwkwardDocuments
             doc.Metadata(new("Example <schema>", "urn:example#", "ex", [new("Kind", "A & B", "What it is"), new("Empty", "", "Nothing")]));
         }).Save(s),
         ["composed-letters"] = s => Write(s, ComposedLetters.Load(('é', 'e', '´', 101, 0), ('ñ', 'n', '˜', 101, 0)), (StructureType.Paragraph, "Café Núñez, señor")),
+        ["contents"] = s => Pdf.Create(doc =>
+        {
+            doc.Title("Contents").Culture("en-GB").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero)).Footer(f => f.PageNumbers("{0}/{1}"));
+            doc.Heading("Contents");
+            doc.TableOfContents();
+            doc.PageBreak();
+            for (var i = 0; i < 80; i++)
+            {
+                doc.Heading($"Größe {i}", i % 3 + 1);
+                doc.Paragraph(string.Join(" ", Enumerable.Repeat("Text", 100)));
+            }
+        }).Save(s),
         ["empty-table"] = Table(0, hasTotal: false),
         ["empty-table-with-total"] = Table(0, hasTotal: true),
         ["header-rows-only"] = s => WriteFreeTable(s, t => t.HeaderRow(r => r.Cell("Header"))),

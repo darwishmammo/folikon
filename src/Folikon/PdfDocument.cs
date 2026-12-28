@@ -141,7 +141,8 @@ public sealed class PdfDocument
         var anchors = new AnchorList();
         var body = _content.Build(margins with { Style = style, Anchors = anchors });
         anchors.Check();
-        if (settings.HasBookmarks) writer.SetOutline(anchors.Bookmarks(), isOpen: false);
+        if (anchors.HasContents) anchors.NameHeadings();
+        if (settings.HasBookmarks) writer.SetOutline(anchors.Bookmarks(), isOpen: anchors.HasContents);
         var context = new LayoutContext([.. theme.Fallbacks.Select(f => f.Fonts)], settings.MissingCharacters, Report) { Headings = anchors.Headings };
         return (new DocumentLayout(body, template, context), writer, warnings);
 

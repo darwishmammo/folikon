@@ -2,7 +2,7 @@
 
 What changed in each version of Folikon and Folikon.EInvoice. [Versions](docs/versions.md) says what can change at all.
 
-## 1.0.0-rc.2 (not published yet)
+## 1.0.0-rc.2 (28 December 2026)
 
 The last corrections that would break a promise after 1.0, because they turn something into an error. The API has the same
 members as before.
@@ -13,10 +13,11 @@ members as before.
   `MetadataSchema`. Until now, some of them were ignored or gave a `NullReferenceException` later.
 - Decimals that are impossible and currencies that are none, in `AsMoney`, `AsNumber` and `AsPercent`.
 - A cell can cover at most 1000 columns.
-- A line that is thicker than the page is an error, as for everything else that has no room. It was drawn across the margin.
 
 **Corrections**
 
+- A line that is thicker than the page is an error when the document is saved, like everything else that has no room. It was
+  drawn across the margin.
 - A long table inside a cell of another table takes much less time: 0.2 instead of 6 seconds for 4000 rows.
 - In SVG images, a curve that is in fact a straight line is written as a line. Preview and Safari on macOS gave thick ones
   strange ends.

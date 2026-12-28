@@ -7,47 +7,6 @@ namespace Folikon.Tests;
 public class DocumentTests
 {
     [Fact]
-    public void The_example_in_the_readme_works()
-    {
-        var file = Path.GetTempFileName();
-        byte[] content;
-        try
-        {
-            ReadmeExample.Run(file);
-            content = File.ReadAllBytes(file);
-        }
-        finally { File.Delete(file); }
-
-        using var pdf = new PdfInspector(content);
-        var text = pdf.Pdf.GetPage(1).Text;
-        Assert.All(["Hauptstraße 1", "Rechnung 2026-117", "12,50", "1.980,00\u00A0€", "Zahlbar bis 31. Januar 2027", "Seite 1 von 1"], t => Assert.Contains(t, text));
-
-        AssertInReadme("ReadmeExample.cs");
-    }
-
-    [Fact]
-    public void The_report_in_the_readme_works()
-    {
-        var (file, cover) = (Path.GetTempFileName(), Path.Combine(AppContext.BaseDirectory, "svg", "cover.svg"));
-        try
-        {
-            ReadmeReportExample.Run(file, cover, cover);
-            using var pdf = new PdfInspector(File.ReadAllBytes(file));
-            Assert.Equal(["Umsatz nach Region2", "Anhang A3", "Ausblick5"], Tag.Read(pdf).OfType("TOCI").Select(t => t.AllText));
-        }
-        finally { File.Delete(file); }
-        AssertInReadme("ReadmeReportExample.cs");
-    }
-
-    /// <summary>The readme shows exactly the code that ran here.</summary>
-    private static void AssertInReadme(string file)
-    {
-        var source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, file)).ReplaceLineEndings("\n");
-        var example = source.Split("// <example>\n")[1].Split("        // </example>")[0].Split('\n').Select(l => l.Length > 8 ? l[8..] : "");
-        Assert.Contains(string.Join("\n", example).Trim(), File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "README.md")).ReplaceLineEndings("\n"));
-    }
-
-    [Fact]
     public void Says_what_is_missing()
     {
         AssertRefused("doc.Title(", doc => doc.Culture("de-DE").Paragraph("a"));

@@ -1,4 +1,5 @@
 using Folikon.Samples;
+using Folikon.Samples.Guide;
 using Folikon.Tests.Shared;
 
 namespace Folikon.Conformance.Tests;
@@ -16,7 +17,8 @@ public class ConformanceTests
             ["invoice-de-60"] = InvoiceSample.German(60).Save,
             ["invoice-fr-300"] = InvoiceSample.French(300).Save,
         };
-        var documents = SampleDocuments.All.Concat(AwkwardDocuments.All).Concat(samples).Concat(AwkwardDocuments.Random(40)).ToList();
+        var guide = GuideSamples.All.ToDictionary(s => "guide-" + s.Key, s => (Action<Stream>)s.Value(TestDirectory.Create()).Save);
+        var documents = SampleDocuments.All.Concat(AwkwardDocuments.All).Concat(samples).Concat(guide).Concat(AwkwardDocuments.Random(40)).ToList();
         Assert.True(documents.Count > 50, "Too few random documents could be laid out.");
         var folder = TestDirectory.Create();
         var paths = new List<string>();

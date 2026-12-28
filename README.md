@@ -1,124 +1,90 @@
 # Folikon
 
-A .NET library for creating invoices and reports as PDF files that are correct, archivable and
-accessible by default.
-
-> **Status: in development.** Folikon creates complete invoices, and reports with contents, charts and landscape pages.
-> The second package, [Folikon.EInvoice](src/Folikon.EInvoice/README.md), makes electronic invoices
-> (Factur-X 1.10 / ZUGFeRD 2.6). Neither is published yet, and the API can still change.
+A .NET library that creates invoices and reports as PDF files. Every file is correct, archivable and accessible, without any
+setting.
 
 ```csharp
-Pdf.Create(doc =>
-{
-    doc.Title("Rechnung 2026-117");
-    doc.Culture("de-DE");
-    doc.Footer(f => f.PageNumbers("Seite {0} von {1}"));
+var items = new[] { new Item("Oak table, 180 cm", 1, 890m), new Item("Oak chair", 6, 145.50m) };
+var validUntil = new DateOnly(2027, 1, 31);
 
-    doc.Paragraph("Kunde GmbH\nHauptstraße 1\n10115 Berlin");
-    doc.Heading("Rechnung 2026-117");
-    doc.Table(lines, t =>
+var document = Pdf.Create(doc =>
+{
+    doc.Title("Quote 2026-042").Culture("en-GB");
+    doc.Footer(f => f.PageNumbers("Page {0} of {1}"));
+
+    doc.Heading("Quote 2026-042");
+    doc.Paragraph("Dear Ms Jones,\nthank you for your interest. We can offer you:");
+    doc.Table(items, t =>
     {
-        t.Column("Leistung", x => x.Text);
-        t.Column("Menge", x => x.Quantity).AsNumber(decimals: 2);
-        t.Column("Betrag", x => x.Total).AsMoney("EUR");
-        t.Total("Gesamtbetrag", lines.Sum(x => x.Total));
+        t.Column("Item", x => x.Name);
+        t.Column("Quantity", x => x.Quantity).AsNumber();
+        t.Column("Price", x => x.Price).AsMoney("GBP");
+        t.Column("Amount", x => x.Amount).AsMoney("GBP");
+        t.Total("Total", items.Sum(x => x.Amount));
     });
-    doc.Paragraph(p => p.Text("Zahlbar bis ").Text(doc.Format.LongDate(due)).Bold());
-}).Save(path);
+    doc.Paragraph(p => p.Text("This offer is valid until ").Text(doc.Format.LongDate(validUntil)).Bold().Text("."));
+});
+document.Save("quote.pdf");
 ```
 
-A larger example is in [InvoiceSample.cs](tests/Samples/InvoiceSample.cs). It creates this page:
+<img src="tests/Folikon.Conformance.Tests/Approved/guide-getting-started.png" alt="A quote with a heading, a greeting, a table with two items and a total, and a sentence with a date in bold" width="420">
 
-<img src="tests/Folikon.Conformance.Tests/Approved/invoice-de-5-page-1.png" alt="An invoice with logo, address, a table of five items with tax and total, payment terms, and a footer" width="500">
+> **Status:** version 1.0 is being prepared. Nothing is published yet.
 
-## Electronic invoices
+## Install
 
-With Folikon.EInvoice, you describe an invoice once. Folikon calculates the amounts, checks it by the rules of EN 16931, and
+```
+dotnet add package Folikon             # invoices, reports, letters
+dotnet add package Folikon.EInvoice    # adds Factur-X and ZUGFeRD
+```
+
+You need .NET 10 and nothing else: no native files, no browser, no fonts. Folikon is free, also in commercial programs
+([MIT](LICENSE)).
+
+## What you can rely on
+
+- **Standards.** Every document conforms to PDF/A-3a (archiving) and PDF/UA-1 (accessibility), checked with
+  [veraPDF](https://verapdf.org). What would break them is an error that says how to fix it.
+- **The same file everywhere.** The same input gives the same bytes on Windows, Debian and Alpine Linux, on Intel and ARM
+  processors, whatever language the computer has.
+- **Correct amounts.** Numbers, money and dates follow the culture that you name, for 39 cultures. An amount is never
+  divided at the end of a line, and totals stay with the last row.
+- **Every official language of the EU,** with a font that is included.
+- **Speed.** An invoice takes about 5 ms, and a report with 34,000 rows about 4 seconds and 120 MB of memory. See
+  [Speed](docs/speed.md).
+- **Servers.** It works with threads, trimming and Native AOT. It never opens a file or website that an image asks for, and
+  damaged files give an error within seconds.
+
+## What you can make
+
+**Electronic invoices.** Describe an invoice once. Folikon calculates the amounts, checks it by the rules of EN 16931, and
 writes a PDF with the matching data inside, in this design or in your own:
 
-<img src="tests/Folikon.Conformance.Tests/Approved/einvoice-de-page-1.png" alt="A German invoice with logo, the amount to pay and the due date in large type, seven items, bank details and totals" width="500">
+<img src="tests/Folikon.Conformance.Tests/Approved/einvoice-de-page-1.png" alt="A German invoice with logo, the amount to pay and the due date in large type, seven items, bank details and totals" width="420">
 
-How it works is in [its own readme](src/Folikon.EInvoice/README.md).
-
-## Reports
-
-A contents page, bookmarks, lists, links, charts and landscape pages need a few lines:
-
-```csharp
-Pdf.Create(doc =>
-{
-    doc.Title("Umsatzbericht 2026").Culture("de-DE");
-    doc.FirstPageBackground(ImageSource.FromFile(cover));             // an SVG or a PNG
-    doc.Footer(f => f.PageNumbers("Seite {0} von {1}"));
-
-    doc.Heading("Inhalt");
-    doc.TableOfContents(levels: 2);                                   // page numbers, dots, links
-    doc.PageBreak();
-
-    doc.Heading("Umsatz nach Region").Anchor("regionen");             // headings become bookmarks by themselves
-    doc.Image(chart, alt: "Umsatz je Region, Süd führt mit 41 %");
-    doc.List(l =>
-    {
-        l.Item("Süd wächst weiter.");
-        l.Item(i => { i.Paragraph("Nord verliert:"); i.NumberedList(n => { n.Item("Lieferzeiten"); n.Item("Preise"); }); });
-    });
-    doc.Paragraph(p => p.Text("Quelle: ").Text("Statistisches Amt").Link("https://www.example.org/")
-        .Text(", Details in ").Text("Anhang A").LinkTo("anhang").Text("."));
-
-    doc.Section(s =>
-    {
-        s.Page(PageSize.A4.Landscape()).Margins(12.Mm);
-        s.Heading("Anhang A").Anchor("anhang");
-        s.Table(rows, t =>
-        {
-            t.Column("Monat", x => x.Month);
-            t.Column("Süd", x => x.South).AsMoney("EUR");
-            t.Column("Nord", x => x.North).AsMoney("EUR");
-        });
-    });
-    doc.Heading("Ausblick");                                          // portrait again
-}).Save(path);
-```
-
-A report of 52 pages is in [ReportSample.cs](tests/Samples/ReportSample.cs). These are its cover, its contents and a page with a chart:
+**Reports** with a cover, contents, bookmarks, links, lists, charts and landscape pages:
 
 <img src="tests/Folikon.Conformance.Tests/Approved/report-page-1.png" alt="The cover of a sales report with a blue area, bars and a rising line" width="240"> <img src="tests/Folikon.Conformance.Tests/Approved/report-page-2.png" alt="A table of contents with three levels, dots and page numbers" width="240"> <img src="tests/Folikon.Conformance.Tests/Approved/report-page-4.png" alt="A summary with key figures, a list with links and a line chart" width="240">
 
-## What works today
+## Guide
 
-- Every document conforms to **PDF/A-3a** (archiving) and **PDF/UA-1** (accessibility), checked with
-  [veraPDF](https://verapdf.org). What would break them, such as a skipped heading level, is refused with
-  an error that says how to fix it.
-- Paragraphs, headings, columns, boxes, images (PNG, JPEG and SVG), headers, footers and page numbers.
-- A table of contents with the right page numbers, and bookmarks from the headings.
-- Lists with bullets and numbers, also inside each other. Links to websites, and to places in the document.
-- Sections with their own page size, margins, headers and footers, and pictures behind the pages.
-- Tables that repeat their header, keep rows whole and totals with the last row, and never divide an amount.
-- Attachments, and metadata of other standards.
-- Numbers, money and dates for 39 European and American cultures, independent of the computer's settings.
-- Long documents need little memory: each page is sent when it is finished.
-- Text in all 24 official EU languages: Latin, Greek and Cyrillic, with kerning, ligatures and
-  accents that match [HarfBuzz](https://harfbuzz.github.io).
-- TrueType and OpenType fonts, embedded with only the characters that are used. Noto Sans is built in, and fonts of the
-  computer can be used by name.
-- **SVG** as chart libraries and drawing programs write it: all shapes, style sheets, transformations, gradients,
-  clipping, transparency, text and images inside. Of 917 test files of [resvg](https://github.com/linebender/resvg), all
-  but the [listed exceptions](tests/Folikon.Conformance.Tests/SvgTests.cs) look the same. Text in SVG has the font of the
-  document, so charts match the text around them. Nothing is ever loaded from other files or websites.
-- Damaged fonts and SVG files, and those built to overload a server, give an error within a few seconds.
-- Pure C# without native files or other packages. Works with trimming and Native AOT.
-- The same input gives the same file, byte for byte, on Windows, Debian and Alpine Linux, on Intel and ARM processors
-  (with the .NET builds from Microsoft).
+Start with [Getting started](docs/guide/getting-started.md). Then read what you need:
 
-## Known gaps
+[Text](docs/guide/text.md) · [Tables](docs/guide/tables.md) · [Pages](docs/guide/pages.md) ·
+[Images and charts](docs/guide/images.md) · [Fonts](docs/guide/fonts.md) ·
+[Electronic invoices](docs/guide/e-invoices.md) · [Accessibility and archiving](docs/guide/accessibility.md) ·
+[Servers](docs/guide/servers.md) · [All messages](docs/messages.md) · [What stays the same](docs/versions.md)
 
-- In SVG, these parts are left out, each with a warning: filters, masks, patterns, markers such as arrowheads, repeating
-  gradients, text on a path, underlined and vertical text, blend modes, animation, and HTML inside the picture. Of style
-  sheets, selectors for attributes and states are not understood, and neither are colours such as `oklch(…)` or names
-  that a website defines, such as `var(--accent)`.
-- Links in headers and footers are plain text, because screen readers skip these places.
-- An error on a later page leaves a stream with the pages before it. Files are only replaced if all went well.
-- Variable fonts use their default style, without the letter forms that depend on the style.
+Four complete programs are in [examples](examples): an invoice, an invoice in a design of its own, a report, and a web
+service.
+
+## What is missing
+
+- Folikon only creates PDF files. It does not read, fill in, merge or sign them, and does not convert HTML.
+- Arabic, Hebrew, Chinese, Japanese and other scripts that are not Latin, Greek or Cyrillic.
+- Password protection, which PDF/A forbids, and forms.
+- Some parts of SVG, such as filters, masks and patterns. Each gives a warning; see
+  [Images](docs/guide/images.md#svg-and-charts).
 
 ## Build and test
 
@@ -127,23 +93,15 @@ You need the .NET 10 SDK, and Docker for the last two commands.
 ```
 dotnet build
 dotnet test --project tests/Folikon.Core.Tests          # also Folikon.Layout.Tests, Folikon.Tests, Folikon.EInvoice.Tests
-pwsh eng/check-package.ps1                              # the packages in a new project
-dotnet test --project tests/Folikon.Conformance.Tests   # veraPDF, Mustang and approved pictures
+pwsh eng/check-package.ps1                              # the packages and the examples in new projects
+dotnet test --project tests/Folikon.Conformance.Tests   # veraPDF, Mustang, approved pictures, examples
 pwsh eng/check-platforms.ps1                            # same files everywhere, Native AOT
 ```
 
 To use local programs instead of Docker, set `FOLIKON_VERAPDF` to the command of veraPDF, and `FOLIKON_JAVA` to Java 17 or
-later. The tests download Mustang once, to `artifacts/tools`.
-
-## Documents
-
-- [Design of version 1](docs/superpowers/specs/2026-12-27-folikon-v1-design.md)
-- Plans for [stage 1](docs/superpowers/plans/2026-12-27-stage-1-foundation.md),
-  [stage 2](docs/superpowers/plans/2026-12-27-stage-2-layout.md),
-  [stage 3](docs/superpowers/plans/2026-12-27-stage-3-einvoices.md) and
-  [stage 4](docs/superpowers/plans/2026-12-28-stage-4-reports.md)
+later. The tests download Mustang once, to `artifacts/tools`. Why things are as they are is in the
+[design](docs/superpowers/specs/2026-12-27-folikon-v1-design.md).
 
 ## Licence
 
-[MIT](LICENSE). Folikon includes fonts and data from others; see
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[MIT](LICENSE). Folikon includes fonts and data from others; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

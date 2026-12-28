@@ -1,5 +1,6 @@
 using Folikon.EInvoice;
 using Folikon.Samples;
+using Folikon.Samples.Guide;
 using PDFtoImage;
 using SkiaSharp;
 
@@ -63,6 +64,16 @@ public class ApprovedPictureTests
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
+    /// <summary>The pictures in the guide show what its code really makes. White space above and below is left out.</summary>
+    [Theory, InlineData("getting-started"), InlineData("text"), InlineData("tables"), InlineData("tables-free"), InlineData("pages"), InlineData("images"), InlineData("e-invoices")]
+    public void The_guide_shows_what_its_code_makes(string sample)
+    {
+        var pdf = GuideSamples.All[sample](TestDirectory.Create()).ToArray();
+        using var page = Conversion.ToImage(pdf, 0, options: new RenderOptions(Dpi: Dpi));
+        using var actual = Trim(page);
+        Assert.Null(Compare(actual, $"guide-{sample}"));
+    }
+
     /// <summary>Review focus: files as Illustrator, Inkscape, Excel, draw.io, ScottPlot and OxyPlot write them. See the README of their folder.</summary>
     [Theory, InlineData("illustrator"), InlineData("inkscape"), InlineData("excel"), InlineData("drawio"), InlineData("scottplot"), InlineData("oxyplot-line"), InlineData("oxyplot-pie")]
     public void Files_from_real_programs_look_right(string name)
@@ -98,6 +109,18 @@ public class ApprovedPictureTests
         }
         Assert.InRange(erased, 10, 60);
         Assert.False(LooksSame(one, changed, out _));
+    }
+
+    private static SKBitmap Trim(SKBitmap page)
+    {
+        const int border = 24;
+        var pixels = page.Pixels;
+        var first = Array.FindIndex(pixels, p => p.Red < 250) / page.Width;
+        var last = Array.FindLastIndex(pixels, p => p.Red < 250) / page.Width;
+        var (top, bottom) = (Math.Max(0, first - border), Math.Min(page.Height, last + border));
+        var trimmed = new SKBitmap(page.Width, bottom - top);
+        trimmed.Pixels = pixels[(top * page.Width)..(bottom * page.Width)];
+        return trimmed;
     }
 
     private static string? Compare(SKBitmap actual, string name)

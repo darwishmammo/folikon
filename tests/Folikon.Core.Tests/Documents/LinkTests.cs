@@ -171,10 +171,13 @@ public class LinkTests
         Assert.Throws<ArgumentOutOfRangeException>(() => page.AddLink(link, web, "a", double.NaN, 1, 1, 1));
         Assert.Contains("40000", Assert.Throws<DocumentException>(() => page.AddLink(link, new LinkTarget.Web("https://example.org/" + new string('a', 40_000 - 20)), "a", 1, 1, 1, 1)).Message);
         Assert.Throws<DocumentException>(() => page.AddLink(link, web, new string('ä', 20_000), 1, 1, 1, 1));
+    }
 
-        // An element that is called a link but leads nowhere is a mistake in Folikon.
-        Draw(page, link, "a");
-        Assert.Throws<InvalidOperationException>(document.Finish);
+    [Fact]
+    public void Text_without_an_area_is_not_called_a_link()
+    {
+        using var pdf = Write(document => Draw(document.BeginPage(200, Height), document.Root.AddChild(StructureType.Paragraph).AddChild(StructureType.Link), "a"));
+        Assert.Equal("Span", pdf.Name(pdf.Catalog, "StructTreeRoot/K/K/0/K/0/S"));
     }
 
     private static double[] Numbers(PdfInspector pdf, IToken start, string path) => [.. pdf.Get<ArrayToken>(start, path).Data.Select(n => ((NumericToken)n).Double)];

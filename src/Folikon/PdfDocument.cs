@@ -135,12 +135,14 @@ public sealed class PdfDocument
         List<Diagnostic> warnings = [.. settings.Warnings.Distinct()];
         var theme = settings.Theme;
         var style = new TextStyle(theme.Font.Fonts, theme.TextSize, theme.Text.Rgb, settings.Culture!.Name, LineHeight: theme.LineHeight);
-        var body = new BuildContext(theme, settings.Culture, style, Report);
-        var margins = body with { Style = style with { Size = marginTextSize * theme.TextSize, Color = theme.Muted.Rgb } };
+        var margins = new BuildContext(theme, settings.Culture, style with { Size = marginTextSize * theme.TextSize, Color = theme.Muted.Rgb }, Report);
         var template = new PageTemplate(settings.PageSize.Width.Points, settings.PageSize.Height.Points, settings.Margins,
             settings.Header?.Build(margins), settings.FirstHeader?.Build(margins), settings.Footer?.Build(margins), gap, settings.ShowsOutlines);
         var context = new LayoutContext([.. theme.Fallbacks.Select(f => f.Fonts)], settings.MissingCharacters, Report);
-        return (new DocumentLayout(_content.Build(body), template, context), writer, warnings);
+        var anchors = new AnchorList();
+        var body = _content.Build(margins with { Style = style, Anchors = anchors });
+        anchors.Check();
+        return (new DocumentLayout(body, template, context), writer, warnings);
 
         void Report(Diagnostic warning)
         {

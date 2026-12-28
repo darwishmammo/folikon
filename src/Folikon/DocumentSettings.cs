@@ -1,3 +1,4 @@
+using Folikon.Core.Documents;
 using Folikon.Core.Formatting;
 using Folikon.Core.Text;
 using Folikon.Layout;
@@ -37,7 +38,22 @@ internal sealed class DocumentSettings
 /// <param name="Report">Receives warnings.</param>
 /// <param name="BulletDepth">In how many lists with bullets the content is.</param>
 /// <param name="NumberDepth">In how many lists with numbers the content is.</param>
-internal sealed record BuildContext(Theme Theme, CultureFormat Culture, TextStyle Style, Action<Diagnostic> Report, int BulletDepth = 0, int NumberDepth = 0);
+/// <param name="Anchors">Collects the places that links can lead to. In headers and footers it is null, because links do not work there.</param>
+internal sealed record BuildContext(Theme Theme, CultureFormat Culture, TextStyle Style, Action<Diagnostic> Report, int BulletDepth = 0, int NumberDepth = 0, AnchorList? Anchors = null)
+{
+    /// <summary>Prepares a link, or gives a warning if there cannot be one here.</summary>
+    public InlineLink? Use(InlineLink? link)
+    {
+        if (link is null) return null;
+        if (Anchors is null)
+        {
+            Report(new("FOL012", "Links in headers and footers are plain text, because screen readers skip these places. If the link matters, put it into the document as well."));
+            return null;
+        }
+        if (link.Target is LinkTarget.Place place) Anchors.Use(place.Name);
+        return link;
+    }
+}
 
 /// <summary>Something that becomes a block when the document is saved. Until then, its settings can change.</summary>
 internal interface IBlockSource
@@ -53,6 +69,22 @@ internal sealed class TextChanges
     public double? Size { get; set => field = value is > 0 and <= 1000 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "A text size must be above 0 and at most 1000 points."); }
     public Color? Color { get; set; }
     public string? Language { get; private set; }
+    public InlineLink? Link { get; private set; }
+
+    public void SetLink(string address, string? description)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        Link = new(new LinkTarget.Web(WebAddress.Check(address)), string.IsNullOrWhiteSpace(description) ? null : description);
+    }
+
+    public void SetLinkTo(string anchor) => Link = new(new LinkTarget.Place(CheckAnchor(anchor, nameof(anchor))), null);
+
+    /// <summary>Checks the name of a place.</summary>
+    public static string CheckAnchor(string name, string argument)
+    {
+        ArgumentNullException.ThrowIfNull(name, argument);
+        return string.IsNullOrWhiteSpace(name) ? throw new DocumentException("The name of a place is empty. Use a short name, such as \"appendix\".") : name;
+    }
 
     public void SetLanguage(string code)
     {

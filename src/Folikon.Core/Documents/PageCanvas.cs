@@ -171,14 +171,14 @@ internal sealed class PageCanvas
         link.AddAnnotation(_pageIndex, reference);
     }
 
-    /// <summary>Gives a place on this page a name, so that links and bookmarks can lead there.</summary>
+    /// <summary>Gives a place on this page a name, so that links and bookmarks can lead there. Does nothing for repeated content.</summary>
     /// <param name="name">The name. Each can only be given once in a document.</param>
     /// <param name="y">What is at the top of the window after the jump.</param>
     public void AddDestination(string name, double y)
     {
         CheckNotFinished();
         CheckPlace(0, y);
-        _document.AddDestination(name, _pageIndex, _height - y);
+        if (!IsRepeated) _document.AddDestination(name, _pageIndex, _height - y);
     }
 
     private void CheckDocument(StructureElement element)

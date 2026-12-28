@@ -31,6 +31,9 @@ public sealed record Theme
     /// <summary>The colour of headings of level 1.</summary>
     public Color Accent { get; init; } = Color.FromHex("#1F4E79");
 
+    /// <summary>The colour of links, which are also underlined.</summary>
+    public Color Links { get; init; } = Color.FromHex("#1F4E79");
+
     /// <summary>The colour of thin lines, such as those between table rows.</summary>
     public Color Lines { get; init; } = Color.FromHex("#E4E7EC");
 

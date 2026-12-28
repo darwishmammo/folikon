@@ -9,7 +9,10 @@ namespace Folikon.Layout.Text;
 /// <param name="Style">How they look.</param>
 /// <param name="Piece">Which part of the paragraph they come from.</param>
 /// <param name="X">The distance from the start of the line, in points.</param>
-internal readonly record struct TextSegment(ShapedRun Run, TextStyle Style, int Piece, double X);
+internal readonly record struct TextSegment(ShapedRun Run, TextStyle Style, int Piece, double X)
+{
+    public double Width => Run.Glyphs.Sum(g => g.AdvanceX) * Style.Size / Run.Font.UnitsPerEm;
+}
 
 /// <summary>One line of a paragraph.</summary>
 /// <param name="Start">Where its text starts in the paragraph.</param>

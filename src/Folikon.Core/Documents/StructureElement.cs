@@ -21,7 +21,7 @@ internal enum StructureType
     /// <summary>A table of contents. Each of its items has a reference with a link to what it names.</summary>
     Contents, ContentsItem, Reference,
 
-    /// <summary>Text that leads somewhere. It needs at least one <see cref="PageCanvas.AddLink"/>.</summary>
+    /// <summary>Text that leads somewhere. Without any <see cref="PageCanvas.AddLink"/>, it ends up as a <see cref="Span"/>.</summary>
     Link,
 
     /// <summary>A picture. It needs a <see cref="StructureElement.Description"/>.</summary>
@@ -121,8 +121,6 @@ internal sealed class StructureElement
         if (IsEmpty) return;
         read.Add(Type);
         if (Type == StructureType.Figure) CheckDescription();
-        if (Type == StructureType.Link && !_items.Exists(i => i.Annotation is not null))
-            throw new InvalidOperationException("An element is called a link but leads nowhere. This is a bug in Folikon; please report it.");
         foreach (var item in _items) item.Child?.Check(read);
     }
 
@@ -176,7 +174,8 @@ internal sealed class StructureElement
         StructureType.Contents => "TOC",
         StructureType.ContentsItem => "TOCI",
         StructureType.Reference => "Reference",
-        StructureType.Link => "Link",
+        // The font may show nothing for a text, and then there is no area that anybody could click on.
+        StructureType.Link => IsEmpty || _items.Exists(i => i.Annotation is not null) ? "Link" : "Span",
         StructureType.Figure => "Figure",
         _ => $"H{HeadingOrder.LevelOf(Type)}",
     };

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Folikon.Core.Documents;
 
 namespace Folikon.Layout.Text;
@@ -21,6 +22,9 @@ internal sealed class ParagraphBlock : Block
 
     private ParagraphBlock(Shared shared, int start) => (_shared, _start) = (shared, start);
 
+    /// <summary>Set if something can lead here.</summary>
+    public Anchor? Anchor { get; init; }
+
     /// <summary>Set for paragraphs that introduce the next block. Headings always do.</summary>
     public bool KeepsWithNext { get; init; }
 
@@ -40,7 +44,7 @@ internal sealed class ParagraphBlock : Block
         if (fitting == lines.Count)
         {
             _shared.Finished(context);
-            return new(new ParagraphFragment(_shared, lines, space.Width), null);
+            return new(new ParagraphFragment(_shared, lines, space.Width, _start == 0 ? Anchor : null), null);
         }
 
         if (fitting == 0 && space.IsFresh)
@@ -52,7 +56,7 @@ internal sealed class ParagraphBlock : Block
             if (!space.IsFresh) return new(null, this);
             placed = Math.Max(1, placed);
         }
-        return new(new ParagraphFragment(_shared, lines.GetRange(0, placed), space.Width),
+        return new(new ParagraphFragment(_shared, lines.GetRange(0, placed), space.Width, _start == 0 ? Anchor : null),
             new ParagraphBlock(_shared, lines[placed].Start) { KeepsWithNext = KeepsWithNext, SpaceAfter = SpaceAfter });
     }
 
@@ -61,9 +65,10 @@ internal sealed class ParagraphBlock : Block
     /// <summary>What the parts of a paragraph on several pages have in common.</summary>
     internal sealed class Shared(IReadOnlyList<Inline> content, HorizontalAlignment alignment, int headingLevel, Wrapping wrapping, StructureType type)
     {
-        private const int MaxShortText = 40;
+        private const int MaxShortText = 40, MaxDescription = 1000;
 
         private readonly bool _dependsOnPage = content.Any(i => i is not TextInline), _showsPageCount = content.Any(i => i is PageCountInline);
+        private readonly Link?[] _links = FindLinks(content);
         private StructureElement[]? _elements;
         private LineBuilder? _builder;
         private List<TextLine>? _lines;
@@ -110,31 +115,87 @@ internal sealed class ParagraphBlock : Block
         {
             if (IsEmpty) return;
             var paragraph = parent.AddChild(headingLevel > 0 ? StructureType.Heading1 + headingLevel - 1 : type);
-            var languages = content.Select(i => IsSame(i.Style.Language, parent.EffectiveLanguage) ? null : i.Style.Language).ToList();
-            if (languages.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1)
+            if (!Array.Exists(_links, l => l is not null) && LanguagesOf(0, content.Count).Skip(1).FirstOrDefault() is null)
             {
-                paragraph.Language = languages[0];
-                _elements = [.. content.Select(_ => paragraph)];
+                _elements = new StructureElement[content.Count];
+                Use(paragraph, 0, content.Count);
                 return;
             }
-            // With several languages, each part gets an element. This also fixes the order in which they are read.
-            _elements = [.. languages.Select(language =>
+            // With several languages or links, each part gets an element. This also fixes the order in which they are read.
+            _elements = new StructureElement[content.Count];
+            for (var start = 0; start < content.Count;)
             {
-                var span = paragraph.AddChild(StructureType.Span);
-                span.Language = language;
-                return span;
-            })];
+                var (link, end) = (_links[start], start + 1);
+                while (link is not null && end < content.Count && _links[end] == link) end++;
+                var element = paragraph.AddChild(link is null ? StructureType.Span : StructureType.Link);
+                if (link is not null) link.Element = element;
+                if (LanguagesOf(start, end).Count() == 1) Use(element, start, end);
+                else for (var i = start; i < end; i++) Use(element.AddChild(StructureType.Span), i, i + 1);
+                start = end;
+            }
 
-            static bool IsSame(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
+            IEnumerable<string> LanguagesOf(int start, int end) => content.Skip(start).Take(end - start).Select(i => i.Style.Language).Distinct(StringComparer.OrdinalIgnoreCase);
+
+            void Use(StructureElement element, int start, int end)
+            {
+                var language = content[start].Style.Language;
+                if (!language.Equals(element.EffectiveLanguage, StringComparison.OrdinalIgnoreCase)) element.Language = language;
+                Array.Fill(_elements!, element, start, end - start);
+            }
         }
 
+        /// <summary>The element of a part, or null in headers and footers, which screen readers skip.</summary>
         public StructureElement? ElementOf(int piece) => _elements?[piece];
+
+        public Link? LinkOf(int piece) => _links[piece];
+
+        /// <summary>Parts without anything to see lead nowhere: an area that nobody sees would only be in the way.</summary>
+        private static Link?[] FindLinks(IReadOnlyList<Inline> content)
+        {
+            var links = new Link?[content.Count];
+            for (var start = 0; start < content.Count;)
+            {
+                var (link, end) = (content[start].Link, start + 1);
+                while (end < content.Count && content[end].Link == link) end++;
+                if (link is not null)
+                {
+                    var text = new StringBuilder();
+                    foreach (var part in content.Skip(start).Take(end - start)) text.Append(part is TextInline t ? t.Text : "#");
+                    // One space between words, however the text is written.
+                    var plain = string.Join(' ', text.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                    if (plain.Any(IsVisible))
+                    {
+                        if (plain.Length > MaxDescription) plain = plain[..MaxDescription] + "…";
+                        Array.Fill(links, new Link(link.Target, link.Description ?? plain), start, end - start);
+                    }
+                }
+                start = end;
+            }
+            return links;
+
+            static bool IsVisible(char c) => char.GetUnicodeCategory(c) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.SpaceSeparator);
+        }
+    }
+
+    /// <summary>Some parts of a paragraph that lead to the same place.</summary>
+    internal sealed class Link(LinkTarget target, string description)
+    {
+        public LinkTarget Target => target;
+        public string Description => description;
+        public StructureElement? Element { get; set; }
     }
 }
 
 /// <summary>Some lines of a paragraph.</summary>
-internal sealed class ParagraphFragment(ParagraphBlock.Shared paragraph, IReadOnlyList<TextLine> lines, double width) : Fragment
+/// <param name="paragraph">What they have in common with the other lines.</param>
+/// <param name="lines">The lines.</param>
+/// <param name="width">The width of the paragraph.</param>
+/// <param name="anchor">What the paragraph is as a place, if these are its first lines.</param>
+internal sealed class ParagraphFragment(ParagraphBlock.Shared paragraph, IReadOnlyList<TextLine> lines, double width, Anchor? anchor = null) : Fragment
 {
+    /// <summary>Where underlines are and how thick they are, as multiples of the text size.</summary>
+    private const double UnderlineDistance = 0.1, UnderlineThickness = 0.05;
+
     public IReadOnlyList<TextLine> Lines => lines;
 
     public override double Height { get; } = lines.Sum(l => l.Height);
@@ -143,16 +204,40 @@ internal sealed class ParagraphFragment(ParagraphBlock.Shared paragraph, IReadOn
 
     public override void Draw(PageCanvas page, double x, double y)
     {
+        if (lines.Count > 0 && anchor?.Destination is { } destination && paragraph.ElementOf(0) is not null) page.AddDestination(destination, y);
         foreach (var line in lines)
         {
-            var left = x + paragraph.Alignment.OffsetIn(width - line.VisibleWidth);
-            foreach (var segment in line.Segments)
-            {
-                if (paragraph.ElementOf(segment.Piece) is { } element)
-                    page.DrawText(element, left + segment.X, y + line.Baseline, segment.Style.Size, segment.Style.Color, segment.Run);
-                else page.DrawDecorationText(left + segment.X, y + line.Baseline, segment.Style.Size, segment.Style.Color, segment.Run);
-            }
+            DrawLine(page, line, x + paragraph.Alignment.OffsetIn(width - line.VisibleWidth), y);
             y += line.Height;
+        }
+    }
+
+    private void DrawLine(PageCanvas page, TextLine line, double left, double y)
+    {
+        ParagraphBlock.Link? link = null;
+        double linkStart = 0, linkEnd = 0;
+        foreach (var segment in line.Segments)
+        {
+            // Spaces at the end of a line belong to no link and have no underline.
+            var end = Math.Min(segment.X + segment.Width, line.VisibleWidth);
+            if (paragraph.LinkOf(segment.Piece) is var next && next != link)
+            {
+                FinishLink();
+                (link, linkStart) = (next, segment.X);
+            }
+            linkEnd = end;
+
+            var (style, baseline) = (segment.Style, y + line.Baseline);
+            if (paragraph.ElementOf(segment.Piece) is { } element) page.DrawText(element, left + segment.X, baseline, style.Size, style.Color, segment.Run);
+            else page.DrawDecorationText(left + segment.X, baseline, style.Size, style.Color, segment.Run);
+            if (link is not null && style.IsUnderlined && end > segment.X)
+                page.FillDecoration(left + segment.X, baseline + UnderlineDistance * style.Size, end - segment.X, UnderlineThickness * style.Size, style.Color);
+        }
+        FinishLink();
+
+        void FinishLink()
+        {
+            if (link?.Element is { } element && linkEnd > linkStart) page.AddLink(element, link.Target, link.Description, left + linkStart, y, linkEnd - linkStart, line.Height);
         }
     }
 }

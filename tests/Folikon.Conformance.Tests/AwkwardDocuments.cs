@@ -36,6 +36,15 @@ internal static class AwkwardDocuments
         ["images"] = WriteImages,
         ["languages"] = WriteLanguages,
         ["links-and-lists"] = WriteLinksAndLists,
+        ["links-in-text"] = s => Pdf.Create(doc =>
+        {
+            doc.Title("Links").Culture("en-GB").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero)).Footer(f => f.Paragraph("Not a link").Link("https://example.org/"));
+            doc.Heading("Links").Anchor("top").LinkTo("end");
+            doc.Table(t => t.Row(r => { r.Cell(c => c.Paragraph(p => p.Text("See ").Text(new string('x', 400)).Link("https://example.org/münchen", "Größe"))).RowHeader(); r.Cell("b"); }));
+            doc.Paragraph(p => p.Text("Zum ").Language("de").Link("mailto:a@example.org").Text("office").Link("mailto:a@example.org").Text(" ").Text("  ").LinkTo("top").Text("."));
+            doc.PageBreak();
+            doc.List(l => l.Item(i => i.Paragraph("Last").Anchor("end").LinkTo("top")));
+        }).Save(s),
         ["long-table"] = WriteLongTable,
         ["no-heading"] = s => Write(s, DefaultFonts.Regular, (StructureType.Paragraph, "Text")),
         ["row-headers"] = s => WriteBlock(s, 300, 200, new TableBlock([new ColumnWidth.Content(), new ColumnWidth.Share(1)], [],

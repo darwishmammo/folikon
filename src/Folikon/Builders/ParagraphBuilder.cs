@@ -39,6 +39,15 @@ public sealed class TextBuilder
     /// <param name="code">A language code such as "fr" or "fr-FR".</param>
     public TextBuilder Language(string code) => Change(c => c.SetLanguage(code));
 
+    /// <summary>Makes the last part a link to a website, an e-mail address or a telephone number.</summary>
+    /// <param name="address">An address that starts with "https:", "http:", "mailto:" or "tel:".</param>
+    /// <param name="description">What readers show and say about the link, if its text alone does not say enough, such as "more".</param>
+    public TextBuilder Link(string address, string? description = null) => Change(c => c.SetLink(address, description));
+
+    /// <summary>Makes the last part a link to another place in the document.</summary>
+    /// <param name="anchor">The name that <see cref="ParagraphBuilder.Anchor"/> gives to the place.</param>
+    public TextBuilder LinkTo(string anchor) => Change(c => c.SetLinkTo(anchor));
+
     /// <summary>Turns "Page {0} of {1}" into text, page number and number of pages.</summary>
     internal static TextBuilder ForPageNumbers(string format)
     {
@@ -61,12 +70,26 @@ public sealed class TextBuilder
         return builder;
     }
 
-    internal IReadOnlyList<Inline> Build(TextStyle style) => [.. _parts.Select(p => (Inline)(p.Kind switch
+    /// <summary>All of the text without its styles, on one line.</summary>
+    internal string PlainText => string.Join(' ', string.Concat(_parts.Select(p => p.Text)).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    internal IReadOnlyList<Inline> Build(BuildContext context, TextStyle style, TextChanges paragraph) => [.. _parts.Select(p =>
     {
-        Kind.PageNumber => new PageNumberInline(p.Changes.Apply(style)),
-        Kind.PageCount => new PageCountInline(p.Changes.Apply(style)),
-        _ => new TextInline(p.Text, p.Changes.Apply(style)),
-    }))];
+        var textStyle = p.Changes.Apply(style);
+        var link = context.Use(p.Changes.Link ?? paragraph.Link);
+        if (link is not null)
+        {
+            // The colour of the paragraph is not that of its links, unless all of it is a link.
+            var color = p.Changes.Color ?? (p.Changes.Link is null ? paragraph.Color : null) ?? context.Theme.Links;
+            textStyle = textStyle with { Color = color.Rgb, IsUnderlined = true };
+        }
+        return (Inline)(p.Kind switch
+        {
+            Kind.PageNumber => new PageNumberInline(textStyle) { Link = link },
+            Kind.PageCount => new PageCountInline(textStyle) { Link = link },
+            _ => new TextInline(p.Text, textStyle) { Link = link },
+        });
+    })];
 
     private TextBuilder Add(Kind kind, string? text)
     {
@@ -95,6 +118,7 @@ public sealed class ParagraphBuilder : IBlockSource
     private double? _spaceAfter;
     private bool _keepsWithNext;
     private Wrapping _wrapping;
+    private string? _anchor;
 
     internal ParagraphBuilder(TextBuilder text, int headingLevel) => (_text, _headingLevel) = (text, headingLevel);
 
@@ -115,6 +139,19 @@ public sealed class ParagraphBuilder : IBlockSource
     /// <summary>Says that the paragraph is in another language, so that screen readers use the right voice.</summary>
     /// <param name="code">A language code such as "fr" or "fr-FR".</param>
     public ParagraphBuilder Language(string code) => Change(() => _changes.SetLanguage(code));
+
+    /// <summary>Makes all of it a link to a website, an e-mail address or a telephone number.</summary>
+    /// <param name="address">An address that starts with "https:", "http:", "mailto:" or "tel:".</param>
+    /// <param name="description">What readers show and say about the link, if its text alone does not say enough, such as "more".</param>
+    public ParagraphBuilder Link(string address, string? description = null) => Change(() => _changes.SetLink(address, description));
+
+    /// <summary>Makes all of it a link to another place in the document.</summary>
+    /// <param name="anchor">The name that <see cref="Anchor"/> gives to the place.</param>
+    public ParagraphBuilder LinkTo(string anchor) => Change(() => _changes.SetLinkTo(anchor));
+
+    /// <summary>Gives this place a name, so that links can lead here. Nobody sees the name.</summary>
+    /// <param name="name">A name that no other place in the document has, such as "appendix".</param>
+    public ParagraphBuilder Anchor(string name) => Change(() => _anchor = TextChanges.CheckAnchor(name, nameof(name)));
 
     /// <summary>Starts all lines on the left. This is the default.</summary>
     public ParagraphBuilder AlignLeft() => Change(() => _alignment = HorizontalAlignment.Left);
@@ -144,7 +181,16 @@ public sealed class ParagraphBuilder : IBlockSource
             style = style with { Size = heading.Size * unit, Bold = true, Color = _headingLevel == 1 ? context.Theme.Accent.Rgb : style.Color };
             (before, after) = (heading.Before * unit, heading.After * unit);
         }
-        return new ParagraphBlock(_text.Build(_changes.Apply(style)), _alignment, _headingLevel, _wrapping) { SpaceBefore = before, SpaceAfter = _spaceAfter ?? after, KeepsWithNext = _keepsWithNext };
+        Anchor? anchor = null;
+        if (context.Anchors is not null && (_anchor is not null || _headingLevel > 0))
+        {
+            anchor = new(_anchor, _text.PlainText, _headingLevel);
+            context.Anchors.Add(anchor, _anchor, isEmpty: anchor.Text.Length == 0);
+        }
+        return new ParagraphBlock(_text.Build(context, _changes.Apply(style), _changes), _alignment, _headingLevel, _wrapping)
+        {
+            SpaceBefore = before, SpaceAfter = _spaceAfter ?? after, KeepsWithNext = _keepsWithNext, Anchor = anchor,
+        };
     }
 
     private ParagraphBuilder Change(Action change)

@@ -23,7 +23,7 @@ internal sealed class FontFamily(FontFace regular, FontFace? bold = null, FontFa
 /// <summary>How text looks. Sizes are in points.</summary>
 /// <param name="Language">A BCP 47 code, which decides about letter forms and the voice of screen readers.</param>
 /// <param name="LineHeight">The distance from one line to the next, as a multiple of the size.</param>
-internal sealed record TextStyle(FontFamily Font, double Size, RgbColor Color, string Language, bool Bold = false, bool Italic = false, double LineHeight = 1.4)
+internal sealed record TextStyle(FontFamily Font, double Size, RgbColor Color, string Language, bool Bold = false, bool Italic = false, double LineHeight = 1.4, bool IsUnderlined = false)
 {
     /// <summary>
     /// The room above and below the baseline. As in CSS, what the line height adds to the font's own height
@@ -38,9 +38,17 @@ internal sealed record TextStyle(FontFamily Font, double Size, RgbColor Color, s
     }
 }
 
+/// <summary>Where a part of a paragraph leads.</summary>
+/// <param name="Target">The place or address.</param>
+/// <param name="Description">What readers show and say about it, or null if the text says enough.</param>
+internal sealed record InlineLink(LinkTarget Target, string? Description);
+
 /// <summary>Part of a paragraph in one style.</summary>
 internal abstract record Inline(TextStyle Style)
 {
+    /// <summary>Parts next to each other with the same link are one link.</summary>
+    public InlineLink? Link { get; init; }
+
     public abstract string TextFor(LayoutContext context);
 }
 

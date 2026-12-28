@@ -45,16 +45,17 @@ public sealed class ListBuilder : IBlockSource
 
     /// <summary>Adds an item with one paragraph.</summary>
     /// <param name="text">The text. If it is null, only the label appears.</param>
-    public void Item(string? text) => Item(i => i.Paragraph(text));
+    public ListBuilder Item(string? text) => Item(i => i.Paragraph(text));
 
     /// <summary>Adds an item that can contain anything, such as paragraphs and other lists.</summary>
     /// <param name="content">Adds the content of the item.</param>
-    public void Item(Action<ContainerBuilder> content)
+    public ListBuilder Item(Action<ContainerBuilder> content)
     {
         ArgumentNullException.ThrowIfNull(content);
         var item = new ContainerBuilder(_settings, "a list");
         content(item);
         _items.Add(item);
+        return this;
     }
 
     /// <summary>Sets what stands before the items.</summary>

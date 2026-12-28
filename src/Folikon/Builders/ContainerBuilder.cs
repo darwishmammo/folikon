@@ -67,23 +67,24 @@ public class ContainerBuilder
 
     /// <summary>
     /// Adds a table of contents with all headings that follow, their pages, and links to them. Headings before it, such as
-    /// "Contents", are not listed.
+    /// "Contents", are not listed. At the end of a document, where no heading follows, it lists all headings before it
+    /// instead, except for one directly above it, which is its title.
     /// </summary>
     /// <param name="levels">How many levels of headings are listed, from 1 to 6.</param>
     public ContentsBuilder TableOfContents(int levels = 3)
     {
         if (levels is < 1 or > 6) throw new DocumentException($"A table of contents cannot have {levels} levels. Use 1 to 6.");
-        return Add(new ContentsBuilder(levels));
+        return Add(new ContentsBuilder(levels, hasTitle: _content is [.., ParagraphBuilder { IsHeading: true }]));
     }
 
     /// <summary>Adds columns side by side.</summary>
     /// <param name="columns">Adds the columns from left to right.</param>
-    public void Row(Action<RowBuilder> columns)
+    public RowBuilder Row(Action<RowBuilder> columns)
     {
         ArgumentNullException.ThrowIfNull(columns);
         var row = new RowBuilder(Settings);
         columns(row);
-        Add(row);
+        return Add(row);
     }
 
     /// <summary>Adds a box, which can have a background, a border and padding.</summary>
@@ -118,23 +119,23 @@ public class ContainerBuilder
     /// <param name="rows">The items. They are read once, right away.</param>
     /// <param name="columns">Adds the columns, and totals if there are any.</param>
     /// <typeparam name="T">The type of the items.</typeparam>
-    public void Table<T>(IEnumerable<T> rows, Action<TableBuilder<T>> columns)
+    public TableBuilder<T> Table<T>(IEnumerable<T> rows, Action<TableBuilder<T>> columns)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(columns);
         var table = new TableBuilder<T>([.. rows]);
         columns(table);
-        Add(table);
+        return Add(table);
     }
 
     /// <summary>Adds a table whose cells are written one by one. They can span columns and rows and contain anything.</summary>
     /// <param name="table">Adds columns and rows.</param>
-    public void Table(Action<FreeTableBuilder> table)
+    public FreeTableBuilder Table(Action<FreeTableBuilder> table)
     {
         ArgumentNullException.ThrowIfNull(table);
         var builder = new FreeTableBuilder(Settings);
         table(builder);
-        Add(builder);
+        return Add(builder);
     }
 
     /// <summary>Adds a thin horizontal line.</summary>

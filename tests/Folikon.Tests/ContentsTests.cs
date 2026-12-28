@@ -45,6 +45,26 @@ public class ContentsTests
         Assert.All(bold.Pdf.GetPage(1).Letters.Where(l => l.Value != "." && l.Value != " "), l => Assert.Contains("Bold", l.FontName));
     }
 
+    /// <summary>French books and reports often have them there.</summary>
+    [Fact]
+    public void Contents_at_the_end_list_everything_before()
+    {
+        using var pdf = Create(doc =>
+        {
+            doc.Heading("Introduction");
+            doc.PageBreak();
+            doc.Heading("Régions");
+            doc.Heading("Sud", 2);
+            doc.PageBreak();
+            doc.Heading("Table des matières");
+            doc.TableOfContents();
+        });
+        Assert.Equal(["Introduction1", "Régions2", "Sud2"], Tag.Read(pdf).OfType("TOCI").Select(t => t.AllText));
+        // Without a title of their own, every heading before them is listed.
+        using var untitled = Create(doc => { doc.Heading("Un"); doc.Paragraph("Texte"); doc.TableOfContents(); });
+        Assert.Equal(["Un1"], Tag.Read(untitled).OfType("TOCI").Select(t => t.AllText));
+    }
+
     [Fact]
     public void Contents_can_be_in_a_column()
     {
@@ -60,6 +80,7 @@ public class ContentsTests
     public void Mistakes_are_named()
     {
         Assert.Contains("doc.Heading", Assert.Throws<DocumentException>(() => Create(doc => { doc.Heading("Contents"); doc.TableOfContents(); })).Message);
+        Assert.Contains("doc.Heading", Assert.Throws<DocumentException>(() => Create(doc => { doc.Heading("a"); doc.TableOfContents(levels: 1); doc.Heading("b", 2); })).Message);
         Assert.All([0, 7], l => Assert.Contains($"{l}", Assert.Throws<DocumentException>(() => Create(doc => doc.TableOfContents(l))).Message));
         Assert.Contains("header", Assert.Throws<DocumentException>(() => Create(doc => { doc.Header(h => h.TableOfContents()); doc.Heading("a"); })).Message);
     }

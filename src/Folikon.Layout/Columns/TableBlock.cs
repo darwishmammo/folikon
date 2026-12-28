@@ -214,6 +214,8 @@ internal sealed class TableBlock : Block
     {
         public override double Height => height;
 
+        public override double? FirstBaseline => parts.Count > 0 ? parts[0].Rows.FirstBaseline : null;
+
         public override IEnumerable<Fragment> Parts => parts.Where(p => !(isContinued && p.Section == Section.Header)).SelectMany(p => p.Rows.Contents);
 
         public override void Draw(PageCanvas page, double x, double y)

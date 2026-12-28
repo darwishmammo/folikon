@@ -7,10 +7,13 @@ namespace Folikon;
 public sealed class ContentsBuilder : IBlockSource
 {
     private readonly int _levels;
+    private readonly bool _hasTitle;
     private bool _hasDots = true;
     private bool? _isFirstLevelBold;
 
-    internal ContentsBuilder(int levels) => _levels = levels;
+    /// <param name="levels">How many levels are listed.</param>
+    /// <param name="hasTitle">True if a heading is directly above.</param>
+    internal ContentsBuilder(int levels, bool hasTitle) => (_levels, _hasTitle) = (levels, hasTitle);
 
     /// <summary>Sets whether dots lead from the titles to the page numbers. Without this, they do.</summary>
     /// <param name="show">False for no dots.</param>
@@ -33,7 +36,7 @@ public sealed class ContentsBuilder : IBlockSource
         if (context.Anchors is not { } anchors)
             throw new DocumentException("There cannot be a table of contents in a header or footer, because screen readers skip them. Put it into the document.");
         var (style, theme) = (context.Style, context.Theme);
-        return new ContentsBlock(anchors.Headings, anchors.AddContents(), new()
+        return new ContentsBlock(anchors.Headings, anchors.AddContents(), _hasTitle, new()
         {
             Levels = _levels,
             Text = style,

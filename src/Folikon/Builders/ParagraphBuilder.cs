@@ -122,6 +122,9 @@ public sealed class ParagraphBuilder : IBlockSource
 
     internal ParagraphBuilder(TextBuilder text, int headingLevel) => (_text, _headingLevel) = (text, headingLevel);
 
+    /// <summary>True for headings that have a text.</summary>
+    internal bool IsHeading => _headingLevel > 0 && _text.PlainText.Length > 0;
+
     /// <summary>Makes all of it bold.</summary>
     public ParagraphBuilder Bold() => Change(() => _changes.Bold = true);
 

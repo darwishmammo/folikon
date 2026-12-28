@@ -31,9 +31,10 @@ internal sealed record ContentsStyle
 /// so every number gets the same room: then it does not matter for the layout what the numbers are.
 /// </summary>
 /// <param name="headings">All headings of the document. The list may still grow until the document is laid out.</param>
-/// <param name="first">The first heading after the contents.</param>
+/// <param name="first">The first heading after the contents. If there is none, those before it are listed.</param>
+/// <param name="hasTitle">True if the last heading before the contents is their title, which is not listed.</param>
 /// <param name="style">How it looks.</param>
-internal sealed class ContentsBlock(IReadOnlyList<Anchor> headings, int first, ContentsStyle style) : Block
+internal sealed class ContentsBlock(IReadOnlyList<Anchor> headings, int first, bool hasTitle, ContentsStyle style) : Block
 {
     private StackBlock? _entries;
 
@@ -53,10 +54,11 @@ internal sealed class ContentsBlock(IReadOnlyList<Anchor> headings, int first, C
 
     private StackBlock CreateEntries()
     {
-        var listed = headings.Skip(first).Where(h => h.HeadingLevel <= style.Levels).ToList();
+        var isAtEnd = headings.Count == first;
+        var listed = (isAtEnd ? headings.Take(hasTitle ? first - 1 : first) : headings.Skip(first)).Where(h => h.HeadingLevel <= style.Levels).ToList();
         if (listed.Count == 0)
         {
-            throw new DocumentException($"The table of contents is empty, because no heading of level 1{(style.Levels > 1 ? $" to {style.Levels}" : "")} comes after it. Add some, for example doc.Heading(\"Summary\"), or leave the contents out.");
+            throw new DocumentException($"The table of contents is empty, because {(isAtEnd ? "the document has no other heading" : "no heading")} of level 1{(style.Levels > 1 ? $" to {style.Levels}" : "")}{(isAtEnd ? "" : " comes after it")}. Add some, for example doc.Heading(\"Summary\"), or leave the contents out.");
         }
         var outermost = listed.Min(h => h.HeadingLevel);
         var hasLevels = listed.Exists(h => h.HeadingLevel > outermost);

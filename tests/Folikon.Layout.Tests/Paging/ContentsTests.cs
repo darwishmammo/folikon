@@ -180,7 +180,7 @@ public class ContentsTests
         return numbers.SequenceEqual(pages) ? null : $"The contents say {string.Join(" ", numbers)}, but the headings are on {string.Join(" ", pages)}.";
     }
 
-    private static ContentsBlock Contents(IReadOnlyList<Anchor> headings, int levels = 3) => new(headings, 0, new() { Levels = levels, Text = Style, Dots = Style, Spacing = 3, GroupSpacing = 8 });
+    private static ContentsBlock Contents(IReadOnlyList<Anchor> headings, int levels = 3) => new(headings, 0, hasTitle: false, new() { Levels = levels, Text = Style, Dots = Style, Spacing = 3, GroupSpacing = 8 });
 
     private static PdfInspector Create(int headings, Func<int, string> titleOf, int linesBelow, PageTemplate? template = null, Func<int, int>? levelOf = null, int levels = 3)
     {

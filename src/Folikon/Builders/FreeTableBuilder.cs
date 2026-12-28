@@ -16,27 +16,28 @@ public sealed class FreeTableBuilder : IBlockSource
 
     /// <summary>Sets the width of all columns. Without it, they follow their content.</summary>
     /// <param name="sizes">The sizes from left to right.</param>
-    public void Columns(params ColumnSize[] sizes)
+    public FreeTableBuilder Columns(params ColumnSize[] sizes)
     {
         ArgumentNullException.ThrowIfNull(sizes);
         _columns = [.. sizes];
+        return this;
     }
 
     /// <summary>Adds a row to the header, which is repeated on every page. A table needs a header, or a header cell in each row.</summary>
     /// <param name="cells">Adds the cells from left to right.</param>
-    public void HeaderRow(Action<FreeRowBuilder> cells) => Add(_header, cells, HeaderScope.Column, isBold: true);
+    public FreeRowBuilder HeaderRow(Action<FreeRowBuilder> cells) => Add(_header, cells, HeaderScope.Column, isBold: true);
 
     /// <summary>Adds a row.</summary>
     /// <param name="cells">Adds the cells from left to right, except where a cell from above reaches into the row.</param>
-    public void Row(Action<FreeRowBuilder> cells) => Add(_body, cells, null, isBold: false);
+    public FreeRowBuilder Row(Action<FreeRowBuilder> cells) => Add(_body, cells, null, isBold: false);
 
     /// <summary>Adds a row like <see cref="TotalRow"/>, but not in bold, such as the net amount.</summary>
     /// <param name="cells">Adds the cells from left to right.</param>
-    public void SubtotalRow(Action<FreeRowBuilder> cells) => Add(_totals, cells, null, isBold: false);
+    public FreeRowBuilder SubtotalRow(Action<FreeRowBuilder> cells) => Add(_totals, cells, null, isBold: false);
 
     /// <summary>Adds a row below all others in bold. Its first cell is its header.</summary>
     /// <param name="cells">Adds the cells from left to right.</param>
-    public void TotalRow(Action<FreeRowBuilder> cells) => Add(_totals, cells, null, isBold: true);
+    public FreeRowBuilder TotalRow(Action<FreeRowBuilder> cells) => Add(_totals, cells, null, isBold: true);
 
     Block IBlockSource.Build(BuildContext context)
     {
@@ -64,12 +65,13 @@ public sealed class FreeTableBuilder : IBlockSource
         };
     }
 
-    private void Add(List<FreeRowBuilder> rows, Action<FreeRowBuilder> cells, HeaderScope? header, bool isBold)
+    private FreeRowBuilder Add(List<FreeRowBuilder> rows, Action<FreeRowBuilder> cells, HeaderScope? header, bool isBold)
     {
         ArgumentNullException.ThrowIfNull(cells);
         var row = new FreeRowBuilder(_settings, header, isBold);
         cells(row);
         rows.Add(row);
+        return row;
     }
 }
 

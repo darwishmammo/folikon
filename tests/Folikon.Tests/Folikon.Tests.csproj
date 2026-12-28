@@ -7,6 +7,7 @@
     <!-- Only the public API: these tests see what a user of the package sees. -->
     <ProjectReference Include="../../src/Folikon/Folikon.csproj" />
     <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
+    <ProjectReference Include="../../src/Folikon.EInvoice/Folikon.EInvoice.csproj" />
     <Compile Include="../Folikon.Core.Tests/PdfInspector.cs;../Folikon.Core.Tests/Limits.cs;../Folikon.Core.Tests/Images/TestImages.cs" LinkBase="Shared" />
     <Compile Include="../Folikon.Core.Tests/Tag.cs" LinkBase="Shared" />
     <Using Include="Xunit" />

@@ -22,6 +22,27 @@ public class ListTests
         Assert.Equal(["•a", "1.b", "–c"], Lines(doc => doc.List(l => l.Item(i => { i.Paragraph("a"); i.Box(b => b.NumberedList(m => m.Item(j => { j.Paragraph("b"); j.List(n => n.Item("c")); }))); }))));
     }
 
+    /// <summary>Also if an item does not begin with a paragraph.</summary>
+    [Fact]
+    public void The_first_line_is_level_with_the_dot()
+    {
+        var image = ImageSource.FromBytes("<svg viewBox='0 0 30 30' xmlns='http://www.w3.org/2000/svg'><rect width='30' height='30' fill='red'/></svg>"u8.ToArray());
+        using var pdf = DocumentTests.Create(doc => doc.List(l => l
+            .Item(i => i.Table(t => t.HeaderRow(r => r.Cell("Table"))))
+            .Item(i => i.Table([1], t => t.Column("Typed", x => x)))
+            .Item(i => i.Box(b => b.Paragraph("Box")).Padding(9.Pt).Border())
+            .Item(i => i.Row(r => { r.Item(c => c.Paragraph("Row")); r.Item(c => c.Paragraph("2")); }))
+            .Item(i => i.Image(image, "a"))));
+        var letters = pdf.Pdf.GetPage(1).Letters;
+        var dots = letters.Where(l => l.Value == "•").Select(l => l.StartBaseLine.Y).ToList();
+        Assert.Equal(5, dots.Count);
+        foreach (var (text, dot) in new[] { "T", "T", "B", "R" }.Zip(dots))
+            Assert.Contains(letters, l => l.Value == text && Math.Abs(l.StartBaseLine.Y - dot) < 0.01);
+        // An image has no line of text, so it begins where the line with the dot begins.
+        var picture = pdf.Pdf.GetPage(1).Paths[^1].GetBoundingRectangle()!.Value;
+        Assert.InRange(picture.Top - dots[4], 8, 14);
+    }
+
     [Fact]
     public void Labels_can_be_chosen()
     {

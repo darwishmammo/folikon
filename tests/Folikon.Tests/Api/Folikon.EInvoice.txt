@@ -1,0 +1,233 @@
+sealed record Folikon.EInvoice.Address
+    new(string Line1, string PostalCode, string City, string Country)
+    string City { get; init; }
+    string Country { get; init; }
+    string Line1 { get; init; }
+    string PostalCode { get; init; }
+    string? Line2 { get; init; }
+    string? Line3 { get; init; }
+    string? Region { get; init; }
+    void Deconstruct(out string Line1, out string PostalCode, out string City, out string Country)
+sealed record Folikon.EInvoice.Adjustment
+    Vat? Vat { get; }
+    decimal? Amount { get; }
+    decimal? Fraction { get; }
+    static Adjustment Fixed(decimal amount, string reason, Vat? vat = default)
+    static Adjustment Percent(decimal fraction, string reason, Vat? vat = default)
+    string Reason { get; }
+sealed record Folikon.EInvoice.AdjustmentAmount
+    Vat Vat { get; }
+    decimal Amount { get; }
+    decimal Base { get; }
+    decimal? Fraction { get; }
+    string Reason { get; }
+sealed record Folikon.EInvoice.Buyer : Party
+    new()
+sealed record Folikon.EInvoice.CompanyId
+    new(string Value, string? Scheme = default)
+    static CompanyId Siren(string value)
+    string Value { get; init; }
+    string? Scheme { get; init; }
+    void Deconstruct(out string Value, out string? Scheme)
+sealed record Folikon.EInvoice.DeliveryPlace
+    Address Address { get; init; }
+    new(Address Address)
+    string? Name { get; init; }
+    void Deconstruct(out Address Address)
+sealed record Folikon.EInvoice.EarlyPayment
+    DateOnly Until { get; init; }
+    decimal Discount { get; init; }
+    new(DateOnly Until, decimal Discount)
+    void Deconstruct(out DateOnly Until, out decimal Discount)
+sealed record Folikon.EInvoice.ElectronicAddress
+    new(string Value, string Scheme)
+    static ElectronicAddress Email(string address)
+    static ElectronicAddress French(string address)
+    string Scheme { get; init; }
+    string Value { get; init; }
+    void Deconstruct(out string Value, out string Scheme)
+sealed record Folikon.EInvoice.FrenchDetails
+    DateOnly? PaidOn { get; init; }
+    FrenchSale Sale { get; required init; }
+    new()
+    string LatePaymentPenalties { get; required init; }
+    string RecoveryCosts { get; init; }
+    string? EarlyPayment { get; init; }
+    string? Framework { get; init; }
+enum Folikon.EInvoice.FrenchSale
+    Goods = 0
+    Services = 1
+    Mixed = 2
+sealed record Folikon.EInvoice.Invoice
+    Buyer Buyer { get; required init; }
+    DateOnly Date { get; required init; }
+    DateOnly? DeliveryDate { get; init; }
+    DeliveryPlace? DeliveryPlace { get; init; }
+    FrenchDetails? France { get; init; }
+    IReadOnlyList<Adjustment> Charges { get; init; }
+    IReadOnlyList<Adjustment> Discounts { get; init; }
+    IReadOnlyList<InvoiceLine> Lines { get; required init; }
+    IReadOnlyList<InvoiceNote> Notes { get; init; }
+    IReadOnlyList<InvoiceProblem> Check()
+    IReadOnlyList<PrecedingInvoice> PrecedingInvoices { get; init; }
+    InvoiceKind Kind { get; init; }
+    InvoiceTotals GetTotals()
+    Payment? Payment { get; init; }
+    PdfDocument ToPdf(InvoiceDesign? design = default)
+    Period? Period { get; init; }
+    References References { get; init; }
+    Seller Seller { get; required init; }
+    Task SavePdfAsync(Stream stream, InvoiceDesign? design = default, CancellationToken cancellationToken = default)
+    Task SavePdfAsync(string path, InvoiceDesign? design = default, CancellationToken cancellationToken = default)
+    byte[] ToXml()
+    decimal Prepaid { get; init; }
+    new()
+    string Culture { get; required init; }
+    string Currency { get; init; }
+    string Number { get; required init; }
+    void SavePdf(Stream stream, InvoiceDesign? design = default)
+    void SavePdf(string path, InvoiceDesign? design = default)
+sealed record Folikon.EInvoice.InvoiceDesign
+    AttachmentRelationship Relationship { get; init; }
+    Color Accent { get; init; }
+    DateTimeOffset? Created { get; init; }
+    FontFamily Font { get; init; }
+    IReadOnlyList<FontFamily> Fallbacks { get; init; }
+    ImageSource? Logo { get; init; }
+    bool ReplacesMissingCharacters { get; init; }
+    new()
+    string? Website { get; init; }
+static class Folikon.EInvoice.InvoiceDocumentExtensions
+    static DocumentBuilder AttachInvoice(DocumentBuilder doc, Invoice invoice, AttachmentRelationship relationship = Alternative)
+    static DocumentBuilder AttachInvoiceXml(DocumentBuilder doc, byte[] xml, AttachmentRelationship? relationship = default)
+sealed class Folikon.EInvoice.InvoiceException : FolikonException
+    IReadOnlyList<InvoiceProblem> Problems { get; }
+enum Folikon.EInvoice.InvoiceKind
+    Invoice = 0
+    CreditNote = 1
+sealed record Folikon.EInvoice.InvoiceLine
+    IReadOnlyList<Adjustment> Charges { get; init; }
+    IReadOnlyList<Adjustment> Discounts { get; init; }
+    Period? Period { get; init; }
+    Unit Unit { get; init; }
+    Vat Vat { get; init; }
+    decimal PriceQuantity { get; init; }
+    decimal Quantity { get; init; }
+    decimal UnitPrice { get; init; }
+    new(string name, decimal quantity, Unit unit, decimal unitPrice, Vat vat)
+    string Name { get; init; }
+    string? ArticleNumber { get; init; }
+    string? BuyerArticleNumber { get; init; }
+    string? Description { get; init; }
+    string? Gtin { get; init; }
+    string? Note { get; init; }
+    string? OrderLine { get; init; }
+sealed record Folikon.EInvoice.InvoiceNote
+    new(string Text, string? Subject = default)
+    string Text { get; init; }
+    string? Subject { get; init; }
+    void Deconstruct(out string Text, out string? Subject)
+sealed record Folikon.EInvoice.InvoiceProblem
+    bool IsWarning { get; }
+    string Code { get; }
+    string Message { get; }
+sealed record Folikon.EInvoice.InvoiceTotals
+    IReadOnlyList<AdjustmentAmount> Charges { get; required init; }
+    IReadOnlyList<AdjustmentAmount> Discounts { get; required init; }
+    IReadOnlyList<LineAmounts> Lines { get; required init; }
+    IReadOnlyList<VatAmount> VatAmounts { get; required init; }
+    decimal ChargeTotal { get; required init; }
+    decimal DiscountTotal { get; required init; }
+    decimal Due { get; }
+    decimal Gross { get; }
+    decimal LineTotal { get; required init; }
+    decimal Net { get; }
+    decimal Prepaid { get; required init; }
+    decimal Vat { get; }
+sealed record Folikon.EInvoice.LineAmounts
+    IReadOnlyList<AdjustmentAmount> Charges { get; }
+    IReadOnlyList<AdjustmentAmount> Discounts { get; }
+    InvoiceLine Line { get; }
+    decimal Base { get; }
+    decimal Net { get; }
+    string Id { get; }
+abstract record Folikon.EInvoice.Party
+    Address Address { get; required init; }
+    CompanyId? CompanyId { get; init; }
+    ElectronicAddress? ElectronicAddress { get; init; }
+    string Name { get; required init; }
+    string? ContactName { get; init; }
+    string? Email { get; init; }
+    string? Number { get; init; }
+    string? Phone { get; init; }
+    string? VatId { get; init; }
+sealed record Folikon.EInvoice.Payment
+    DateOnly? DueDate { get; init; }
+    IReadOnlyList<EarlyPayment> EarlyPayments { get; init; }
+    new()
+    string? AccountName { get; init; }
+    string? Bic { get; init; }
+    string? Iban { get; init; }
+    string? Reference { get; init; }
+    string? Terms { get; init; }
+sealed record Folikon.EInvoice.Period
+    DateOnly? From { get; init; }
+    DateOnly? To { get; init; }
+    new(DateOnly? From, DateOnly? To)
+    void Deconstruct(out DateOnly? From, out DateOnly? To)
+sealed record Folikon.EInvoice.PrecedingInvoice
+    DateOnly? Date { get; init; }
+    new(string Number, DateOnly? Date = default)
+    string Number { get; init; }
+    void Deconstruct(out string Number, out DateOnly? Date)
+sealed record Folikon.EInvoice.References
+    new()
+    string? Buyer { get; init; }
+    string? Contract { get; init; }
+    string? DeliveryNote { get; init; }
+    string? Order { get; init; }
+    string? Project { get; init; }
+    string? SalesOrder { get; init; }
+sealed record Folikon.EInvoice.Seller : Party
+    new()
+    string? LegalInformation { get; init; }
+    string? TaxNumber { get; init; }
+sealed record Folikon.EInvoice.Unit
+    static Unit CubicMetre { get; }
+    static Unit Day { get; }
+    static Unit Gram { get; }
+    static Unit Hour { get; }
+    static Unit Kilogram { get; }
+    static Unit Kilometre { get; }
+    static Unit KilowattHour { get; }
+    static Unit Litre { get; }
+    static Unit LumpSum { get; }
+    static Unit Metre { get; }
+    static Unit Minute { get; }
+    static Unit Month { get; }
+    static Unit Other(string code, string label)
+    static Unit Pack { get; }
+    static Unit Pair { get; }
+    static Unit Piece { get; }
+    static Unit Set { get; }
+    static Unit SquareMetre { get; }
+    static Unit Tonne { get; }
+    static Unit Week { get; }
+    static Unit Year { get; }
+    string Code { get; }
+sealed record Folikon.EInvoice.Vat
+    decimal Rate { get; }
+    static Vat Exempt(string reason, string? code = default)
+    static Vat Export { get; }
+    static Vat IntraEuSupply { get; }
+    static Vat OutsideScope(string reason, string? code = default)
+    static Vat ReverseCharge { get; }
+    static Vat Standard(decimal rate)
+    static Vat Zero { get; }
+    string Category { get; }
+    string? Reason { get; }
+    string? ReasonCode { get; }
+sealed record Folikon.EInvoice.VatAmount
+    Vat Vat { get; }
+    decimal Amount { get; }
+    decimal Base { get; }

@@ -109,12 +109,13 @@ public sealed class DocumentBuilder : ContainerBuilder
     /// </summary>
     /// <param name="content">Sets the pages and adds the content.</param>
     /// <example><code>doc.Section(s => { s.Page(PageSize.A4.Landscape()); s.Heading("Appendix"); });</code></example>
-    public void Section(Action<SectionBuilder> content)
+    public SectionBuilder Section(Action<SectionBuilder> content)
     {
         ArgumentNullException.ThrowIfNull(content);
         var section = new SectionBuilder(Settings);
         content(section);
         Add(new SectionPlace(section));
+        return section;
     }
 
     /// <summary>
@@ -148,11 +149,13 @@ public sealed class DocumentBuilder : ContainerBuilder
     }
 
     /// <summary>Adds a warning to <see cref="PdfDocument.Warnings"/>. This is for libraries that build on Folikon and find something that is not quite right.</summary>
-    /// <param name="warning">The warning.</param>
-    public DocumentBuilder Warn(Diagnostic warning)
+    /// <param name="code">A code that programs can check for. Codes that begin with FOL belong to Folikon.</param>
+    /// <param name="message">What is not right, where, and how to fix it.</param>
+    public DocumentBuilder Warn(string code, string message)
     {
-        ArgumentNullException.ThrowIfNull(warning);
-        return Set(s => s.Warnings.Add(warning));
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        return Set(s => s.Warnings.Add(new(code, message)));
     }
 
     /// <summary>Leaves out the bookmarks, which readers show next to the pages. Without this, all headings are bookmarks if there are at least two.</summary>

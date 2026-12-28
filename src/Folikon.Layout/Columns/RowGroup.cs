@@ -225,6 +225,9 @@ internal sealed class LaidOutRows(LaidOutCell[] cells, double[] rowHeights, Edge
     public double Height { get; } = rowHeights.Sum();
     public double Width { get; } = cells.Max(c => c.X + c.Width);
 
+    /// <summary>How far the first line of the first cell stands below the top.</summary>
+    public double? FirstBaseline => cells[0].Content.FirstBaseline + OffsetOf(cells[0]);
+
     public IEnumerable<Fragment> Contents => cells.Select(c => c.Content);
 
     public Fragment ContentOf(int cell) => cells[cell].Content;
@@ -250,12 +253,11 @@ internal sealed class LaidOutRows(LaidOutCell[] cells, double[] rowHeights, Edge
             }
             areas.Finish();
         }
-        foreach (var cell in cells)
-        {
-            var free = cell.Height - padding.Vertical - cell.Content.Height;
-            cell.Content.Draw(page, x + cell.X + padding.Left, y + cell.Y + padding.Top + cell.Cell.Alignment.OffsetIn(Math.Max(0, free)));
-        }
+        foreach (var cell in cells) cell.Content.Draw(page, x + cell.X + padding.Left, y + cell.Y + OffsetOf(cell));
     }
+
+    /// <summary>The distance between the top of a cell and its content.</summary>
+    private double OffsetOf(LaidOutCell cell) => padding.Top + cell.Cell.Alignment.OffsetIn(Math.Max(0, cell.Height - padding.Vertical - cell.Content.Height));
 
     /// <summary>True if the lower edges already come from top to bottom and from left to right, as in a single row.</summary>
     private bool IsInOrder()

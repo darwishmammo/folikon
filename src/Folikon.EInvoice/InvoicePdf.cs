@@ -22,7 +22,7 @@ public static class InvoiceDocumentExtensions
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(invoice);
-        foreach (var warning in invoice.Verify()) doc.Warn(new Diagnostic(warning.Code, warning.Message));
+        foreach (var warning in invoice.Verify()) doc.Warn(warning.Code, warning.Message);
         return Attach(doc, CiiWriter.Write(invoice), InvoiceProfile.En16931, relationship, invoice.Seller.Address.Country);
     }
 

@@ -1,0 +1,284 @@
+sealed class Folikon.Attachment
+    AttachmentRelationship Relationship { get; init; }
+    new(string name, byte[] content, string mediaType, string description)
+    static Attachment FromFile(string path, string mediaType, string description)
+    string Name { get; }
+enum Folikon.AttachmentRelationship
+    Unspecified = 0
+    Source = 1
+    Data = 2
+    Alternative = 3
+    Supplement = 4
+sealed class Folikon.BoxBuilder
+    BoxBuilder AlignCenter()
+    BoxBuilder AlignRight()
+    BoxBuilder Background(Color color)
+    BoxBuilder Border()
+    BoxBuilder Border(Length thickness, Color color)
+    BoxBuilder Padding(Length all)
+    BoxBuilder Padding(Length vertical, Length horizontal)
+    BoxBuilder Width(Length width)
+struct Folikon.Color
+    byte B { get; init; }
+    byte G { get; init; }
+    byte R { get; init; }
+    new(byte R, byte G, byte B)
+    static Color FromHex(string hex)
+    void Deconstruct(out byte R, out byte G, out byte B)
+sealed class Folikon.ColumnSize
+    static ColumnSize Content { get; }
+    static ColumnSize Fit { get; }
+    static ColumnSize Fixed(Length width)
+    static ColumnSize Share(double weight)
+class Folikon.ContainerBuilder
+    BoxBuilder Box(Action<ContainerBuilder> content)
+    ContentsBuilder TableOfContents(int levels = 3)
+    Formats Format { get; }
+    FreeTableBuilder Table(Action<FreeTableBuilder> table)
+    ImageBuilder DecorativeImage(ImageSource image)
+    ImageBuilder Image(ImageSource image, string alt)
+    ImageBuilder Image(string path, string alt)
+    LineBuilder Line()
+    ListBuilder List(Action<ListBuilder> items)
+    ListBuilder NumberedList(Action<ListBuilder> items)
+    ParagraphBuilder Heading(string text, int level = 1)
+    ParagraphBuilder PageNumbers(string format)
+    ParagraphBuilder Paragraph(Action<TextBuilder> text)
+    ParagraphBuilder Paragraph(string? text)
+    RowBuilder Row(Action<RowBuilder> columns)
+    TableBuilder<T> Table<T>(IEnumerable<T> rows, Action<TableBuilder<T>> columns)
+    void KeepTogether(Action<ContainerBuilder> content)
+    void PageBreak()
+    void Space(Length height)
+sealed class Folikon.ContentsBuilder
+    ContentsBuilder Dots(bool show)
+    ContentsBuilder FirstLevelBold(bool bold)
+sealed record Folikon.Diagnostic
+    string Code { get; }
+    string Message { get; }
+sealed class Folikon.DocumentBuilder : ContainerBuilder
+    DocumentBuilder Attach(Attachment attachment)
+    DocumentBuilder Author(string? author)
+    DocumentBuilder Background(ImageSource? image)
+    DocumentBuilder Created(DateTimeOffset date)
+    DocumentBuilder Culture(string name)
+    DocumentBuilder FirstPageBackground(ImageSource? image)
+    DocumentBuilder FirstPageHeader(Action<ContainerBuilder> content)
+    DocumentBuilder Footer(Action<ContainerBuilder> content)
+    DocumentBuilder Header(Action<ContainerBuilder> content)
+    DocumentBuilder Keywords(params string[] keywords)
+    DocumentBuilder Margins(Length all)
+    DocumentBuilder Margins(Length top, Length right, Length bottom, Length left)
+    DocumentBuilder Metadata(MetadataSchema schema)
+    DocumentBuilder NoBookmarks()
+    DocumentBuilder Page(PageSize size)
+    DocumentBuilder ReplaceMissingCharacters()
+    DocumentBuilder ShowOutlines()
+    DocumentBuilder Subject(string? subject)
+    DocumentBuilder Theme(Theme theme)
+    DocumentBuilder Title(string title)
+    DocumentBuilder Warn(string code, string message)
+    SectionBuilder Section(Action<SectionBuilder> content)
+    bool HasAttachment(string name)
+sealed class Folikon.DocumentException : FolikonException
+    new(string message)
+class Folikon.FolikonException : Exception
+    new(string message)
+    new(string message, Exception inner)
+sealed class Folikon.FontException : FolikonException
+    new(string message)
+    new(string message, Exception inner)
+sealed class Folikon.FontFamily
+    static FontFamily BuiltIn { get; }
+    static FontFamily FromBytes(byte[] regular, byte[]? bold = default, byte[]? italic = default, byte[]? boldItalic = default)
+    static FontFamily FromFiles(string regular, string? bold = default, string? italic = default, string? boldItalic = default)
+    static FontFamily Installed(string name)
+    string Name { get; }
+sealed class Folikon.Formats
+    int Decimals(string currency)
+    static Formats For(string culture)
+    string Date(DateOnly date)
+    string LongDate(DateOnly date)
+    string Money(decimal value, string currency)
+    string Money(decimal value, string currency, int decimals)
+    string Number(decimal value)
+    string Number(decimal value, int decimals)
+    string Percent(decimal fraction)
+    string Percent(decimal fraction, int decimals)
+sealed class Folikon.FreeCellBuilder
+    FreeCellBuilder AlignBottom()
+    FreeCellBuilder AlignCenter()
+    FreeCellBuilder AlignMiddle()
+    FreeCellBuilder AlignRight()
+    FreeCellBuilder Background(Color color)
+    FreeCellBuilder Bold()
+    FreeCellBuilder NoWrap()
+    FreeCellBuilder RowHeader()
+    FreeCellBuilder Span(int columns = 1, int rows = 1)
+sealed class Folikon.FreeRowBuilder
+    FreeCellBuilder Cell(Action<ContainerBuilder> content)
+    FreeCellBuilder Cell(string? text)
+sealed class Folikon.FreeTableBuilder
+    FreeRowBuilder HeaderRow(Action<FreeRowBuilder> cells)
+    FreeRowBuilder Row(Action<FreeRowBuilder> cells)
+    FreeRowBuilder SubtotalRow(Action<FreeRowBuilder> cells)
+    FreeRowBuilder TotalRow(Action<FreeRowBuilder> cells)
+    FreeTableBuilder Columns(params ColumnSize[] sizes)
+sealed class Folikon.ImageBuilder
+    ImageBuilder AlignCenter()
+    ImageBuilder AlignRight()
+    ImageBuilder Height(Length height)
+    ImageBuilder Width(Length width)
+sealed class Folikon.ImageException : FolikonException
+    new(string message)
+    new(string message, Exception inner)
+sealed class Folikon.ImageSource
+    int Height { get; }
+    int Width { get; }
+    static ImageSource FromBytes(byte[] data, string name = "image")
+    static ImageSource FromFile(string path)
+    static ImageSource FromStream(Stream stream, string name = "image")
+    string Name { get; }
+struct Folikon.Length
+    double Points { get; init; }
+    new(double Points)
+    static Length op_Implicit(double points)
+    void Deconstruct(out double Points)
+static class Folikon.LengthUnits
+    static Length get_Cm(double value)
+    static Length get_Cm(int value)
+    static Length get_Inch(double value)
+    static Length get_Inch(int value)
+    static Length get_Mm(double value)
+    static Length get_Mm(int value)
+    static Length get_Pt(double value)
+    static Length get_Pt(int value)
+sealed class Folikon.LineBuilder
+    LineBuilder Color(Color color)
+    LineBuilder SpaceAfter(Length space)
+    LineBuilder SpaceBefore(Length space)
+    LineBuilder Thickness(Length thickness)
+sealed class Folikon.ListBuilder
+    ListBuilder Item(Action<ContainerBuilder> content)
+    ListBuilder Item(string? text)
+    ListBuilder ItemSpacing(Length space)
+    ListBuilder StartAt(int number)
+    ListBuilder Style(ListStyle style)
+enum Folikon.ListStyle
+    Automatic = 0
+    Bullets = 1
+    Dashes = 2
+    Numbers = 3
+    Letters = 4
+    Roman = 5
+sealed record Folikon.MetadataProperty
+    new(string Name, string Value, string Description)
+    string Description { get; init; }
+    string Name { get; init; }
+    string Value { get; init; }
+    void Deconstruct(out string Name, out string Value, out string Description)
+sealed record Folikon.MetadataSchema
+    IReadOnlyList<MetadataProperty> Properties { get; init; }
+    new(string Name, string NamespaceUri, string Prefix, IReadOnlyList<MetadataProperty> Properties)
+    string Name { get; init; }
+    string NamespaceUri { get; init; }
+    string Prefix { get; init; }
+    void Deconstruct(out string Name, out string NamespaceUri, out string Prefix, out IReadOnlyList<MetadataProperty> Properties)
+sealed class Folikon.MissingCharacterException : FolikonException
+    new(string message)
+sealed record Folikon.PageSize
+    Length Height { get; init; }
+    Length Width { get; init; }
+    PageSize Landscape()
+    new(Length Width, Length Height)
+    static PageSize A3 { get; }
+    static PageSize A4 { get; }
+    static PageSize A5 { get; }
+    static PageSize Letter { get; }
+    void Deconstruct(out Length Width, out Length Height)
+sealed class Folikon.ParagraphBuilder
+    ParagraphBuilder AlignCenter()
+    ParagraphBuilder AlignLeft()
+    ParagraphBuilder AlignRight()
+    ParagraphBuilder Anchor(string name)
+    ParagraphBuilder Bold()
+    ParagraphBuilder Color(Color color)
+    ParagraphBuilder Italic()
+    ParagraphBuilder KeepWithNext()
+    ParagraphBuilder Language(string code)
+    ParagraphBuilder Link(string address, string? description = default)
+    ParagraphBuilder LinkTo(string anchor)
+    ParagraphBuilder NoWrap()
+    ParagraphBuilder Size(double points)
+    ParagraphBuilder SpaceAfter(Length space)
+static class Folikon.Pdf
+    static PdfDocument Create(Action<DocumentBuilder> build)
+sealed class Folikon.PdfDocument
+    IReadOnlyList<Diagnostic> Warnings { get; }
+    Task SaveAsync(Stream stream, CancellationToken cancellationToken = default)
+    Task SaveAsync(string path, CancellationToken cancellationToken = default)
+    byte[] ToArray()
+    void Save(Stream stream)
+    void Save(string path)
+sealed class Folikon.RowBuilder
+    RowBuilder Gap(Length gap)
+    RowItemBuilder Fit(Action<ContainerBuilder> content)
+    RowItemBuilder Item(Action<ContainerBuilder> content)
+    RowItemBuilder Item(Length width, Action<ContainerBuilder> content)
+    RowItemBuilder Share(double weight, Action<ContainerBuilder> content)
+sealed class Folikon.RowItemBuilder
+    RowItemBuilder AlignBottom()
+    RowItemBuilder AlignMiddle()
+sealed class Folikon.SectionBuilder : ContainerBuilder
+    SectionBuilder Background(ImageSource? image)
+    SectionBuilder Footer(Action<ContainerBuilder> content)
+    SectionBuilder Header(Action<ContainerBuilder> content)
+    SectionBuilder Margins(Length all)
+    SectionBuilder Margins(Length top, Length right, Length bottom, Length left)
+    SectionBuilder Page(PageSize size)
+sealed class Folikon.TableBuilder<T>
+    TableColumnBuilder Column(string header, Func<T, object?> value)
+    TableTotalBuilder Subtotal(string label, params object?[] values)
+    TableTotalBuilder Total(string label, params object?[] values)
+sealed class Folikon.TableColumnBuilder
+    TableColumnBuilder AlignCenter()
+    TableColumnBuilder AlignLeft()
+    TableColumnBuilder AlignRight()
+    TableColumnBuilder AsDate()
+    TableColumnBuilder AsMoney(string currency)
+    TableColumnBuilder AsMoney(string currency, int decimals)
+    TableColumnBuilder AsNumber()
+    TableColumnBuilder AsNumber(int decimals)
+    TableColumnBuilder AsPercent()
+    TableColumnBuilder AsPercent(int decimals)
+    TableColumnBuilder Bold()
+    TableColumnBuilder NoWrap()
+    TableColumnBuilder Share(double weight)
+    TableColumnBuilder Width(Length width)
+sealed class Folikon.TableTotalBuilder
+    TableTotalBuilder Background(Color color)
+sealed class Folikon.TextBuilder
+    TextBuilder Bold()
+    TextBuilder Color(Color color)
+    TextBuilder Italic()
+    TextBuilder Language(string code)
+    TextBuilder LineBreak()
+    TextBuilder Link(string address, string? description = default)
+    TextBuilder LinkTo(string anchor)
+    TextBuilder Size(double points)
+    TextBuilder Text(string? text)
+sealed record Folikon.Theme
+    Color Accent { get; init; }
+    Color Lines { get; init; }
+    Color Links { get; init; }
+    Color Muted { get; init; }
+    Color StrongLines { get; init; }
+    Color TableHeader { get; init; }
+    Color Text { get; init; }
+    FontFamily Font { get; init; }
+    IReadOnlyList<FontFamily> Fallbacks { get; init; }
+    Length ListItemSpacing { get; init; }
+    Length ParagraphSpacing { get; init; }
+    double LineHeight { get; init; }
+    double TextSize { get; init; }
+    new()

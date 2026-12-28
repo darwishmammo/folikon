@@ -27,6 +27,9 @@ internal sealed class DocumentLayout
     private readonly LayoutContext _context;
     private readonly List<LaterMargin> _later = [];
 
+    /// <summary>The headings on the pages that are drawn. A table of contents at the end only needs these.</summary>
+    private readonly Dictionary<Anchor, int> _drawnHeadings = [];
+
     public DocumentLayout(Block body, PageTemplate template, LayoutContext context) : this([new(body, template)], context) { }
 
     public DocumentLayout(IReadOnlyList<Section> sections, LayoutContext context)
@@ -88,6 +91,7 @@ internal sealed class DocumentLayout
         foreach (var background in _sections.SelectMany(s => new[] { s.Template.FirstBackground, s.Template.Background }).Distinct())
             if (background?.Picture is VectorPicture picture) new PictureFonts(_context, background.TextStyle).Check(picture, background.Name);
         _context.PageCount = null;
+        _context.SetPages(_drawnHeadings);
         var number = 1;
         for (Position? next = Start(0); next is { } position; number++)
         {
@@ -101,6 +105,7 @@ internal sealed class DocumentLayout
             if (page is null) break;
 
             Draw(page, number, writer);
+            if (_context.Headings.Count > 0) FindHeadings(page.Body, number, _drawnHeadings);
             next = page.Next;
             yield return number;
         }
@@ -178,7 +183,7 @@ internal sealed class DocumentLayout
     {
         _context.PageCount = assumed;
         var pages = new List<CountedPage>();
-        var pageOf = new Dictionary<Anchor, int>();
+        var pageOf = new Dictionary<Anchor, int>(_drawnHeadings);
         for (Position? next = start; next is { } position; number++)
         {
             if (LayOut(position, number) is not { } page) break;

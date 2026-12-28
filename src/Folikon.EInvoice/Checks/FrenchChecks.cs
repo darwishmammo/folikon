@@ -28,7 +28,7 @@ internal static class FrenchChecks
             if (seller is { Address.Country: France, VatId: not null } && buyer is { Address.Country: France, VatId: not null })
             {
                 yield return new("FOL112", "Since September 2026, invoices between French companies need more details, and the platforms that deliver them refuse invoices without them. Set France, Seller.CompanyId and Buyer.CompanyId with CompanyId.Siren, and the electronic addresses of both. " +
-                    "If this invoice is not delivered by a platform yet, you can ignore this.", IsWarning: true);
+                    "If this invoice is not delivered by a platform yet, you can ignore this.", isWarning: true);
             }
             yield break;
         }

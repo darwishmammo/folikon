@@ -269,10 +269,28 @@ public class DocumentTests
     [Fact]
     public void A_library_can_add_warnings()
     {
-        var document = Pdf.Create(doc => Start(doc).Warn(new("X1", "text")).Warn(new("X1", "text")).Paragraph("a"));
+        var document = Pdf.Create(doc => Start(doc).Warn("X1", "text").Warn("X1", "text").Paragraph("a"));
         document.ToArray();
         document.ToArray();
-        Assert.Equal(new Diagnostic("X1", "text"), Assert.Single(document.Warnings));
+        Assert.Equal(("X1", "text"), Assert.Single(document.Warnings) is var w ? (w.Code, w.Message) : default);
+        Assert.All(["", " "], t => Assert.Throws<ArgumentException>(() => Pdf.Create(doc => doc.Warn(t, "text"))));
+        Assert.All(["", " "], t => Assert.Throws<ArgumentException>(() => Pdf.Create(doc => doc.Warn("X1", t))));
+    }
+
+    /// <summary>As with lists and boxes, what a method returns changes what it has added.</summary>
+    [Fact]
+    public void Builders_can_be_changed_after_the_call()
+    {
+        using var pdf = Create(doc =>
+        {
+            doc.Table([1, 2], t => t.Column("A", x => x)).Column("B", x => 10 * x).AsMoney("EUR");
+            doc.Table(t => t.HeaderRow(r => { r.Cell("Name"); r.Cell("Value"); })).Row(r => r.Cell("One")).Cell("Two").Bold();
+            doc.Row(r => r.Item(c => c.Paragraph("Left"))).Item(c => c.Paragraph("Right"));
+            doc.List(l => l.Item("First").Item("Second")).Item("Third");
+            doc.Section(s => s.Paragraph("Wide")).Page(PageSize.A4.Landscape());
+        });
+        Assert.All(["10,00", "Two", "Right", "Third"], t => Assert.Contains(t, pdf.Pdf.GetPage(1).Text));
+        Assert.Equal(841.89, pdf.Pdf.GetPage(2).Width, 0.01);
     }
 
     [Fact]

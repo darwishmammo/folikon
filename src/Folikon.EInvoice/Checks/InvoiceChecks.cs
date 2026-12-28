@@ -46,7 +46,7 @@ internal sealed class InvoiceChecks
 
     private void Error(string code, string message) => _errors.Add(new(code, message));
 
-    private void Warn(string code, string message) => _warnings.Add(new(code, message, IsWarning: true));
+    private void Warn(string code, string message) => _warnings.Add(new(code, message, isWarning: true));
 
     private void CheckNeeded()
     {

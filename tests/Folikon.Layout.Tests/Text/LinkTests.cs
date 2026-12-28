@@ -37,7 +37,7 @@ public class LinkTests
         Assert.True(lines > 8);
 
         // All of them are one link, whose text and areas take turns.
-        var paragraph = pdf.Get(pdf.Catalog, "StructTreeRoot/K/K/0/K/0/K/0/K/0/K/0");
+        var paragraph = pdf.Get(pdf.Catalog, "StructTreeRoot/K/K/0/K/0/K/0/K/0");
         Assert.Equal("P", pdf.Name(paragraph, "S"));
         Assert.Equal(["Span", "Link", "Span"], ((ArrayToken)pdf.Get(paragraph, "K")).Data.Select(c => pdf.Name(c, "S")));
         Assert.Equal(lines, ((ArrayToken)pdf.Get(paragraph, "K/1/K")).Data.Count(c => pdf.Resolve(c) is DictionaryToken d && d.Data.ContainsKey("Obj")));

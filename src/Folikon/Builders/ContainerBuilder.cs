@@ -53,6 +53,15 @@ public class ContainerBuilder
     /// <param name="format">The text, in which {0} is the page number and {1} the number of pages, such as "Page {0} of {1}".</param>
     public ParagraphBuilder PageNumbers(string format) => Add(new ParagraphBuilder(TextBuilder.ForPageNumbers(format), headingLevel: 0));
 
+    /// <summary>Adds a list with bullets.</summary>
+    /// <param name="items">Adds the items.</param>
+    /// <example><code>doc.List(l => { l.Item("First"); l.Item("Second"); });</code></example>
+    public ListBuilder List(Action<ListBuilder> items) => AddList(items, isNumbered: false);
+
+    /// <summary>Adds a list with numbers.</summary>
+    /// <param name="items">Adds the items.</param>
+    public ListBuilder NumberedList(Action<ListBuilder> items) => AddList(items, isNumbered: true);
+
     /// <summary>Adds columns side by side.</summary>
     /// <param name="columns">Adds the columns from left to right.</param>
     public void Row(Action<RowBuilder> columns)
@@ -149,6 +158,14 @@ public class ContainerBuilder
         var builder = new ContainerBuilder(Settings, place);
         content(builder);
         return builder;
+    }
+
+    private ListBuilder AddList(Action<ListBuilder> items, bool isNumbered)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        var list = new ListBuilder(Settings, isNumbered);
+        items(list);
+        return Add(list);
     }
 
     private T Add<T>(T content) where T : IBlockSource

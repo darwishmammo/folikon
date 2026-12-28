@@ -99,6 +99,8 @@ internal sealed class StackBlock : Block
     {
         public override double Height => height;
 
+        public override double? FirstBaseline => parts.Count > 0 ? parts[0].Y + parts[0].Part.FirstBaseline : null;
+
         public override void Draw(PageCanvas page, double x, double y)
         {
             foreach (var (part, top) in parts) part.Draw(page, x, y + top);

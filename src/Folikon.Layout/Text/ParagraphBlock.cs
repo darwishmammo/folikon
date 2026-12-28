@@ -15,8 +15,9 @@ internal sealed class ParagraphBlock : Block
     /// <param name="alignment">Where lines are if they are shorter than the paragraph is wide.</param>
     /// <param name="headingLevel">1 to 6, or 0 for ordinary text.</param>
     /// <param name="wrapping">Where lines may end.</param>
-    public ParagraphBlock(IReadOnlyList<Inline> content, HorizontalAlignment alignment, int headingLevel = 0, Wrapping wrapping = Wrapping.Anywhere)
-        : this(new Shared(content, alignment, headingLevel, wrapping), 0) { }
+    /// <param name="type">What it is if it is not a heading.</param>
+    public ParagraphBlock(IReadOnlyList<Inline> content, HorizontalAlignment alignment, int headingLevel = 0, Wrapping wrapping = Wrapping.Anywhere, StructureType type = StructureType.Paragraph)
+        : this(new Shared(content, alignment, headingLevel, wrapping, type), 0) { }
 
     private ParagraphBlock(Shared shared, int start) => (_shared, _start) = (shared, start);
 
@@ -58,7 +59,7 @@ internal sealed class ParagraphBlock : Block
     public override void AddStructure(StructureElement parent) => _shared.AddStructure(parent);
 
     /// <summary>What the parts of a paragraph on several pages have in common.</summary>
-    internal sealed class Shared(IReadOnlyList<Inline> content, HorizontalAlignment alignment, int headingLevel, Wrapping wrapping)
+    internal sealed class Shared(IReadOnlyList<Inline> content, HorizontalAlignment alignment, int headingLevel, Wrapping wrapping, StructureType type)
     {
         private const int MaxShortText = 40;
 
@@ -108,7 +109,7 @@ internal sealed class ParagraphBlock : Block
         public void AddStructure(StructureElement parent)
         {
             if (IsEmpty) return;
-            var paragraph = parent.AddChild(headingLevel > 0 ? StructureType.Heading1 + headingLevel - 1 : StructureType.Paragraph);
+            var paragraph = parent.AddChild(headingLevel > 0 ? StructureType.Heading1 + headingLevel - 1 : type);
             var languages = content.Select(i => IsSame(i.Style.Language, parent.EffectiveLanguage) ? null : i.Style.Language).ToList();
             if (languages.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1)
             {
@@ -137,6 +138,8 @@ internal sealed class ParagraphFragment(ParagraphBlock.Shared paragraph, IReadOn
     public IReadOnlyList<TextLine> Lines => lines;
 
     public override double Height { get; } = lines.Sum(l => l.Height);
+
+    public override double? FirstBaseline => lines.Count > 0 ? lines[0].Baseline : null;
 
     public override void Draw(PageCanvas page, double x, double y)
     {

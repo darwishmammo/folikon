@@ -26,7 +26,7 @@ internal sealed class RandomDocument(int seed)
 
     public List<Block> Blocks(int most, int depth) => [.. Enumerable.Range(0, _random.Next(1, most + 1)).Select(_ => Next(depth))];
 
-    private Block Next(int depth) => _random.Next(depth > 2 ? 3 : 9) switch
+    private Block Next(int depth) => _random.Next(depth > 2 ? 3 : 10) switch
     {
         0 => Text(_random.Next(1, 5), keepsWithNext: true),
         1 => new StackBlock([Text(_random.Next(0, 3)), new SpacerBlock(_random.Next(30))]),
@@ -36,8 +36,16 @@ internal sealed class RandomDocument(int seed)
         6 when depth == 0 => new PageBreakBlock(),
         6 or 7 => new RowBlock([.. Enumerable.Range(0, _random.Next(1, 3)).Select(_ =>
             new RowItem(_random.Next(2) == 0 ? new ColumnWidth.Share(_random.Next(1, 4)) : new ColumnWidth.Content(), new StackBlock(Blocks(3, depth + 1))))], _random.Next(8)),
-        _ => Table(depth),
+        8 => Table(depth),
+        _ => List(depth),
     };
+
+    private ListBlock List(int depth) => new([.. Enumerable.Range(0, _random.Next(0, 6)).Select(_ =>
+    {
+        // The label is read before the content.
+        IReadOnlyList<Inline> label = [new TextInline(_random.Next(5) == 0 ? "" : Word(), Style)];
+        return new ListItem(_random.Next(3) == 0 ? new StackBlock(Blocks(3, depth + 1)) : Text(_random.Next(0, 40)), label);
+    })], ListNumbering.None, Style.Size, _random.Next(5)) { SpaceBefore = _random.Next(5), SpaceAfter = _random.Next(5) };
 
     private TableBlock Table(int depth)
     {

@@ -65,6 +65,8 @@ internal sealed class BoxBlock(Block content, BoxStyle style) : Block
     {
         public override double Height => height;
 
+        public override double? FirstBaseline => content.FirstBaseline + style.BorderWidth + style.Padding.Top;
+
         public override void Draw(PageCanvas page, double x, double y)
         {
             x += left;

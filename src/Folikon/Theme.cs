@@ -19,6 +19,9 @@ public sealed record Theme
     /// <summary>The space below a paragraph.</summary>
     public Length ParagraphSpacing { get; init => field = value.NotNegative(nameof(value)); } = 8;
 
+    /// <summary>The space between the items of a list, and between paragraphs in the same item.</summary>
+    public Length ListItemSpacing { get; init => field = value.NotNegative(nameof(value)); } = 3;
+
     /// <summary>The colour of ordinary text.</summary>
     public Color Text { get; init; } = Color.FromHex("#101828");
 

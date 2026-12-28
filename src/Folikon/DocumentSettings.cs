@@ -35,7 +35,9 @@ internal sealed class DocumentSettings
 /// <param name="Culture">How numbers and dates are written.</param>
 /// <param name="Style">The style of text that sets none itself.</param>
 /// <param name="Report">Receives warnings.</param>
-internal sealed record BuildContext(Theme Theme, CultureFormat Culture, TextStyle Style, Action<Diagnostic> Report);
+/// <param name="BulletDepth">In how many lists with bullets the content is.</param>
+/// <param name="NumberDepth">In how many lists with numbers the content is.</param>
+internal sealed record BuildContext(Theme Theme, CultureFormat Culture, TextStyle Style, Action<Diagnostic> Report, int BulletDepth = 0, int NumberDepth = 0);
 
 /// <summary>Something that becomes a block when the document is saved. Until then, its settings can change.</summary>
 internal interface IBlockSource

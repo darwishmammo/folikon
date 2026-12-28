@@ -27,6 +27,9 @@ internal abstract class Fragment
 {
     public abstract double Height { get; }
 
+    /// <summary>How far the first line of text stands below the top, or null if it does not begin with text.</summary>
+    public virtual double? FirstBaseline => null;
+
     /// <summary>Draws it with its top left corner at the given place.</summary>
     public abstract void Draw(PageCanvas page, double x, double y);
 }

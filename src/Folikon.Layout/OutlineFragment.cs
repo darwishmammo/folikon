@@ -10,6 +10,8 @@ internal sealed class OutlineFragment(Fragment content, double width) : Fragment
 
     public override double Height => content.Height;
 
+    public override double? FirstBaseline => content.FirstBaseline;
+
     public override void Draw(PageCanvas page, double x, double y)
     {
         content.Draw(page, x, y);

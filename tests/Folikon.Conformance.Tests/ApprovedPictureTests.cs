@@ -50,6 +50,19 @@ public class ApprovedPictureTests
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
+    /// <summary>The cover, the contents, a page with a chart and a landscape page of the report; German, Greek and Bulgarian of the languages.</summary>
+    [Theory, InlineData("report", new[] { 1, 2, 4, 48 }), InlineData("languages", new[] { 2, 5, 6 })]
+    public void Reports_look_as_approved(string sample, int[] pages)
+    {
+        var pdf = (sample == "report" ? ReportSample.Create() : LanguagesSample.Create()).ToArray();
+        var problems = pages.Select(page =>
+        {
+            using var actual = Conversion.ToImage(pdf, page - 1, options: new RenderOptions(Dpi: Dpi));
+            return Compare(actual, $"{sample}-page-{page}");
+        }).Where(p => p is not null).ToList();
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
     /// <summary>Review focus: files as Illustrator, Inkscape, Excel, draw.io, ScottPlot and OxyPlot write them. See the README of their folder.</summary>
     [Theory, InlineData("illustrator"), InlineData("inkscape"), InlineData("excel"), InlineData("drawio"), InlineData("scottplot"), InlineData("oxyplot-line"), InlineData("oxyplot-pie")]
     public void Files_from_real_programs_look_right(string name)

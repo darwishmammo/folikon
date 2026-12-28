@@ -37,7 +37,8 @@ internal enum ListNumbering { None, Disc, Decimal, LowerAlpha, LowerRoman }
 /// <summary>Part of a document's logical structure. Its content is read in the order it was added.</summary>
 internal sealed class StructureElement
 {
-    private readonly List<Item> _items = [];
+    // A long table has hundreds of thousands of elements, and most of them contain one thing.
+    private readonly List<Item> _items = new(1);
     private readonly HeadingOrder _added;
     private readonly StructureElement? _parent;
     private readonly string _documentLanguage;

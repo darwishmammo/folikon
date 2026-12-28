@@ -8,13 +8,15 @@ public class ConformanceTests
     [Fact]
     public async Task All_documents_pass_both_standards()
     {
-        var invoices = new Dictionary<string, Action<Stream>>
+        var samples = new Dictionary<string, Action<Stream>>
         {
+            ["report"] = ReportSample.Create().Save,
+            ["languages"] = LanguagesSample.Create().Save,
             ["invoice-de-5"] = InvoiceSample.German(5).Save,
             ["invoice-de-60"] = InvoiceSample.German(60).Save,
             ["invoice-fr-300"] = InvoiceSample.French(300).Save,
         };
-        var documents = SampleDocuments.All.Concat(AwkwardDocuments.All).Concat(invoices).Concat(AwkwardDocuments.Random(40)).ToList();
+        var documents = SampleDocuments.All.Concat(AwkwardDocuments.All).Concat(samples).Concat(AwkwardDocuments.Random(40)).ToList();
         Assert.True(documents.Count > 50, "Too few random documents could be laid out.");
         var folder = TestDirectory.Create();
         var paths = new List<string>();

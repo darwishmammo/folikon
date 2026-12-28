@@ -14,6 +14,8 @@ var samples = SampleDocuments.All.Concat(new Dictionary<string, Action<Stream>>
     ["einvoice-fr-300-lines"] = Save(EInvoiceSamples.French()),
     ["einvoice-en-credit-note"] = Save(EInvoiceSamples.EnglishCreditNote()),
     ["einvoice-everything"] = Save(EInvoiceSamples.Everything()),
+    ["report"] = ReportSample.Create().Save,
+    ["eu-languages-report"] = LanguagesSample.Create().Save,
 });
 foreach (var (name, write) in samples)
 {

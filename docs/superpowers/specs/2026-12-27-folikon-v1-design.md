@@ -1,7 +1,7 @@
 # Folikon version 1: design
 
 Date: 27 December 2026
-Status: approved by the owner on 27 December 2026. Changed for stage 3 with the owner's approval on the same day; see [E-invoices](#e-invoices).
+Status: approved by the owner on 27 December 2026. Changed with the owner's approval for stage 3 on the same day, see [E-invoices](#e-invoices), and for stage 5 on 28 December, see [How we prove it works](#how-we-prove-it-works).
 
 The project started under the working name DotPdf. See [The name](#the-name).
 
@@ -55,7 +55,7 @@ Everything else in this document is a proposal. The ones most worth checking are
 | | A. Own engine in pure C# (chosen) | B. Build on Skia | C. Fork PDFsharp 6.2.4 (MIT) |
 |---|---|---|---|
 | For | Small, portable, full control of the file | Fast start, excellent text | Fast start, already reads PDFs |
-| Against | Most work up front, especially fonts | Large native files; tags, PDF/A and attachments need repair afterwards | Older design; PDF/A support documented as limited |
+| Against | Most work up front, especially fonts | Large native files; tags, PDF/A and attachments need repair afterwards | Older design; PDF/A support documented as limited; AGPL or paid from version 6.5.0 on |
 
 A was chosen because e-invoices, archiving and accessibility all depend on exact control of what is written to the file.
 
@@ -173,7 +173,7 @@ Pdf.Create(doc =>
 - **Pictures:** sample pages are rendered with PDFium and compared with approved images.
 - **Platforms:** tests run on Windows, Linux and macOS, plus one Native AOT build that is run, not just compiled.
 - **By hand, before each release:** Adobe Acrobat, a browser and macOS Preview; the PAC accessibility checker; and one invoice and one report read with a screen reader. Validators cannot judge whether a description or reading order makes sense.
-- **Speed and memory:** measured against QuestPDF and MigraDoc on the samples below, with published results. The goal for 1.0 is to match or beat QuestPDF on both.
+- **Speed and memory:** measured against MigraDoc 6.2.4, its last version under the MIT licence, with published results. The goals for 1.0 are at most 6 ms for a one-page invoice, 80 ms for one with 300 lines, and 5 s and 150 MB for 34,000 table rows on about 1,100 pages, on the owner's computer. *Changed for stage 5 with the owner's approval on 28 December 2026: the design first asked for a comparison with QuestPDF. Since July 2026, its licence forbids using it primarily to develop or market a competing library.*
 
 Sample documents:
 

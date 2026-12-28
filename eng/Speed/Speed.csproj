@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Measures Folikon and MigraDoc with the same document. Not part of the solution: only eng/check-speed.ps1 uses it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Folikon/Folikon.csproj" />
+    <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
+    <!-- 6.2.4 is the last version under the MIT licence. Later ones are AGPL or paid, so this number stays. -->
+    <PackageReference Include="PDFsharp-MigraDoc" VersionOverride="[6.2.4]" />
+    <!-- MigraDoc asks for a version with known security problems. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" VersionOverride="10.0.16" />
+    <None Include="../../src/Folikon.Core/Assets/Fonts/*.ttf" LinkBase="fonts" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

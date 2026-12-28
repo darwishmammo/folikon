@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using Folikon.Core.Objects;
 
@@ -10,7 +11,8 @@ namespace Folikon.Core.Documents;
 /// </summary>
 internal static class XmpMetadata
 {
-    private static readonly string Producer = $"Folikon {typeof(XmpMetadata).Assembly.GetName().Version!.ToString(3)}";
+    /// <summary>With the end of a pre-release, such as "-rc.1", so that a file tells which version made it.</summary>
+    private static readonly string Producer = $"Folikon {typeof(XmpMetadata).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion}";
 
     public static PdfDictionary BuildInfo(DocumentProperties p)
     {

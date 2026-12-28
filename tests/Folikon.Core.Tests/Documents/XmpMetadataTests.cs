@@ -13,8 +13,8 @@ public class XmpMetadataTests
         PdfuaId = "http://www.aiim.org/pdfua/ns/id/", Extension = "http://www.aiim.org/pdfa/ns/extension/",
         Schema = "http://www.aiim.org/pdfa/ns/schema#", Property = "http://www.aiim.org/pdfa/ns/property#";
 
-    /// <summary>With the version of the assembly, but without the end of a preview, such as "-rc.1".</summary>
-    private static readonly string Producer = "Folikon " + typeof(DocumentWriter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('-')[0];
+    /// <summary>With the whole version, also the end of a pre-release such as "-rc.1".</summary>
+    private static readonly string Producer = "Folikon " + typeof(DocumentWriter).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
     private static readonly DocumentProperties Full = new()
     {

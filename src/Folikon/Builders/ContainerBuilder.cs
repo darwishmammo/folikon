@@ -22,7 +22,10 @@ public class ContainerBuilder
 
     internal DocumentSettings Settings { get; }
 
-    internal bool IsEmpty => _content.Count == 0;
+    /// <summary>What was added so far.</summary>
+    internal IReadOnlyList<IBlockSource> Content => _content;
+
+    internal bool IsEmpty => _content.TrueForAll(c => c is SectionPlace { Section.IsEmpty: true });
 
     /// <summary>Adds a heading. Screen readers use headings to find their way, so levels must not be skipped.</summary>
     /// <param name="text">The text.</param>
@@ -179,7 +182,7 @@ public class ContainerBuilder
         return Add(list);
     }
 
-    private T Add<T>(T content) where T : IBlockSource
+    private protected T Add<T>(T content) where T : IBlockSource
     {
         _content.Add(content);
         return content;

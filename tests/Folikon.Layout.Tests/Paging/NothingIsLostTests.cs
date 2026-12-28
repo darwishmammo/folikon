@@ -30,12 +30,11 @@ public class NothingIsLostTests
         Parallel.For(1, documents + 1, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = TestContext.Current.CancellationToken }, seed =>
         {
             var generator = new RandomDocument(seed);
-            var template = generator.Page();
-            var body = new StackBlock(generator.Blocks(12, depth: 0));
+            var sections = generator.Sections();
             var stream = new MemoryStream();
             try
             {
-                new DocumentLayout(body, template, LayoutTest.Context()).Write(new DocumentWriter(stream, SampleDocuments.Properties("Random", "en")));
+                new DocumentLayout(sections, LayoutTest.Context()).Write(new DocumentWriter(stream, SampleDocuments.Properties("Random", "en")));
             }
             catch (DocumentException e) when (e.Message.Contains("no room", StringComparison.Ordinal))
             {
@@ -45,12 +44,12 @@ public class NothingIsLostTests
             }
             catch (DocumentException e)
             {
-                problems.Add($"Seed {seed} on {template.Width} x {template.Height}: {e.Message}");
+                problems.Add($"Seed {seed} on {string.Join(", ", sections.Select(s => $"{s.Template.Width} x {s.Template.Height}"))}: {e.Message}");
                 return;
             }
             using var pdf = new PdfInspector(stream.ToArray());
             Interlocked.Add(ref pages, pdf.Pdf.NumberOfPages);
-            if (Check(pdf, generator.Words, template) is { } problem) problems.Add($"Seed {seed}: {problem}");
+            if (Check(pdf, generator.Words, [.. sections.Select(s => s.Template)]) is { } problem) problems.Add($"Seed {seed}: {problem}");
         });
 
         Assert.True(problems.IsEmpty, string.Join("\n", problems.Take(5)));
@@ -59,11 +58,12 @@ public class NothingIsLostTests
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(60), $"Took {clock.Elapsed}.");
     }
 
-    private static string? Check(PdfInspector pdf, string expected, PageTemplate template)
+    private static string? Check(PdfInspector pdf, string expected, List<PageTemplate> templates)
     {
         var contents = new Dictionary<(int Page, int Id), string>();
         foreach (var page in pdf.Pdf.GetPages())
         {
+            var template = templates.Single(t => Math.Abs(t.Width - page.Width) < 0.01);
             foreach (var content in page.GetMarkedContents().Where(c => c.MarkedContentIdentifier >= 0))
                 contents.Add((page.Number - 1, content.MarkedContentIdentifier), string.Concat(content.Letters.Select(l => l.Value)));
             // Backgrounds and lines count as much as text: an empty box could cover the footer.

@@ -93,6 +93,20 @@ public sealed class DocumentBuilder : ContainerBuilder
     public DocumentBuilder Footer(Action<ContainerBuilder> content) => Set(s => s.Footer = Nested("the footer", content));
 
     /// <summary>
+    /// Adds a part with other pages, for example a wide table on landscape pages. It begins on a new page, and so does what
+    /// follows it.
+    /// </summary>
+    /// <param name="content">Sets the pages and adds the content.</param>
+    /// <example><code>doc.Section(s => { s.Page(PageSize.A4.Landscape()); s.Heading("Appendix"); });</code></example>
+    public void Section(Action<SectionBuilder> content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var section = new SectionBuilder(Settings);
+        content(section);
+        Add(new SectionPlace(section));
+    }
+
+    /// <summary>
     /// Shows a replacement sign for characters that no font contains, and adds a warning. Without this, saving
     /// stops with a <see cref="MissingCharacterException"/>, so that no faulty document goes out unnoticed.
     /// </summary>

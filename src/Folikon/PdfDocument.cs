@@ -1,6 +1,7 @@
 using System.Globalization;
 using Folikon.Core.Documents;
 using Folikon.Layout;
+using Folikon.Layout.Blocks;
 using Folikon.Layout.Pages;
 using Folikon.Layout.Text;
 
@@ -98,9 +99,8 @@ public sealed class PdfDocument
         return Path.Combine(folder, $".{Path.GetFileName(full)}.{Guid.NewGuid():N}.tmp");
     }
 
-    private static void CheckMargins(DocumentSettings settings)
+    private static void CheckMargins(PageSize page, Edges margins)
     {
-        var (page, margins) = (settings.PageSize, settings.Margins);
         Check("left and right", margins.Left + margins.Right, page.Width.Points, "wide");
         Check("top and bottom", margins.Top + margins.Bottom, page.Height.Points, "high");
 
@@ -111,6 +111,24 @@ public sealed class PdfDocument
                 throw new DocumentException(string.Create(CultureInfo.InvariantCulture,
                     $"The {sides} margins are {margins / pointsPerMm:0.#} mm together, but the page is only {size / pointsPerMm:0.#} mm {direction}. Use smaller margins or a larger page."));
         }
+    }
+
+    /// <summary>The sections, and what is before, between and after them.</summary>
+    private static IEnumerable<(IReadOnlyList<IBlockSource> Content, SectionBuilder? Section)> Parts(IReadOnlyList<IBlockSource> content)
+    {
+        var between = new List<IBlockSource>();
+        foreach (var source in content)
+        {
+            if (source is not SectionPlace { Section: var section })
+            {
+                between.Add(source);
+                continue;
+            }
+            if (between.Count > 0) yield return (between, null);
+            between = [];
+            yield return (section.Content, section);
+        }
+        if (between.Count > 0) yield return (between, null);
     }
 
     private (DocumentLayout Layout, DocumentWriter Writer, List<Diagnostic> Warnings) Prepare(Stream stream)
@@ -129,22 +147,28 @@ public sealed class PdfDocument
             Files = [.. settings.Attachments.Select(a => a.File)],
             Extensions = [.. settings.Metadata.Select(m => new MetadataExtension(m.Name, m.NamespaceUri, m.Prefix, [.. m.Properties.Select(p => new MetadataValue(p.Name, p.Value, p.Description))]))],
         });
-        CheckMargins(settings);
         if (_content.IsEmpty) throw new DocumentException("The document is empty. Add content, for example doc.Paragraph(\"Hello\").");
 
         List<Diagnostic> warnings = [.. settings.Warnings.Distinct()];
         var theme = settings.Theme;
         var style = new TextStyle(theme.Font.Fonts, theme.TextSize, theme.Text.Rgb, settings.Culture!.Name, LineHeight: theme.LineHeight);
         var margins = new BuildContext(theme, settings.Culture, style with { Size = marginTextSize * theme.TextSize, Color = theme.Muted.Rgb }, Report);
-        var template = new PageTemplate(settings.PageSize.Width.Points, settings.PageSize.Height.Points, settings.Margins,
-            settings.Header?.Build(margins), settings.FirstHeader?.Build(margins), settings.Footer?.Build(margins), gap, settings.ShowsOutlines);
         var anchors = new AnchorList();
-        var body = _content.Build(margins with { Style = style, Anchors = anchors });
+        var body = margins with { Style = style, Anchors = anchors };
+        List<Section> sections = [.. Parts(_content.Content).Select(p => new Section(new StackBlock([.. p.Content.Select(c => c.Build(body))]), TemplateFor(p.Section)))];
         anchors.Check();
         if (anchors.HasContents) anchors.NameHeadings();
         if (settings.HasBookmarks) writer.SetOutline(anchors.Bookmarks(), isOpen: anchors.HasContents);
         var context = new LayoutContext([.. theme.Fallbacks.Select(f => f.Fonts)], settings.MissingCharacters, Report) { Headings = anchors.Headings };
-        return (new DocumentLayout(body, template, context), writer, warnings);
+        return (new DocumentLayout(sections, context), writer, warnings);
+
+        PageTemplate TemplateFor(SectionBuilder? section)
+        {
+            var (page, edges) = (section?.PageSize ?? settings.PageSize, section?.PageMargins ?? settings.Margins);
+            CheckMargins(page, edges);
+            return new(page.Width.Points, page.Height.Points, edges, (section?.PageHeader ?? settings.Header)?.Build(margins), settings.FirstHeader?.Build(margins),
+                (section?.PageFooter ?? settings.Footer)?.Build(margins), gap, settings.ShowsOutlines);
+        }
 
         void Report(Diagnostic warning)
         {

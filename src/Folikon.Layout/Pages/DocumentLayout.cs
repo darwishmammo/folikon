@@ -5,17 +5,9 @@ using Folikon.Layout.Text;
 
 namespace Folikon.Layout.Pages;
 
-/// <summary>What all pages have in common. Sizes are in points.</summary>
-/// <param name="Header">Repeated at the top of each page. Screen readers skip it.</param>
-/// <param name="FirstHeader">Replaces the header on the first page. An empty block means no header there.</param>
-/// <param name="Footer">Repeated at the bottom of each page.</param>
-/// <param name="Gap">The distance between header or footer and the content.</param>
-/// <param name="ShowOutlines">Draws a thin line around each block, to see why something is where it is.</param>
-internal sealed record PageTemplate(double Width, double Height, Edges Margins, Block? Header, Block? FirstHeader, Block? Footer, double Gap, bool ShowOutlines = false);
-
 /// <summary>
 /// Divides a document into pages and draws them one after another. If something shows the number of
-/// pages, the rest of the document is first laid out without drawing to find it.
+/// pages or the page of a heading, the rest of the document is first laid out without drawing to find it.
 /// </summary>
 internal sealed class DocumentLayout
 {
@@ -24,21 +16,32 @@ internal sealed class DocumentLayout
 
     private const int MaxAttempts = 5;
 
-    private readonly Block _body;
-    private readonly PageTemplate _template;
+    private readonly IReadOnlyList<Section> _sections;
     private readonly LayoutContext _context;
 
-    public DocumentLayout(Block body, PageTemplate template, LayoutContext context)
+    public DocumentLayout(Block body, PageTemplate template, LayoutContext context) : this([new(body, template)], context) { }
+
+    public DocumentLayout(IReadOnlyList<Section> sections, LayoutContext context)
     {
-        (_body, _template, _context) = (body, template, context);
-        context.ShowsOutlines = template.ShowOutlines;
+        (_sections, _context) = (sections, context);
+        context.ShowsOutlines = sections.Any(s => s.Template.ShowOutlines);
     }
 
-    /// <summary>A page before it is drawn. Rest is what follows on the next one.</summary>
-    private readonly record struct LaidOutPage(Fragment? Header, Fragment? Footer, Fragment Body, double BodyTop, Block? Rest);
+    /// <summary>Where a page begins.</summary>
+    /// <param name="Section">The number of the section.</param>
+    /// <param name="Rest">What is left of the section.</param>
+    private readonly record struct Position(int Section, Block Rest);
+
+    /// <summary>A page before it is drawn.</summary>
+    /// <param name="Next">What follows on the next page.</param>
+    /// <param name="ShowsPageCount">True if something in the body shows the number of pages.</param>
+    private sealed record LaidOutPage(int Section, Fragment? Header, Fragment? Footer, Fragment Body, double BodyTop, Position? Next, bool ShowsPageCount)
+    {
+        public double MarginHeight => (Header?.Height ?? 0) + (Footer?.Height ?? 0);
+    }
 
     /// <summary>Finds the number of pages without drawing.</summary>
-    public int CountPages() => CountFrom(_body, 1);
+    public int CountPages() => CountFrom(Start(0), 1);
 
     /// <summary>Draws all pages and finishes the document. Each page is sent as soon as the next one begins.</summary>
     public void Write(DocumentWriter writer)
@@ -58,39 +61,48 @@ internal sealed class DocumentLayout
         await writer.FinishAsync(ct).ConfigureAwait(false);
     }
 
+    private Position Start(int section) => new(section, _sections[section].Body);
+
     private IEnumerable<int> Draw(DocumentWriter writer)
     {
         // This also checks the order of the headings, while nothing has been sent yet.
-        _body.AddStructure(writer.Root);
+        foreach (var section in _sections) section.Body.AddStructure(writer.Root);
         _context.PageCount = null;
         var number = 1;
-        for (Block? rest = _body; rest is not null; number++)
+        for (Position? next = Start(0); next is { } position; number++)
         {
-            LaidOutPage page;
-            try { page = LayOut(rest, number); }
+            LaidOutPage? page;
+            try { page = LayOut(position, number); }
             catch (PageCountNeededException)
             {
-                _context.PageCount = CountFrom(rest, number);
-                page = LayOut(rest, number);
+                _context.PageCount = CountFrom(position, number);
+                page = LayOut(position, number);
             }
+            if (page is null) break;
 
-            var canvas = writer.BeginPage(_template.Width, _template.Height);
-            var (left, top, bottom) = (_template.Margins.Left, _template.Margins.Top, _template.Height - _template.Margins.Bottom);
-            canvas.Decoration = DecorationKind.Header;
-            page.Header?.Draw(canvas, left, top);
-            canvas.Decoration = DecorationKind.Layout;
-            page.Body.Draw(canvas, left, page.BodyTop);
-            canvas.Decoration = DecorationKind.Footer;
-            page.Footer?.Draw(canvas, left, bottom - page.Footer.Height);
-            canvas.Decoration = DecorationKind.Layout;
-            rest = page.Rest;
+            Draw(page, writer);
+            next = page.Next;
             yield return number;
         }
         if (_context.PageCount is { } expected && expected != number - 1)
             throw new InvalidOperationException($"Folikon counted {expected} pages but drew {number - 1}. This is a bug in Folikon; please report it.");
     }
 
-    private int CountFrom(Block rest, int number)
+    private void Draw(LaidOutPage page, DocumentWriter writer)
+    {
+        var template = _sections[page.Section].Template;
+        var canvas = writer.BeginPage(template.Width, template.Height);
+        var (left, top, bottom) = (template.Margins.Left, template.Margins.Top, template.Height - template.Margins.Bottom);
+        canvas.Decoration = DecorationKind.Header;
+        page.Header?.Draw(canvas, left, top);
+        canvas.Decoration = DecorationKind.Layout;
+        page.Body.Draw(canvas, left, page.BodyTop);
+        canvas.Decoration = DecorationKind.Footer;
+        page.Footer?.Draw(canvas, left, bottom - page.Footer.Height);
+        canvas.Decoration = DecorationKind.Layout;
+    }
+
+    private int CountFrom(Position start, int number)
     {
         // One digit is right for most documents, and all numbers with one digit take about the same room.
         var assumed = Math.Max(9, number);
@@ -100,10 +112,11 @@ internal sealed class DocumentLayout
             for (var attempt = 0; attempt < MaxAttempts; attempt++)
             {
                 _context.WerePageDigitsUsed = false;
-                var (count, margins, isShownInBody) = CountOnce(rest, number, assumed);
+                var pages = CountOnce(start, number, assumed);
+                var count = number - 1 + pages.Count;
                 var digits = count.ToString(CultureInfo.InvariantCulture).Length;
                 var fitsContents = !_context.WerePageDigitsUsed || digits <= _context.PageDigits;
-                if (fitsContents && (count == assumed || !isShownInBody && HaveSameMargins(number, count, margins))) return count;
+                if (fitsContents && (count == assumed || !pages.Exists(p => p.ShowsPageCount) && HaveSameMargins(number, count, pages))) return count;
                 assumed = count;
                 // Never fewer again, so that contents cannot go back and forth between two results.
                 _context.PageDigits = Math.Max(_context.PageDigits, digits);
@@ -113,24 +126,24 @@ internal sealed class DocumentLayout
         throw new DocumentException("The number of pages never settles: showing it changes the layout, which changes the number again. Give the text that shows it more room, so that a larger number does not need another line.");
     }
 
-    private (int Count, List<double> Margins, bool IsShownInBody) CountOnce(Block rest, int number, int assumed)
+    /// <summary>What has to be remembered of each page while they are counted.</summary>
+    private readonly record struct CountedPage(int Section, double MarginHeight, bool ShowsPageCount);
+
+    private List<CountedPage> CountOnce(Position start, int number, int assumed)
     {
         _context.PageCount = assumed;
-        var (margins, isShownInBody) = (new List<double>(), false);
+        var pages = new List<CountedPage>();
         var pageOf = new Dictionary<Anchor, int>();
-        for (Block? next = rest; next is not null; number++)
+        for (Position? next = start; next is { } position; number++)
         {
-            var (header, footer) = Margins(number);
-            _context.WasPageCountUsed = false;
-            var page = LayOut(next, number, header, footer);
-            isShownInBody |= _context.WasPageCountUsed;
-            margins.Add((header?.Height ?? 0) + (footer?.Height ?? 0));
+            if (LayOut(position, number) is not { } page) break;
+            pages.Add(new(page.Section, page.MarginHeight, page.ShowsPageCount));
             // Only now, because blocks are often placed several times before a page is right.
             if (_context.Headings.Count > 0) FindHeadings(page.Body, number, pageOf);
-            next = page.Rest;
+            next = page.Next;
         }
         _context.SetPages(pageOf);
-        return (number - 1, margins, isShownInBody);
+        return pages;
     }
 
     private static void FindHeadings(Fragment fragment, int number, Dictionary<Anchor, int> pageOf)
@@ -140,64 +153,76 @@ internal sealed class DocumentLayout
     }
 
     /// <summary>True if headers and footers are as high with the real number of pages as with the assumed one.</summary>
-    private bool HaveSameMargins(int first, int count, List<double> margins)
+    private bool HaveSameMargins(int first, int count, List<CountedPage> pages)
     {
         _context.PageCount = count;
-        for (var i = 0; i < margins.Count; i++)
+        foreach (var (i, page) in pages.Index())
         {
-            var (header, footer) = Margins(first + i);
-            if (Math.Abs((header?.Height ?? 0) + (footer?.Height ?? 0) - margins[i]) > Space.Tolerance) return false;
+            var (header, footer) = Margins(_sections[page.Section].Template, first + i);
+            if (Math.Abs((header?.Height ?? 0) + (footer?.Height ?? 0) - page.MarginHeight) > Space.Tolerance) return false;
         }
         return true;
     }
 
-    private LaidOutPage LayOut(Block rest, int number)
+    /// <summary>Lays out the page that begins at a position. Sections without any content have no page. Returns null if nothing else follows.</summary>
+    private LaidOutPage? LayOut(Position position, int number)
     {
-        var (header, footer) = Margins(number);
-        return LayOut(rest, number, header, footer);
+        while (true)
+        {
+            var page = LayOutPage(position, number);
+            var isEmptySection = ReferenceEquals(position.Rest, _sections[position.Section].Body) && page.Body.Height <= 0 && page.Next?.Section != position.Section;
+            if (!isEmptySection) return page;
+            // A document needs at least one page.
+            if (page.Next is not { } next) return number == 1 ? page : null;
+            position = next;
+        }
     }
 
-    private (Fragment? Header, Fragment? Footer) Margins(int number)
+    private LaidOutPage LayOutPage(Position position, int number)
     {
-        _context.PageNumber = number;
-        return (PlaceWhole(number == 1 ? _template.FirstHeader ?? _template.Header : _template.Header, "header"), PlaceWhole(_template.Footer, "footer"));
-    }
-
-    private LaidOutPage LayOut(Block rest, int number, Fragment? header, Fragment? footer)
-    {
-        double top = _template.Margins.Top + RoomFor(header), room = RoomBetween(header, footer);
-        var isLargest = !IsNextPageLarger(number, room);
+        var (template, rest) = (_sections[position.Section].Template, position.Rest);
+        var (header, footer) = Margins(template, number);
+        double top = template.Margins.Top + RoomFor(header, template), room = RoomBetween(header, footer, template);
+        var isLargest = !IsNextPageLarger(template, number, room);
         if (room < (isLargest ? MinBodyHeight : 0))
         {
             throw new DocumentException(string.Create(CultureInfo.InvariantCulture,
-                $"Page {number} has only {Math.Max(0, room):0.#} points of height for its content. The page is {_template.Height:0.#} points high, its margins take {_template.Margins.Vertical:0.#}, the header {header?.Height ?? 0:0.#} and the footer {footer?.Height ?? 0:0.#}. Make one of these smaller, or the page larger."));
+                $"Page {number} has only {Math.Max(0, room):0.#} points of height for its content. The page is {template.Height:0.#} points high, its margins take {template.Margins.Vertical:0.#}, the header {header?.Height ?? 0:0.#} and the footer {footer?.Height ?? 0:0.#}. Make one of these smaller, or the page larger."));
         }
-        var (part, next) = rest.Place(new(ContentWidth, room, isLargest) { IsAtTop = true }, _context);
-        if (isLargest && (part is null || part.Height <= 0 && next is not null))
+        _context.WasPageCountUsed = false;
+        var (part, later) = rest.Place(new(ContentWidth(template), room, isLargest) { IsAtTop = true }, _context);
+        if (isLargest && (part is null || part.Height <= 0 && later is not null))
             throw new DocumentException($"Nothing fits on page {number}, so the document would never end. The problem is near {rest.Description}. Make its content smaller, or the page larger.");
-        return new(header, footer, part ?? new EmptyFragment(0), top, next);
+        Position? next = later is not null ? new(position.Section, later) : position.Section + 1 < _sections.Count ? Start(position.Section + 1) : null;
+        return new(position.Section, header, footer, part ?? new EmptyFragment(0), top, next, _context.WasPageCountUsed);
+    }
+
+    private (Fragment? Header, Fragment? Footer) Margins(PageTemplate template, int number)
+    {
+        _context.PageNumber = number;
+        return (PlaceWhole(number == 1 ? template.FirstHeader ?? template.Header : template.Header, template, "header"), PlaceWhole(template.Footer, template, "footer"));
     }
 
     /// <summary>True for a first page with a header that is higher than those of the other pages. What does not fit there can wait.</summary>
-    private bool IsNextPageLarger(int number, double room)
+    private bool IsNextPageLarger(PageTemplate template, int number, double room)
     {
-        if (number != 1 || _template.FirstHeader is null) return false;
-        var (pageNumber, wasUsed) = (_context.PageNumber, _context.WasPageCountUsed);
-        var (header, footer) = Margins(number + 1);
-        (_context.PageNumber, _context.WasPageCountUsed) = (pageNumber, wasUsed);
-        return RoomBetween(header, footer) > room + Space.Tolerance;
+        if (number != 1 || template.FirstHeader is null) return false;
+        var (header, footer) = Margins(template, number + 1);
+        _context.PageNumber = number;
+        return RoomBetween(header, footer, template) > room + Space.Tolerance;
     }
 
-    private double RoomBetween(Fragment? header, Fragment? footer) => _template.Height - _template.Margins.Vertical - RoomFor(header) - RoomFor(footer);
+    private static double RoomBetween(Fragment? header, Fragment? footer, PageTemplate template) =>
+        template.Height - template.Margins.Vertical - RoomFor(header, template) - RoomFor(footer, template);
 
-    private double ContentWidth => _template.Width - _template.Margins.Horizontal;
+    private static double ContentWidth(PageTemplate template) => template.Width - template.Margins.Horizontal;
 
-    private double RoomFor(Fragment? margin) => margin is { Height: > 0 } ? margin.Height + _template.Gap : 0;
+    private static double RoomFor(Fragment? margin, PageTemplate template) => margin is { Height: > 0 } ? margin.Height + template.Gap : 0;
 
-    private Fragment? PlaceWhole(Block? block, string name)
+    private Fragment? PlaceWhole(Block? block, PageTemplate template, string name)
     {
         if (block is null) return null;
-        var (part, rest) = block.Place(new(ContentWidth, _template.Height - _template.Margins.Vertical, IsFresh: true), _context);
+        var (part, rest) = block.Place(new(ContentWidth(template), template.Height - template.Margins.Vertical, IsFresh: true), _context);
         return rest is null ? part : throw new DocumentException($"The {name} is higher than a whole page. Use less or smaller content in it.");
     }
 }

@@ -27,6 +27,19 @@ internal sealed class RandomDocument(int seed)
         return new(_random.Next(100, 596), _random.Next(100, 843), new(_random.Next(5, 15)), null, null, _random.Next(2) == 0 ? footer : null, 5);
     }
 
+    /// <summary>Up to three sections, whose pages have different widths.</summary>
+    public List<Section> Sections()
+    {
+        var sections = new List<Section>();
+        for (var i = _random.Next(1, 4); i > 0; i--)
+        {
+            var template = Page();
+            while (sections.Exists(s => Math.Abs(s.Template.Width - template.Width) < 1)) template = Page();
+            sections.Add(new(new StackBlock(Blocks(8, depth: 0)), template));
+        }
+        return sections;
+    }
+
     public List<Block> Blocks(int most, int depth) => [.. Enumerable.Range(0, _random.Next(1, most + 1)).Select(_ => Next(depth))];
 
     private Block Next(int depth) => _random.Next(depth > 2 ? 3 : 10) switch

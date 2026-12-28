@@ -106,8 +106,8 @@ internal static class AwkwardDocuments
         for (var seed = 1; seed <= count; seed++)
         {
             var random = new RandomDocument(seed);
-            var (template, body, stream) = (random.Page(), new StackBlock(random.Blocks(12, depth: 0)), new MemoryStream());
-            try { new DocumentLayout(body, template, new LayoutContext([], MissingCharacterPolicy.Fail, _ => { })).Write(new DocumentWriter(stream, SampleDocuments.Properties("Random", "en"))); }
+            var (sections, stream) = (random.Sections(), new MemoryStream());
+            try { new DocumentLayout(sections, new LayoutContext([], MissingCharacterPolicy.Fail, _ => { })).Write(new DocumentWriter(stream, SampleDocuments.Properties("Random", "en"))); }
             catch (DocumentException) { continue; }
             yield return new($"random-{seed}", s => s.Write(stream.ToArray()));
         }

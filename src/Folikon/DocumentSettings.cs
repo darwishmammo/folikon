@@ -22,6 +22,10 @@ internal sealed class DocumentSettings
     public ContainerBuilder? Header { get; set; }
     public ContainerBuilder? FirstHeader { get; set; }
     public ContainerBuilder? Footer { get; set; }
+    public ImageSource? Background { get; set; }
+
+    /// <summary>The background of the first page, which can also be none. Without a value, it is that of the other pages.</summary>
+    public (bool IsSet, ImageSource? Image) FirstBackground { get; set; }
     public MissingCharacterPolicy MissingCharacters { get; set; } = MissingCharacterPolicy.Fail;
     public bool ShowsOutlines { get; set; }
     public bool HasBookmarks { get; set; } = true;

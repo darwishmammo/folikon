@@ -25,6 +25,15 @@ internal static class AwkwardDocuments
             doc.Attach(new Attachment("Überblick & mehr.txt", [], "text/plain", "Empty – but there"));
             doc.Metadata(new("Example <schema>", "urn:example#", "ex", [new("Kind", "A & B", "What it is"), new("Empty", "", "Nothing")]));
         }).Save(s),
+        ["backgrounds-and-sections"] = s => Pdf.Create(doc =>
+        {
+            var cover = ImageSource.FromFile(Path.Combine(AppContext.BaseDirectory, "svg", "illustrator.svg"));
+            doc.Title("Backgrounds").Culture("en-GB").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero)).Background(ImageSource.FromBytes(TestImages.Png("basn6a16"))).FirstPageBackground(cover).Footer(f => f.PageNumbers("{0}/{1}"));
+            doc.TableOfContents();
+            doc.Section(p => { p.Page(PageSize.A4.Landscape()).Background(null); p.Heading("Wide"); p.List(l => l.Item("a")); });
+            doc.Section(_ => { });
+            doc.Heading("End");
+        }).Save(s),
         ["composed-letters"] = s => Write(s, ComposedLetters.Load(('é', 'e', '´', 101, 0), ('ñ', 'n', '˜', 101, 0)), (StructureType.Paragraph, "Café Núñez, señor")),
         ["contents"] = s => Pdf.Create(doc =>
         {

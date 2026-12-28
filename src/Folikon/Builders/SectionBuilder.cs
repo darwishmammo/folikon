@@ -15,6 +15,15 @@ public sealed class SectionBuilder : ContainerBuilder
     internal Edges? PageMargins { get; private set; }
     internal ContainerBuilder? PageHeader { get; private set; }
     internal ContainerBuilder? PageFooter { get; private set; }
+    internal (bool IsSet, ImageSource? Image) PageBackground { get; private set; }
+
+    /// <summary>Sets a picture behind everything on the pages of the section.</summary>
+    /// <param name="image">The picture, or null for none.</param>
+    public SectionBuilder Background(ImageSource? image)
+    {
+        PageBackground = (true, image);
+        return this;
+    }
 
     /// <summary>Sets the size of the pages.</summary>
     /// <param name="size">The size, such as <c>PageSize.A4.Landscape()</c>.</param>

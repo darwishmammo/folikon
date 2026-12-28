@@ -1,3 +1,4 @@
+using Folikon.Core;
 using Folikon.Core.Fonts;
 
 namespace Folikon;
@@ -35,6 +36,35 @@ public sealed class FontFamily
             var data = File.ReadAllBytes(path);
             try { return FontFace.Load(data); }
             catch (FontException e) { throw new FontException($"'{Path.GetFileName(path)}': {e.Message}", e); }
+        }
+    }
+
+    /// <summary>
+    /// Loads a family that is installed on this computer. Another computer, such as a server, may not have it, or another
+    /// version of it, and then the same document looks different or gives an error. With <see cref="FromFiles"/> and files
+    /// that belong to the program, it is the same everywhere.
+    /// </summary>
+    /// <param name="name">The name of the family, such as "Segoe UI". Capital letters make no difference.</param>
+    /// <exception cref="FontException">There is no such font, or it may not be embedded.</exception>
+    public static FontFamily Installed(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var fonts = InstalledFonts.OfThisComputer;
+        if (InstalledFonts.Find(name, fonts) is not { } files)
+        {
+            var similar = Suggestions.For(name, fonts.SelectMany(f => new[] { f.Family, f.SmallFamily }).Distinct(StringComparer.OrdinalIgnoreCase));
+            throw new FontException($"The font '{name}' is not installed on this computer. {(similar.Count > 0 ? $"Similar names are {string.Join(", ", similar.Select(n => $"'{n}'"))}. " : "")}To use the same font on every computer, load it with FontFamily.FromFiles.");
+        }
+        // A collection has all styles in one file.
+        var data = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        return new(new(Load(files.Regular)!, Load(files.Bold), Load(files.Italic), Load(files.BoldItalic)));
+
+        FontFace? Load(InstalledFont? font)
+        {
+            if (font is null) return null;
+            if (!data.TryGetValue(font.Path, out var file)) data[font.Path] = file = File.ReadAllBytes(font.Path);
+            try { return FontFace.Load(file, font.Index); }
+            catch (FontException e) { throw new FontException($"'{Path.GetFileName(font.Path)}': {e.Message}", e); }
         }
     }
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Folikon.Core.Documents;
+using Folikon.Core.Drawing;
 using Folikon.Layout.Blocks;
 using Folikon.Layout.Text;
 
@@ -67,6 +68,8 @@ internal sealed class DocumentLayout
     {
         // This also checks the order of the headings, while nothing has been sent yet.
         foreach (var section in _sections) section.Body.AddStructure(writer.Root);
+        foreach (var background in _sections.SelectMany(s => new[] { s.Template.FirstBackground, s.Template.Background }).Distinct())
+            if (background?.Picture is VectorPicture picture) new PictureFonts(_context, background.TextStyle).Check(picture, background.Name);
         _context.PageCount = null;
         var number = 1;
         for (Position? next = Start(0); next is { } position; number++)
@@ -80,7 +83,7 @@ internal sealed class DocumentLayout
             }
             if (page is null) break;
 
-            Draw(page, writer);
+            Draw(page, number, writer);
             next = page.Next;
             yield return number;
         }
@@ -88,10 +91,16 @@ internal sealed class DocumentLayout
             throw new InvalidOperationException($"Folikon counted {expected} pages but drew {number - 1}. This is a bug in Folikon; please report it.");
     }
 
-    private void Draw(LaidOutPage page, DocumentWriter writer)
+    private void Draw(LaidOutPage page, int number, DocumentWriter writer)
     {
         var template = _sections[page.Section].Template;
         var canvas = writer.BeginPage(template.Width, template.Height);
+        if ((number == 1 ? template.FirstBackground ?? template.Background : template.Background) is { Picture: { } picture } background)
+        {
+            var scale = Math.Min(template.Width / picture.Width, template.Height / picture.Height);
+            var (width, height) = (scale * picture.Width, scale * picture.Height);
+            canvas.DrawImage(null, picture, (template.Width - width) / 2, (template.Height - height) / 2, width, height, new PictureFonts(_context, background.TextStyle));
+        }
         var (left, top, bottom) = (template.Margins.Left, template.Margins.Top, template.Height - template.Margins.Bottom);
         canvas.Decoration = DecorationKind.Header;
         page.Header?.Draw(canvas, left, top);

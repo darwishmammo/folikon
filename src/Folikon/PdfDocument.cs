@@ -167,7 +167,14 @@ public sealed class PdfDocument
             var (page, edges) = (section?.PageSize ?? settings.PageSize, section?.PageMargins ?? settings.Margins);
             CheckMargins(page, edges);
             return new(page.Width.Points, page.Height.Points, edges, (section?.PageHeader ?? settings.Header)?.Build(margins), settings.FirstHeader?.Build(margins),
-                (section?.PageFooter ?? settings.Footer)?.Build(margins), gap, settings.ShowsOutlines);
+                (section?.PageFooter ?? settings.Footer)?.Build(margins), gap, settings.ShowsOutlines,
+                Background(section?.PageBackground is { IsSet: true } own ? own.Image : settings.Background), settings.FirstBackground.IsSet ? Background(settings.FirstBackground.Image) : null);
+        }
+
+        PageBackground Background(ImageSource? image)
+        {
+            foreach (var warning in image?.Warnings ?? []) Report(warning);
+            return new(image?.Image, image?.Name ?? "", style);
         }
 
         void Report(Diagnostic warning)

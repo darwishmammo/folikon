@@ -93,6 +93,17 @@ public sealed class DocumentBuilder : ContainerBuilder
     public DocumentBuilder Footer(Action<ContainerBuilder> content) => Set(s => s.Footer = Nested("the footer", content));
 
     /// <summary>
+    /// Sets a picture behind everything on all pages, such as a letterhead. It is as large as possible within the page and
+    /// in its middle. Screen readers skip it, so what matters in it should also be in the document.
+    /// </summary>
+    /// <param name="image">The picture, or null for none.</param>
+    public DocumentBuilder Background(ImageSource? image) => Set(s => s.Background = image);
+
+    /// <summary>Sets another background for the first page.</summary>
+    /// <param name="image">The picture, or null for none on this page.</param>
+    public DocumentBuilder FirstPageBackground(ImageSource? image) => Set(s => s.FirstBackground = (true, image));
+
+    /// <summary>
     /// Adds a part with other pages, for example a wide table on landscape pages. It begins on a new page, and so does what
     /// follows it.
     /// </summary>

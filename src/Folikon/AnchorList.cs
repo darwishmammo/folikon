@@ -1,3 +1,4 @@
+using Folikon.Core;
 using Folikon.Core.Documents;
 using Folikon.Core.Objects;
 using Folikon.Layout.Text;
@@ -7,7 +8,7 @@ namespace Folikon;
 /// <summary>The places of a document that links can lead to, and the links that need them.</summary>
 internal sealed class AnchorList
 {
-    private const int MostSuggestions = 3, LongestCompared = 100, LongestTitle = 1000;
+    private const int LongestTitle = 1000;
 
     private readonly Dictionary<string, Anchor?> _named = new(StringComparer.Ordinal);
     private readonly List<string> _used = [];
@@ -73,24 +74,8 @@ internal sealed class AnchorList
 
     private string Suggest(string name)
     {
-        var similar = _named.Keys.Select(n => (Name: n, Distance: Distance(n, name))).Where(n => n.Distance <= Math.Max(2, name.Length / 2))
-            .OrderBy(n => n.Distance).ThenBy(n => n.Name, StringComparer.Ordinal).Take(MostSuggestions).Select(n => $"'{n.Name}'").ToList();
-        return similar.Count > 0 ? $"Similar names are {string.Join(", ", similar)}."
+        var similar = Suggestions.For(name, _named.Keys);
+        return similar.Count > 0 ? $"Similar names are {string.Join(", ", similar.Select(n => $"'{n}'"))}."
             : $"Give the name to a heading or paragraph, for example doc.Heading(\"Appendix\").Anchor(\"{name}\").";
-    }
-
-    /// <summary>How many letters have to be changed, added or removed to turn one text into the other.</summary>
-    private static int Distance(string a, string b)
-    {
-        (a, b) = (a[..Math.Min(a.Length, LongestCompared)].ToUpperInvariant(), b[..Math.Min(b.Length, LongestCompared)].ToUpperInvariant());
-        var row = Enumerable.Range(0, b.Length + 1).ToArray();
-        for (var i = 1; i <= a.Length; i++)
-        {
-            var diagonal = row[0];
-            row[0] = i;
-            for (var j = 1; j <= b.Length; j++)
-                (diagonal, row[j]) = (row[j], Math.Min(Math.Min(row[j], row[j - 1]) + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)));
-        }
-        return row[^1];
     }
 }

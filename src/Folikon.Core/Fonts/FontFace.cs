@@ -9,7 +9,6 @@ internal enum OutlineKind { TrueType, Cff }
 internal sealed class FontFace
 {
     private const uint HeadMagic = 0x5F0F3CF5;
-    private const int MaxNameSize = 512; // bytes; real names are much shorter
 
     private readonly CharacterMap _characters;
     private readonly FontData _advances;
@@ -135,30 +134,9 @@ internal sealed class FontFace
 
     private static (string Family, string PostScript) ReadNames(SfntFile file)
     {
-        string? family = null, postScript = null;
-        if (file.TryGetData("name", out var names))
-        {
-            int familyRecord = 0, postScriptRecord = 0, count = names.U16(2);
-            for (var i = 0; i < count; i++)
-            {
-                var record = 6 + i * 12;
-                var id = names.U16(record + 6);
-                // Prefer the US English Windows name; otherwise keep the first one found.
-                var isPreferred = names.U16(record) == 3 && names.U16(record + 4) == 0x409;
-                if (id == 1 && (familyRecord == 0 || isPreferred)) familyRecord = record;
-                if (id == 6 && (postScriptRecord == 0 || isPreferred)) postScriptRecord = record;
-            }
-            (family, postScript) = (ReadName(names, familyRecord), ReadName(names, postScriptRecord));
-        }
+        var (family, postScript) = file.TryGetData("name", out var names) ? (FontNames.Find(names, FontNames.Family), FontNames.Find(names, FontNames.PostScript)) : (null, null);
         family = string.IsNullOrWhiteSpace(family) ? "Unnamed" : family;
         postScript = string.Concat((postScript ?? family).Where(c => c is > ' ' and < (char)127 && !"()<>[]{}/%#".Contains(c)));
         return (family, postScript.Length == 0 ? "Unnamed" : postScript);
-    }
-
-    private static string? ReadName(FontData names, int record)
-    {
-        if (record == 0) return null;
-        var bytes = names.Bytes(names.U16(4) + names.U16(record + 10), Math.Min((int)names.U16(record + 8), MaxNameSize));
-        return names.U16(record) == 1 ? Encoding.Latin1.GetString(bytes) : Encoding.BigEndianUnicode.GetString(bytes);
     }
 }

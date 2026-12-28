@@ -1,0 +1,7 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <ItemGroup>
+    <!-- Only needed inside this repository: the packages contain it already. -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../src/Folikon.Core/Folikon.Core.csproj" />
+  </ItemGroup>
+</Project>

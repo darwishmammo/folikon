@@ -219,6 +219,14 @@ public class TableTests
         Assert.Equal("Row", pdf.Name(table, "K/2/K/0/K/0/A/Scope"));
     }
 
+    /// <summary>Totals are always at the bottom. Moving the row there would show amounts in another order than the code.</summary>
+    [Fact]
+    public void A_row_after_a_total_is_an_error()
+    {
+        var message = Assert.Throws<DocumentException>(() => Create(doc => doc.Table(t => { t.HeaderRow(r => r.Cell("A")); t.SubtotalRow(r => r.Cell("Gross")); t.Row(r => r.Cell("Paid")); t.TotalRow(r => r.Cell("Due")); }))).Message;
+        Assert.Contains("SubtotalRow", message);
+    }
+
     [Fact]
     public void A_fitting_column_takes_no_spare_room()
     {

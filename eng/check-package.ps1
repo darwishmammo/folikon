@@ -99,3 +99,26 @@ finally { Pop-Location }
 $missing = 'check.pdf', 'invoice.pdf' | Where-Object { -not (Test-Path (Join-Path $project $_)) }
 if ($LASTEXITCODE -ne 0 -or $output -notmatch 'doc\.Title' -or $output -notmatch 'BR-CO-25' -or $missing) { throw "The packages do not work in a new project:`n$output" }
 'ok     both work in a new project'
+
+# The examples, with the packages in place of the projects of this repository.
+$examples = Get-ChildItem (Join-Path $root 'examples') -Directory
+foreach ($example in $examples) {
+    $copy = New-Item (Join-Path $project "examples/$($example.Name)") -ItemType Directory
+    Copy-Item (Join-Path $example.FullName '*') $copy -Include *.cs
+    $text = Get-Content (Join-Path $example.FullName "$($example.Name).csproj") -Raw
+    $changed = $text -replace '<ProjectReference Include="\.\./\.\./src/([^/]+)/[^"]+" />', '<PackageReference Include="$1" Version="*-*" />'
+    if ($changed -eq $text) { throw "The example $($example.Name) has no reference that could be replaced." }
+    Set-Content (Join-Path $copy "$($example.Name).csproj") $changed
+}
+$projects = $examples | ForEach-Object { '<Project Path="examples/{0}/{0}.csproj" />' -f $_.Name }
+Set-Content (Join-Path $project 'Examples.slnx') "<Solution>$projects</Solution>"
+$output = dotnet build (Join-Path $project 'Examples.slnx') --nologo -v quiet 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "The examples do not build with the packages:`n$output" }
+# The web service needs requests, which the tests send.
+foreach ($example in $examples | Where-Object Name -ne 'WebApi') {
+    $output = dotnet (Join-Path $project "examples/$($example.Name)/bin/Debug/net10.0/$($example.Name).dll") $project 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "The example $($example.Name) does not work with the packages:`n$output" }
+}
+$missing = 'invoice.pdf', 'own-invoice.pdf', 'report.pdf' | Where-Object { -not (Test-Path (Join-Path $project $_)) }
+if ($missing) { throw "The examples did not create $missing." }
+"ok     $($examples.Count) examples work with the packages"

@@ -6,12 +6,17 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="PDFtoImage" />
+    <PackageReference Include="PdfPig" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Folikon/Folikon.csproj" />
     <ProjectReference Include="../../src/Folikon.EInvoice/Folikon.EInvoice.csproj" />
     <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
     <ProjectReference Include="../../src/Folikon.Layout/Folikon.Layout.csproj" />
+    <ProjectReference Include="../../examples/Invoice/Invoice.csproj" />
+    <ProjectReference Include="../../examples/OwnInvoiceDesign/OwnInvoiceDesign.csproj" />
+    <ProjectReference Include="../../examples/Report/Report.csproj" />
+    <ProjectReference Include="../../examples/WebApi/WebApi.csproj" />
     <Compile Include="../Shared/**/*.cs" LinkBase="Shared" />
     <Compile Include="../Folikon.Core.Tests/Images/TestImages.cs;../Folikon.Layout.Tests/Paging/RandomDocument.cs" LinkBase="Shared" />
     <Using Include="Xunit" />

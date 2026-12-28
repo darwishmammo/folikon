@@ -27,9 +27,11 @@ public sealed class FreeTableBuilder : IBlockSource
     /// <param name="cells">Adds the cells from left to right.</param>
     public FreeRowBuilder HeaderRow(Action<FreeRowBuilder> cells) => Add(_header, cells, HeaderScope.Column, isBold: true);
 
-    /// <summary>Adds a row.</summary>
+    /// <summary>Adds a row. This has to come before the totals.</summary>
     /// <param name="cells">Adds the cells from left to right, except where a cell from above reaches into the row.</param>
-    public FreeRowBuilder Row(Action<FreeRowBuilder> cells) => Add(_body, cells, null, isBold: false);
+    public FreeRowBuilder Row(Action<FreeRowBuilder> cells) => _totals.Count == 0
+        ? Add(_body, cells, null, isBold: false)
+        : throw new DocumentException("A table has a row after its totals, which are always at the bottom. Add the row before them, or use t.SubtotalRow for a row between two totals.");
 
     /// <summary>Adds a row like <see cref="TotalRow"/>, but not in bold, such as the net amount.</summary>
     /// <param name="cells">Adds the cells from left to right.</param>

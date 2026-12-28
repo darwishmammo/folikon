@@ -4,6 +4,12 @@
     <Project Path="eng/InvoiceCodes/InvoiceCodes.csproj" />
     <Project Path="eng/UnicodeTables/UnicodeTables.csproj" />
   </Folder>
+  <Folder Name="/examples/">
+    <Project Path="examples/Invoice/Invoice.csproj" />
+    <Project Path="examples/OwnInvoiceDesign/OwnInvoiceDesign.csproj" />
+    <Project Path="examples/Report/Report.csproj" />
+    <Project Path="examples/WebApi/WebApi.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Folikon.Core/Folikon.Core.csproj" />
     <Project Path="src/Folikon/Folikon.csproj" />

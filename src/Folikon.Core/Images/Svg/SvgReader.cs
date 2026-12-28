@@ -10,42 +10,40 @@ namespace Folikon.Core.Images.Svg;
 /// </summary>
 internal sealed partial class SvgReader
 {
-    private const int MaxDrawnElements = 250_000, MaxLevels = 1000;
+    /// <summary>Elements inside each other in the file, and <see cref="DrawingStep.Depth"/> of the picture, which needs much more stack to write and to show.</summary>
+    private const int MaxLevels = 1000, MaxDepth = 101;
     private const double MaxSize = 1_000_000;
 
     private static readonly string[] Effects = ["mask", "filter"], Markers = ["marker-start", "marker-mid", "marker-end", "marker"];
 
     private readonly SvgDocument _document;
-    private readonly Action<Diagnostic> _report;
+    private readonly SvgLoading _loading;
+    private readonly SvgBudget _budget;
     private readonly SvgStyles _styles;
     private readonly SvgGradients _gradients;
-    private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
 
     // Everything that is being drawn at the moment, from the outside in. An element inside itself would never end.
     private readonly HashSet<SvgElement> _open = new(ReferenceEqualityComparer.Instance);
-    private int _drawnElements, _points;
     private (double Width, double Height) _size;
     private double _rootFontSize = new SvgState().FontSize;
 
-    private SvgReader(SvgDocument document, Action<Diagnostic> report)
+    private SvgReader(SvgDocument document, SvgLoading loading)
     {
-        (_document, _report) = (document, report);
-        _styles = new(document.StyleSheets, s => ReportOnce(s, "FOL011", $"The style sheet of the SVG picture has a rule for '{Objects.PdfString.Shorten(s, 100)}', which Folikon does not understand and leaves out. Only names of elements, classes (.a), IDs (#a) and elements inside others (a b, a > b) are possible."));
-        _gradients = new(document, _styles, ToPixels, ReportFeature);
+        (_document, _loading, _budget) = (document, loading, loading.Budget);
+        _styles = new(document.StyleSheets, loading);
+        _gradients = new(document, _styles, _budget, ToPixels, ReportFeature);
     }
 
     private readonly record struct ViewBox(double X, double Y, double Width, double Height);
 
     /// <summary>The size of the picture in pixels, and how to draw it.</summary>
-    /// <param name="document">The file.</param>
-    /// <param name="report">Receives warnings about what cannot be drawn.</param>
-    /// <param name="level">In how many other SVG files it is.</param>
-    public static (double Width, double Height, IReadOnlyList<DrawingStep> Steps) Read(SvgDocument document, Action<Diagnostic> report, int level)
+    public static (double Width, double Height, IReadOnlyList<DrawingStep> Steps) Read(SvgDocument document, SvgLoading loading)
     {
-        var reader = new SvgReader(document, report) { _level = level };
+        var reader = new SvgReader(document, loading);
         reader._size = reader.FindSize();
         var steps = new List<DrawingStep>();
         reader.Draw(document.Root, new() { View = reader._size }, steps);
+        if (DrawingStep.DepthOf(steps) > MaxDepth) throw new ImageException("The SVG picture has too many groups with opacity or clipping inside each other, which not all PDF readers can show. Save it with fewer groups, or as PNG.");
         return (reader._size.Width, reader._size.Height, steps);
     }
 
@@ -77,9 +75,8 @@ internal sealed partial class SvgReader
     private void Draw(SvgElement element, SvgState around, List<DrawingStep> output, Dictionary<string, string>? use = null)
     {
         if (!CanBeDrawn(element, isUsed: use is not null) || !IsForEverybody(element)) return;
-        if (++_drawnElements > MaxDrawnElements) throw TooManyElements();
-        if (_open.Count >= MaxLevels || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) throw new ImageException("The SVG picture has too many elements inside each other.");
-        if (!_open.Add(element)) return;
+        _budget.Add(new(Elements: 1));
+        if (!Open(element)) return;
         try
         {
             var properties = _styles.PropertiesOf(element);
@@ -110,7 +107,21 @@ internal sealed partial class SvgReader
         finally { _open.Remove(element); }
     }
 
-    private static ImageException TooManyElements() => new("The SVG picture draws more than 250,000 elements, counting those that are repeated. Use a picture with fewer details, or a PNG.");
+    /// <summary>Begins with an element. Returns false if it is inside itself.</summary>
+    private bool Open(SvgElement element)
+    {
+        if (_open.Count >= MaxLevels) throw TooDeep();
+        CheckStack();
+        return _open.Add(element);
+    }
+
+    /// <summary>Nobody can catch the error if a stack ends, so this has to come before it.</summary>
+    private static void CheckStack()
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) throw TooDeep();
+    }
+
+    private static ImageException TooDeep() => new("The SVG picture has too many elements inside each other. Save it with fewer groups, or as PNG.");
 
     private void DrawContent(SvgElement element, Dictionary<string, string> properties, SvgState state, List<DrawingStep> output, Dictionary<string, string>? use)
     {
@@ -192,7 +203,7 @@ internal sealed partial class SvgReader
     private void DrawShape(string name, Dictionary<string, string> properties, SvgState state, List<DrawingStep> output)
     {
         if (CreatePath(name, properties, state) is not { IsEmpty: false } path) return;
-        SvgPath.CheckCount(_points += path.Points.Count);
+        _budget.AddPoints(path.Points.Count);
         if (_isMeasuring)
         {
             Measure(path, state.Matrix);
@@ -221,13 +232,18 @@ internal sealed partial class SvgReader
                     pen = pen with { Dashes = [.. pen.Dashes.Select(d => d * factor)], DashOffset = pen.DashOffset * factor };
                 }
             }
-            var (line, dots) = pen.Cap == LineCap.Butt ? (path, []) : path.SeparateDots();
+            var dots = new VectorPath();
+            var line = pen.Cap == LineCap.Butt ? path : path.SeparateDots(AddDot);
             var matrix = state.KeepsStrokeWidth ? Matrix.Identity : state.Matrix;
-            if (!line.IsEmpty && (state.KeepsStrokeWidth ? line.Transform(state.Matrix) : line).Limit() is { } limited) output.Add(new DrawingStep.Stroke(limited, paint, Limit(pen, matrix.Scale), matrix));
-            foreach (var dot in dots)
+            if (!line.IsEmpty && (state.KeepsStrokeWidth ? line.Transform(state.Matrix) : line).MoveCloser(matrix) is var (close, moved)) output.Add(new DrawingStep.Stroke(close, paint, Limit(pen, moved.Scale, close), moved));
+            if (!dots.IsEmpty) AddFill(dots, paint, isEvenOdd: false);
+
+            void AddDot(Point at)
             {
                 var radius = pen.Width / 2;
-                AddFill(pen.Cap == LineCap.Round ? VectorPath.Ellipse(dot.X, dot.Y, radius, radius) : VectorPath.Rectangle(dot.X - radius, dot.Y - radius, pen.Width, pen.Width), paint, isEvenOdd: false);
+                var dot = pen.Cap == LineCap.Round ? VectorPath.Ellipse(at.X, at.Y, radius, radius) : VectorPath.Rectangle(at.X - radius, at.Y - radius, pen.Width, pen.Width);
+                _budget.AddPoints(dot.Points.Count);
+                dots.Append(dot);
             }
         }
 
@@ -238,12 +254,19 @@ internal sealed partial class SvgReader
     }
 
     /// <summary>A pen with numbers that readers can handle. Millions of dashes would keep them busy for minutes.</summary>
-    private static Pen Limit(Pen pen, double scale)
+    /// <param name="pen">What the file says.</param>
+    /// <param name="scale">How much larger everything is on the page.</param>
+    /// <param name="path">The line, or null for letters.</param>
+    private Pen Limit(Pen pen, double scale, VectorPath? path = null)
     {
-        const double most = 1e9, smallestDash = 0.05;
-        var dashes = pen.Dashes.Select(d => Math.Min(d, most)).ToList();
-        if (dashes.Sum() * scale < smallestDash) dashes = [];
-        return pen with { Width = Math.Min(pen.Width, most), Dashes = dashes, DashOffset = double.IsFinite(pen.DashOffset) ? Math.Clamp(pen.DashOffset, -most, most) : 0 };
+        const double most = VectorPath.Farthest, smallestDash = 0.05, mostRepetitions = 100_000, repetitionsPerPoint = 10;
+        IReadOnlyList<double> dashes = [];
+        if (pen.Dashes.Count > 0 && pen.Dashes.Sum(d => Math.Min(d, most)) is var sum && sum * scale >= smallestDash && (path?.Length() ?? 0) / sum is <= mostRepetitions and var repetitions)
+        {
+            _budget.AddPoints(pen.Dashes.Count + (long)(repetitions / repetitionsPerPoint));
+            dashes = [.. pen.Dashes.Select(d => Math.Min(d, most))];
+        }
+        return pen with { Width = Math.Min(pen.Width, most), Dashes = dashes, DashOffset = VectorPath.Limit(pen.DashOffset, most) };
     }
 
     private VectorPath? CreatePath(string name, Dictionary<string, string> properties, SvgState state)
@@ -406,6 +429,7 @@ internal sealed partial class SvgReader
     {
         if (value.Trim() == "none") return [];
         if (SvgValues.Lengths(value) is not { } lengths) return null;
+        _budget.AddPoints(lengths.Count);
         var dashes = lengths.ConvertAll(l => ToPixels(l, state, state.ViewDiagonal));
         if (dashes.Exists(d => d < 0)) return null;
         if (dashes.Sum() is 0 or double.PositiveInfinity) return [];
@@ -490,17 +514,22 @@ internal sealed partial class SvgReader
     /// False for parts that need a certain program, and for texts in other languages than English, which is what a browser
     /// with the usual settings shows.
     /// </summary>
-    private static bool IsForEverybody(SvgElement element) => string.IsNullOrWhiteSpace(element.Attribute("requiredExtensions"))
-        && (element.Attribute("systemLanguage") is not { } languages || languages.Split(',').Any(l => l.Trim().Split('-')[0].Equals("en", StringComparison.OrdinalIgnoreCase)));
+    private bool IsForEverybody(SvgElement element)
+    {
+        if (!string.IsNullOrWhiteSpace(element.Attribute("requiredExtensions"))) return false;
+        if (element.Attribute("systemLanguage") is not { } languages) return true;
+        _budget.AddRead(languages.Length);
+        foreach (var range in languages.AsSpan().Split(','))
+        {
+            var language = languages.AsSpan(range).Trim();
+            if (language.StartsWith("en", StringComparison.OrdinalIgnoreCase) && (language.Length == 2 || language[2] == '-')) return true;
+        }
+        return false;
+    }
 
     private void ReportFeature(string name) =>
-        ReportOnce(name, "FOL010", $"The SVG picture uses '{name}', which Folikon does not draw. The rest is there. If something is missing, save the picture without it, or as PNG.");
+        _loading.Reports.Once("FOL010", name, () => $"The SVG picture uses '{name}', which Folikon does not draw. The rest is there. If something is missing, save the picture without it, or as PNG.");
 
     private void ReportLink(string link) =>
-        ReportOnce("link", "FOL010", $"The SVG picture refers to '{Objects.PdfString.Shorten(link, 100)}'. Folikon never opens other files or websites, so this part is missing. Save the picture with everything inside it.");
-
-    private void ReportOnce(string subject, string code, string message)
-    {
-        if (_reported.Add(code + subject)) _report(new(code, message));
-    }
+        _loading.Reports.Once("FOL010", "link", () => $"The SVG picture refers to '{Objects.PdfString.Shorten(link, 100)}'. Folikon never opens other files or websites, so this part is missing. Save the picture with everything inside it.");
 }

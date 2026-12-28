@@ -21,12 +21,15 @@ internal sealed class PdfPrecise(double value) : PdfObject
         if (!double.IsFinite(value)) throw new InvalidOperationException("A PDF number must be finite.");
         var decimals = value == 0 ? 0 : Math.Clamp(Digits - 1 - (int)Math.Floor(Math.Log10(Math.Abs(value))), 0, MostDecimals);
         var rounded = Math.Round(value, decimals);
-        output.WriteToken(rounded == 0 ? "0" : rounded.ToString("0.###############", CultureInfo.InvariantCulture));
+        output.WriteToken(rounded == 0 ? "0" : rounded.ToString(Math.Abs(rounded) > PdfReal.LargestInteger ? "0.0" : "0.###############", CultureInfo.InvariantCulture));
     }
 }
 
 internal sealed class PdfReal : PdfObject
 {
+    /// <summary>PDF/A allows larger numbers only with a decimal point, because they do not fit into 32 bits.</summary>
+    internal const double LargestInteger = int.MaxValue;
+
     public PdfReal(double value)
     {
         if (!double.IsFinite(value))
@@ -42,6 +45,6 @@ internal sealed class PdfReal : PdfObject
     internal static string Format(double value)
     {
         var rounded = Math.Round(value, 5);
-        return rounded == 0 ? "0" : rounded.ToString("0.#####", CultureInfo.InvariantCulture);
+        return rounded == 0 ? "0" : rounded.ToString(Math.Abs(rounded) > LargestInteger ? "0.0####" : "0.#####", CultureInfo.InvariantCulture);
     }
 }

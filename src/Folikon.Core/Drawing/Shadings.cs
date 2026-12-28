@@ -7,12 +7,12 @@ namespace Folikon.Core.Drawing;
 internal static class Shadings
 {
     /// <summary>The colours of a gradient.</summary>
-    public static PdfDictionary Colors(Paint.Gradient gradient) => Create(gradient, "DeviceRGB", s => [s.Color.R / 255.0, s.Color.G / 255.0, s.Color.B / 255.0]);
+    public static PdfDictionary Colors(Paint.Gradient gradient, EmbeddedPictures pictures) => Create(gradient, "DeviceRGB", pictures, s => [s.Color.R / 255.0, s.Color.G / 255.0, s.Color.B / 255.0]);
 
     /// <summary>How opaque a gradient is, as grey: white is fully opaque.</summary>
-    public static PdfDictionary Opacities(Paint.Gradient gradient) => Create(gradient, "DeviceGray", s => [s.Opacity]);
+    public static PdfDictionary Opacities(Paint.Gradient gradient, EmbeddedPictures pictures) => Create(gradient, "DeviceGray", pictures, s => [s.Opacity]);
 
-    private static PdfDictionary Create(Paint.Gradient gradient, string colorSpace, Func<GradientStop, double[]> valueOf)
+    private static PdfDictionary Create(Paint.Gradient gradient, string colorSpace, EmbeddedPictures pictures, Func<GradientStop, double[]> valueOf)
     {
         var (type, place) = gradient switch
         {
@@ -25,7 +25,7 @@ internal static class Shadings
             ["ShadingType"] = new PdfInteger(type),
             ["ColorSpace"] = new PdfName(colorSpace),
             ["Coords"] = new PdfArray(place.Select(n => new PdfPrecise(n))),
-            ["Function"] = Function(gradient.Stops, valueOf),
+            ["Function"] = pictures.FindFunction(gradient.Stops, colorSpace, () => Function(gradient.Stops, valueOf)),
             // The first and last colour go on without end.
             ["Extend"] = new PdfArray(new PdfBoolean(true), new PdfBoolean(true)),
         };

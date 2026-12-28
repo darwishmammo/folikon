@@ -83,6 +83,10 @@ internal static class AwkwardDocuments
         foreach (var (i, content) in new[]
         {
             "", "<rect width='50' height='50' fill='red'/>", "<g opacity='.5'><rect width='50' height='50' stroke='red' stroke-opacity='.3'/><circle r='30' opacity='.2'/></g>",
+            // Numbers that need more than 32 bits.
+            "<radialGradient id='h' gradientUnits='userSpaceOnUse' cx='1e200' cy='4' r='1e60'><stop stop-color='red'/><stop offset='1' stop-opacity='.1'/></radialGradient><rect width='9' height='9' fill='url(#h)'/>",
+            "<text font-size='1' y='5' letter-spacing='1e8' word-spacing='-1e30'>a b c</text><text x='1e12' y='-1e12' dx='1e30' stroke='red' stroke-width='1e200'>a<tspan x='5'>b</tspan></text>",
+            "<path d='M1e14 1e14l1e14 9' stroke='red' transform='scale(2 1)'/><path d='M1e12 1e12h-1e12' transform='translate(-1e12 -1e12)' stroke='red' stroke-width='1e10'/>",
             string.Concat(Enumerable.Repeat("<svg x='1'>", 60)) + "<rect width='50' height='50'/>" + string.Concat(Enumerable.Repeat("</svg>", 60)),
             "<path d='M0 0h50' stroke='red' stroke-dasharray='3 4' transform='scale(1 3)' stroke-width='3'/>",
             "<linearGradient id='a'><stop stop-color='red'/><stop offset='.5'/><stop offset='1' stop-color='blue'/></linearGradient><radialGradient id='b'><stop stop-opacity='0'/><stop offset='1'/></radialGradient><rect width='90' height='90' fill='url(#b)' stroke='url(#a)' stroke-width='9'/>",

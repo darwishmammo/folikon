@@ -7,7 +7,7 @@ namespace Folikon.Core.Drawing;
 /// <summary>A picture made of shapes, which is sharp at any size. Never changes after loading, so threads and documents can share it.</summary>
 internal sealed class VectorPicture : IPicture
 {
-    internal VectorPicture(double width, double height, IReadOnlyList<DrawingStep> steps, string contentHash) => (Width, Height, Steps, ContentHash) = (width, height, steps, contentHash);
+    internal VectorPicture(double width, double height, IReadOnlyList<DrawingStep> steps, string contentHash) => (Width, Height, Steps, ContentHash, Depth) = (width, height, steps, contentHash, DrawingStep.DepthOf(steps));
 
     /// <summary>The size in pixels, of which there are 96 in an inch.</summary>
     public double Width { get; }
@@ -16,6 +16,12 @@ internal sealed class VectorPicture : IPicture
     public double Height { get; }
 
     public IReadOnlyList<DrawingStep> Steps { get; }
+
+    /// <summary>How many steps are inside each other at most.</summary>
+    public int Depth { get; }
+
+    /// <summary>What readers have to draw each time that the picture is shown.</summary>
+    public DrawnWork Work { get; private init; }
 
     /// <summary>All texts in the picture and in pictures inside it.</summary>
     public IReadOnlyList<TextSpan> Texts => field ??= [.. TextsIn(Steps)];
@@ -47,10 +53,13 @@ internal sealed class VectorPicture : IPicture
     /// <summary>Reads an SVG file.</summary>
     /// <param name="svg">The complete file, which can also be compressed.</param>
     /// <param name="report">Receives warnings about what cannot be drawn.</param>
-    /// <param name="level">In how many other SVG files it is.</param>
-    public static VectorPicture Load(ReadOnlyMemory<byte> svg, Action<Diagnostic> report, int level = 0)
+    public static VectorPicture Load(ReadOnlyMemory<byte> svg, Action<Diagnostic> report) => Load(svg, new SvgLoading(new(), new(report)));
+
+    /// <summary>Reads an SVG file that can be inside another one.</summary>
+    internal static VectorPicture Load(ReadOnlyMemory<byte> svg, SvgLoading loading)
     {
-        var (width, height, steps) = SvgReader.Read(SvgDocument.Load(svg), report, level);
-        return new(width, height, steps, Convert.ToHexString(SHA256.HashData(svg.Span)));
+        var before = loading.Budget.Drawn;
+        var (width, height, steps) = SvgReader.Read(SvgDocument.Load(svg, loading.Budget), loading);
+        return new(width, height, steps, Convert.ToHexString(SHA256.HashData(svg.Span))) { Work = loading.Budget.Drawn - before };
     }
 }

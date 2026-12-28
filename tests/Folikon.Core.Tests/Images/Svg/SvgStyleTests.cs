@@ -80,6 +80,39 @@ public class SvgStyleTests
         Assert.All(["'rect:hover'", "'[x]'", "'rect + rect'"], s => Assert.Contains(reported, r => r.Message.Contains(s, StringComparison.Ordinal)));
     }
 
+    /// <summary>Browsers know more kinds of colours, and websites define names for them. In black, a chart would be wrong without anybody noticing.</summary>
+    [Fact]
+    public void Colours_that_are_not_understood_give_a_warning()
+    {
+        foreach (var (attributes, value) in new[]
+        {
+            ("fill='var(--chart-1)'", "fill: var(--chart-1)"), ("fill='oklch(0.65 0.2 40)'", "fill: oklch(0.65 0.2 40)"), ("style='--c:#0a0;fill:var(--c)'", "fill: var(--c)"), ("fill='context-fill'", "fill: context-fill"),
+            ("class='a'", "stroke: lab(50% 40 60)"), ("fill='url(#g)'", "stop-color: oklch(0.6 0.1 20)"), ("stroke-width='var(--w)'", "stroke-width: var(--w)"), ("font='1px x' style='color:oklch(1 0 0)'", "color: oklch(1 0 0)"),
+        })
+        {
+            var reported = Reported(attributes);
+            Assert.Equal("FOL010", Assert.Single(reported).Code);
+            Assert.Contains($"'{value}'", reported[0].Message);
+        }
+
+        // Where something else is understood, nobody has to know. The same is true if the element asks for the colour around it.
+        Assert.All(["fill='#0a0' style='fill:oklch(0.65 0.2 40)'", "style='fill:red;fill:oklch(0.65 0.2 40)'", "class='b' fill='oklch(0.65 0.2 40)'", "fill='var(--a, red)'", "fill=''", "fill='inherit'", "style='fill:unset'", "font-family='var(--font)'", "style='cursor:var(--x)'"],
+            a => Assert.Empty(Reported(a)));
+
+        // Thousands of warnings help nobody.
+        var many = new List<Diagnostic>();
+        Picture(string.Concat(Enumerable.Range(0, 500).Select(i => $"<rect width='9' height='9' fill='c{i}'/>")), many);
+        Assert.Equal(21, many.Count);
+        Assert.Contains("not listed", many[^1].Message);
+
+        static List<Diagnostic> Reported(string attributes)
+        {
+            var reported = new List<Diagnostic>();
+            Picture($"<style>.a{{stroke:lab(50% 40 60)}} .b{{fill:red}}</style><linearGradient id='g'><stop stop-color='oklch(0.6 0.1 20)'/></linearGradient><rect {attributes} width='9' height='9'/>", reported);
+            return reported;
+        }
+    }
+
     /// <summary>Comparing each part with every element around would take longer than anybody can wait.</summary>
     [Fact]
     public void Long_selectors_in_deep_files_are_fast()

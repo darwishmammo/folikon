@@ -19,7 +19,8 @@ internal sealed class EmbeddedPictures(PdfFileWriter file, EmbeddedImages images
 {
     // With text, a picture depends on the fonts as well.
     private readonly Dictionary<(string Hash, object? Fonts), EmbeddedPicture> _pictures = [];
-    private readonly Dictionary<(double, double), PdfReference> _opacities = [];
+    private readonly Dictionary<(string, double), PdfReference> _opacities = [];
+    private readonly Dictionary<string, Dictionary<IReadOnlyList<GradientStop>, PdfReference>> _functions = new(StringComparer.Ordinal);
 
     public EmbeddedPicture Find(VectorPicture picture, IPictureFonts fonts)
     {
@@ -46,11 +47,20 @@ internal sealed class EmbeddedPictures(PdfFileWriter file, EmbeddedImages images
 
     internal PdfReference Add(PdfDictionary dictionary) => file.Add(dictionary);
 
-    /// <summary>The setting for an opacity of areas and one of lines.</summary>
-    internal PdfReference OpacityOf(double fill, double stroke)
+    /// <summary>The function for the colours of a gradient. Many shapes can have the same one, each at its own place.</summary>
+    internal PdfReference FindFunction(IReadOnlyList<GradientStop> stops, string colorSpace, Func<PdfDictionary> create)
     {
-        if (!_opacities.TryGetValue((fill, stroke), out var reference))
-            _opacities[(fill, stroke)] = reference = file.Add(new PdfDictionary { ["Type"] = new PdfName("ExtGState"), ["ca"] = new PdfReal(fill), ["CA"] = new PdfReal(stroke) });
+        if (!_functions.TryGetValue(colorSpace, out var known)) _functions[colorSpace] = known = new(ReferenceEqualityComparer.Instance);
+        return known.TryGetValue(stops, out var function) ? function : known[stops] = file.Add(create());
+    }
+
+    /// <summary>The setting for an opacity.</summary>
+    /// <param name="kind">"ca" for areas, or "CA" for lines.</param>
+    /// <param name="opacity">From 0 to 1.</param>
+    internal PdfReference FindOpacity(string kind, double opacity)
+    {
+        if (!_opacities.TryGetValue((kind, opacity), out var reference))
+            _opacities[(kind, opacity)] = reference = file.Add(new PdfDictionary { ["Type"] = new PdfName("ExtGState"), [kind] = new PdfReal(opacity) });
         return reference;
     }
 }

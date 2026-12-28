@@ -7,12 +7,12 @@
     <!-- Only the public API: these tests see what a user of the package sees. -->
     <ProjectReference Include="../../src/Folikon/Folikon.csproj" />
     <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
-    <Compile Include="../Folikon.Core.Tests/PdfInspector.cs;../Folikon.Core.Tests/Images/TestImages.cs" LinkBase="Shared" />
+    <Compile Include="../Folikon.Core.Tests/PdfInspector.cs;../Folikon.Core.Tests/Limits.cs;../Folikon.Core.Tests/Images/TestImages.cs" LinkBase="Shared" />
     <Compile Include="../Folikon.Core.Tests/Tag.cs" LinkBase="Shared" />
     <Using Include="Xunit" />
     <Compile Include="../Samples/*.cs" LinkBase="Samples" />
     <Compile Include="../Shared/EuText.cs" LinkBase="Shared" />
-    <None Include="../assets/svg/cover.svg" Link="svg/cover.svg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../assets/svg/*.svg" LinkBase="svg" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../assets/sample-logo.png" Link="sample-logo.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

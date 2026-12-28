@@ -58,7 +58,7 @@ public class SvgTests
         ["structure/transform-origin/on-text-path"] = "text on a path",
         ["painting/display/none-on-tref"] = "text from another element (tref), which SVG 2 has removed",
         ["structure/style/attribute-selector"] = "selectors for attributes",
-        ["structure/svg/not-UTF-8-encoding"] = "encodings of old computers; the error names the encoding",
+        ["structure/svg/not-UTF-8-encoding"] = "the letters are right, but the reference picture shows them in another font",
 
         // An error is better than a guess: the page needs to know how large the picture is.
         ["structure/svg/negative-size"] = "no size",

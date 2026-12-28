@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using Folikon.Core.Fonts;
 using Folikon.Core.Text;
 
 namespace Folikon.Core.Drawing;
@@ -57,6 +59,31 @@ internal readonly record struct PlacedText(ShapedRun Run, TextSpan Span, double 
 /// <summary>Places the letters of a text in a picture, as soon as its font is known.</summary>
 internal static class PictureText
 {
+    /// <summary>Shapes letters one by one. The same ones come again and again, so it remembers them for one text.</summary>
+    private sealed class LetterShaper(IPictureFonts fonts)
+    {
+        private readonly Dictionary<(string, bool, bool), IReadOnlyList<ShapedRun>> _letters = [];
+        private readonly Dictionary<(string, string, bool, bool), int> _kerning = [];
+
+        public IReadOnlyList<ShapedRun> Shape(string letter, TextSpan span)
+        {
+            var key = (letter, span.IsBold, span.IsItalic);
+            return _letters.TryGetValue(key, out var known) ? known : _letters[key] = fonts.Shape(letter, span.IsBold, span.IsItalic);
+        }
+
+        /// <summary>How much closer or farther than usual the font wants two letters to be, in its own units.</summary>
+        public int Kerning(string first, string second, TextSpan span)
+        {
+            var key = (first, second, span.IsBold, span.IsItalic);
+            if (_kerning.TryGetValue(key, out var known)) return known;
+            if (fonts.Shape(first + second, span.IsBold, span.IsItalic) is not [var both] || Shape(first, span) is not [var a] || Shape(second, span) is not [var b]) return _kerning[key] = 0;
+            // Letters that are drawn as one have no distance.
+            return _kerning[key] = both.Glyphs.Count == a.Glyphs.Count + b.Glyphs.Count ? Advance(both) - Advance(a) - Advance(b) : 0;
+
+            static int Advance(ShapedRun run) => run.Glyphs.Sum(g => g.AdvanceX);
+        }
+    }
+
     /// <summary>Letters without any instructions between them.</summary>
     private sealed class Segment(TextSpan span, int start, LetterPlace place, IReadOnlyList<ShapedRun> runs, int letters)
     {
@@ -141,11 +168,13 @@ internal static class PictureText
     {
         var segments = new List<Segment>();
         var offset = 0;
+        var letterShaper = new LetterShaper(fonts);
+        var (isEdge, hasLength) = PlacesOf(text.Lengths, text.Spans.Sum(s => s.Text.Length));
         foreach (var span in text.Spans)
         {
-            if (EvenSpacing(span, fonts) is { } even)
+            if (EvenSpacing(span, fonts, letterShaper) is { } even)
             {
-                segments.Add(new(span, offset, span.Places![0], Space(span, span.Text, even, fonts, out var count), count));
+                segments.Add(new(span, offset, span.Places![0], Space(span, span.Text, even, letterShaper, out var count), count));
                 offset += span.Text.Length;
                 continue;
             }
@@ -154,11 +183,11 @@ internal static class PictureText
                 var end = EndOfLetter(span.Text, start);
                 var place = span.Places?[start] ?? default;
                 // Turned letters stand alone. Otherwise the text goes on up to the next instruction.
-                while (end < span.Text.Length && place.Rotation == 0 && (span.Places?[end] ?? default) == default && !text.Lengths.Any(l => l.Start == offset + end || l.End == offset + end)) end = EndOfLetter(span.Text, end);
+                while (end < span.Text.Length && place.Rotation == 0 && (span.Places?[end] ?? default) == default && isEdge?[offset + end] != true) end = EndOfLetter(span.Text, end);
                 var content = span.Text[start..end];
-                var isSpaced = span.LetterSpacing != 0 || span.WordSpacing != 0 || text.Lengths.Any(l => l.Start <= offset + start && l.End >= offset + end);
+                var isSpaced = span.LetterSpacing != 0 || span.WordSpacing != 0 || hasLength?[offset + start] == true;
                 var letters = 0;
-                var runs = isSpaced ? Space(span, content, span.LetterSpacing, fonts, out letters) : fonts.Shape(content, span.IsBold, span.IsItalic);
+                var runs = isSpaced ? Space(span, content, span.LetterSpacing, letterShaper, out letters) : fonts.Shape(content, span.IsBold, span.IsItalic);
                 segments.Add(new(span, offset + start, place, runs, letters));
                 start = end;
             }
@@ -169,8 +198,8 @@ internal static class PictureText
         {
             var (segment, next) = (segments[i], segments[i + 1]);
             if (next.Place is not { X: null, Y: null } || (segment.Span.Size, segment.Span.IsBold, segment.Span.IsItalic) != (next.Span.Size, next.Span.IsBold, next.Span.IsItalic) || segment.Runs is not [.., var last] || next.Runs is not [var following, ..]) continue;
-            var kerning = Kerning(LastLetter(last.Text), following.Text[..EndOfLetter(following.Text, 0)], segment.Span, fonts);
-            if (kerning != 0) segment.Runs = [.. segment.Runs.SkipLast(1), WidenEnd(last, kerning)];
+            var kerning = letterShaper.Kerning(LastLetter(last.Text), following.Text[..EndOfLetter(following.Text, 0)], segment.Span);
+            if (kerning != 0) segment.Runs = [.. segment.Runs.SkipLast(1), last with { Glyphs = [.. last.Glyphs.SkipLast(1), last.Glyphs[^1] with { AdvanceX = last.Glyphs[^1].AdvanceX + kerning }] }];
         }
         return segments;
 
@@ -182,11 +211,27 @@ internal static class PictureText
         }
     }
 
+    /// <summary>For each letter, whether a part with a fixed length begins or ends before it, and whether it is in such a part. Null if there are none.</summary>
+    private static (bool[]? IsEdge, bool[]? HasLength) PlacesOf(IReadOnlyList<TextLength> lengths, int letters)
+    {
+        if (lengths.Count == 0) return default;
+        var (isEdge, hasLength, changes) = (new bool[letters + 1], new bool[letters + 1], new int[letters + 1]);
+        foreach (var length in lengths)
+        {
+            isEdge[length.Start] = isEdge[length.End] = true;
+            changes[length.Start]++;
+            changes[length.End]--;
+        }
+        var open = 0;
+        for (var i = 0; i <= letters; i++) hasLength[i] = (open += changes[i]) > 0;
+        return (isEdge, hasLength);
+    }
+
     /// <summary>
     /// The extra space for a text whose letters were placed one by one for another font. In the font of the document, their
     /// distances would look random, so only the first and the last place count. Null if the letters can stay where they are.
     /// </summary>
-    private static double? EvenSpacing(TextSpan span, IPictureFonts fonts)
+    private static double? EvenSpacing(TextSpan span, IPictureFonts fonts, LetterShaper letterShaper)
     {
         if (span.Places is not { Count: > 1 } places || span.FontName is null) return null;
         var font = fonts.Get(span.IsBold, span.IsItalic);
@@ -198,14 +243,16 @@ internal static class PictureText
             (last, letters) = (i, letters + 1);
         }
         if (letters < 2) return null;
-        var usual = Space(span, span.Text[..last], 0, fonts, out _).Sum(r => WidthOf(r, span.Size));
+        var usual = Space(span, span.Text[..last], 0, letterShaper, out _).Sum(r => WidthOf(r, span.Size));
         return (places[last].X!.Value - places[0].X!.Value - usual) / (letters - 1);
     }
 
     /// <summary>Makes a part of the text as long as the file wants it.</summary>
     private static void Fit(List<Segment> segments, TextLength wanted)
     {
-        var inside = segments.FindAll(s => s.Start >= wanted.Start && s.Start < wanted.End);
+        // They are in the order of the text.
+        var first = FirstFrom(segments, wanted.Start);
+        var inside = segments[first..FirstFrom(segments, wanted.End)];
         var letters = inside.Sum(s => s.Letters);
         if (letters == 0) return;
         var width = inside.Sum(s => s.Width + s.Place.Dx) - inside[^1].SpaceAtEnd * inside[^1].ScaleX;
@@ -220,40 +267,52 @@ internal static class PictureText
         }
     }
 
+    /// <summary>The number of segments that begin before a letter.</summary>
+    private static int FirstFrom(List<Segment> segments, int letter)
+    {
+        var (low, high) = (0, segments.Count);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (segments[middle].Start < letter) low = middle + 1;
+            else high = middle;
+        }
+        return low;
+    }
+
     /// <summary>Shapes each letter for itself, without ligatures, and adds space after it.</summary>
-    private static List<ShapedRun> Space(TextSpan span, string text, double spacing, IPictureFonts fonts, out int letters)
+    private static List<ShapedRun> Space(TextSpan span, string text, double spacing, LetterShaper letterShaper, out int letters)
     {
         var runs = new List<ShapedRun>();
+        // One run for neighbours in the same font keeps the text together for people who copy it.
+        var (font, runText, glyphs) = ((FontFace?)null, new StringBuilder(), new List<ShapedGlyph>());
         letters = 0;
         for (var start = 0; start < text.Length;)
         {
             var end = EndOfLetter(text, start);
-            var kerning = end < text.Length ? Kerning(text[start..end], text[end..EndOfLetter(text, end)], span, fonts) : 0;
-            foreach (var run in fonts.Shape(text[start..end], span.IsBold, span.IsItalic))
+            var letter = text[start..end];
+            var kerning = end < text.Length ? letterShaper.Kerning(letter, text[end..EndOfLetter(text, end)], span) : 0;
+            foreach (var run in letterShaper.Shape(letter, span))
             {
-                var spaced = Widen(WidenEnd(run, kerning), span.Size, spacing + (text[start] == ' ' ? span.WordSpacing : 0));
-                // One run for neighbours in the same font keeps the text together for people who copy it.
-                if (runs.Count > 0 && ReferenceEquals(runs[^1].Font, run.Font)) runs[^1] = new(run.Font, runs[^1].Text + run.Text, [.. runs[^1].Glyphs, .. spaced.Glyphs.Select(g => g with { Cluster = g.Cluster + runs[^1].Text.Length })]);
-                else runs.Add(spaced);
+                if (!ReferenceEquals(font, run.Font)) FinishRun();
+                font = run.Font;
+                var spaced = Widen(run, span.Size, spacing + (text[start] == ' ' ? span.WordSpacing : 0)).Glyphs;
+                for (var i = 0; i < spaced.Count; i++) glyphs.Add(spaced[i] with { Cluster = spaced[i].Cluster + runText.Length, AdvanceX = spaced[i].AdvanceX + (i == spaced.Count - 1 ? kerning : 0) });
+                runText.Append(run.Text);
             }
             letters++;
             start = end;
         }
+        FinishRun();
         return runs;
+
+        void FinishRun()
+        {
+            if (font is not null) runs.Add(new(font, runText.ToString(), [.. glyphs]));
+            runText.Clear();
+            glyphs.Clear();
+        }
     }
-
-    /// <summary>How much closer or farther than usual the font wants two letters to be, in its own units.</summary>
-    private static int Kerning(string first, string second, TextSpan span, IPictureFonts fonts)
-    {
-        if (fonts.Shape(first + second, span.IsBold, span.IsItalic) is not [var both] || fonts.Shape(first, span.IsBold, span.IsItalic) is not [var a] || fonts.Shape(second, span.IsBold, span.IsItalic) is not [var b]) return 0;
-        // Letters that are drawn as one have no distance.
-        return both.Glyphs.Count == a.Glyphs.Count + b.Glyphs.Count ? Advance(both) - Advance(a) - Advance(b) : 0;
-
-        static int Advance(ShapedRun run) => run.Glyphs.Sum(g => g.AdvanceX);
-    }
-
-    private static ShapedRun WidenEnd(ShapedRun run, int units) =>
-        units == 0 || run.Glyphs.Count == 0 ? run : run with { Glyphs = [.. run.Glyphs.SkipLast(1), run.Glyphs[^1] with { AdvanceX = run.Glyphs[^1].AdvanceX + units }] };
 
     /// <summary>Adds space after the last glyph of each letter.</summary>
     private static ShapedRun Widen(ShapedRun run, double size, double spacing)

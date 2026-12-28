@@ -9,7 +9,11 @@ namespace Folikon.Core.Images.Svg;
 /// </summary>
 internal sealed partial class SvgReader
 {
+    /// <summary>Placing a letter is as much work as drawing several points.</summary>
+    private const int PointsPerLetter = 4;
+
     private static readonly BuiltInPictureFonts MeasuringFonts = new();
+    private static readonly List<double> NoValues = [];
 
     /// <summary>One character with the style it has.</summary>
     private readonly record struct Letter(char Character, int Style, bool KeepsSpaces);
@@ -63,8 +67,11 @@ internal sealed partial class SvgReader
         // Elements inside others come later, and their instructions count more.
         foreach (var instructions in collected.Instructions)
         {
-            var number = 0;
-            for (var i = newIndex[instructions.Start]; i < newIndex[instructions.End]; i++)
+            var (first, end, number) = (newIndex[instructions.Start], newIndex[instructions.End], 0);
+            if (instructions is { X.Count: 0, Y.Count: 0, Dx.Count: 0, Dy.Count: 0, Rotation.Count: 0 }) continue;
+            // Elements inside each other change the same letters again.
+            _budget.AddPoints(end - first);
+            for (var i = first; i < end; i++)
             {
                 if (char.IsLowSurrogate(collected.Letters[kept[i]].Character)) continue;
                 var (x, y, dx, dy, rotation) = (At(instructions.X), At(instructions.Y), At(instructions.Dx), At(instructions.Dy), At(instructions.Rotation) ?? (instructions.Rotation.Count > 0 ? instructions.Rotation[^1] : null));
@@ -77,6 +84,15 @@ internal sealed partial class SvgReader
             }
         }
 
+        // The same as for lines: letters that are far away begin near 0, and the matrix moves them.
+        var matrix = state.Matrix;
+        if (places[0] is { X: { } left, Y: { } top } && (Math.Abs(left) > VectorPath.Far || Math.Abs(top) > VectorPath.Far))
+        {
+            matrix = Matrix.Translate(left, top).Then(matrix);
+            if (!matrix.IsUsable) return null;
+            for (var i = 0; i < places.Length; i++) places[i] = places[i] with { X = places[i].X - left, Y = places[i].Y - top };
+        }
+
         var spans = new List<TextSpan>();
         for (var start = 0; start < kept.Count;)
         {
@@ -87,18 +103,23 @@ internal sealed partial class SvgReader
             spans.Add(collected.Styles[style] with { Text = Repair(text.ToString()), Places = hasPlaces ? places[start..end] : null });
             start = end;
         }
-        var lengths = collected.Instructions.Where(i => i.Length >= 0 && newIndex[i.End] > newIndex[i.Start]).Select(i => new TextLength(newIndex[i.Start], newIndex[i.End], i.Length!.Value, i.ChangesLetters));
-        return new(spans, [.. lengths], state.Matrix);
+        var lengths = collected.Instructions.Where(i => i.Length >= 0 && newIndex[i.End] > newIndex[i.Start]).Select(i => new TextLength(newIndex[i.Start], newIndex[i.End], i.Length!.Value, i.ChangesLetters)).ToList();
+        _budget.AddPoints(lengths.Sum(l => (long)l.End - l.Start) * PointsPerLetter);
+        return new(spans, lengths, matrix);
     }
 
     private void Collect(SvgElement element, Dictionary<string, string> properties, SvgState state, CollectedText text)
     {
+        CheckStack();
         var (start, place) = (text.Letters.Count, text.Instructions.Count);
-        List<double> Read(string name, double all) => SvgValues.Lengths(properties.GetValueOrDefault(name))?.ConvertAll(l => Limit(ToPixels(l, state, all))) ?? [];
-        var (x, y, dx, dy) = (Read("x", state.View.Width), Read("y", state.View.Height), Read("dx", state.View.Width), Read("dy", state.View.Height));
+        List<double> Read(string name, double all, double most) =>
+            properties.TryGetValue(name, out var value) ? SvgValues.Lengths(value)?.ConvertAll(l => VectorPath.Limit(ToPixels(l, state, all), most)) ?? NoValues : NoValues;
+        var (x, y) = (Read("x", state.View.Width, VectorPath.FarthestInFile), Read("y", state.View.Height, VectorPath.FarthestInFile));
+        var (dx, dy) = (Read("dx", state.View.Width, VectorPath.Farthest), Read("dy", state.View.Height, VectorPath.Farthest));
         // A text without a place begins at 0, 0.
         if (element.Name == "text") (x, y) = (x.Count > 0 ? x : [0], y.Count > 0 ? y : [0]);
-        var rotation = SvgValues.Numbers(properties.GetValueOrDefault("rotate"));
+        var rotation = properties.TryGetValue("rotate", out var angles) ? SvgValues.Numbers(angles) : NoValues;
+        _budget.AddPoints(x.Count + y.Count + dx.Count + dy.Count + rotation.Count);
 
         int? style = null;
         foreach (var child in element.Children)
@@ -110,13 +131,13 @@ internal sealed partial class SvgReader
                     style = text.Styles.Count;
                     text.Styles.Add(StyleOf(element, properties, state));
                 }
-                foreach (var c in child.Text!) text.Letters.Add(new(SvgScanner.IsSpace(c) ? ' ' : c, style.Value, state.KeepsSpaces));
-                SvgPath.CheckCount(_points += child.Text!.Length);
+                _budget.AddPoints(child.Text!.Length * (long)PointsPerLetter);
+                foreach (var c in child.Text) text.Letters.Add(new(SvgScanner.IsSpace(c) ? ' ' : c, style.Value, state.KeepsSpaces));
                 continue;
             }
             if (child.Name is "textPath" or "tref") ReportFeature(child.Name);
             if (child.Name is not ("tspan" or "a") || !IsForEverybody(child)) continue;
-            if (++_drawnElements > MaxDrawnElements) throw TooManyElements();
+            _budget.Add(new(Elements: 1));
             var inner = _styles.PropertiesOf(child);
             if (inner.GetValueOrDefault("display")?.Trim() == "none") continue;
             Collect(child, inner, Inherit(state, inner), text);
@@ -166,7 +187,7 @@ internal sealed partial class SvgReader
         }
     }
 
-    private static double Limit(double value) => double.IsFinite(value) ? Math.Clamp(value, -1e9, 1e9) : 0;
+    private static double Limit(double value) => VectorPath.Limit(value, VectorPath.Farthest);
 
     private static TextBaseline? ReadBaseline(string? value) => value?.Trim() switch
     {

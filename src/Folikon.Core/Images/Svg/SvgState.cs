@@ -17,9 +17,14 @@ internal sealed record SvgPaint(SvgPaintKind Kind, RgbColor Color = default, dou
     public static SvgPaint? Read(string text)
     {
         text = text.Trim();
+        // Only one colour can stand in for a gradient.
+        return ReadReference(text, out var rest) is { } id ? new(SvgPaintKind.Reference, Id: id, Fallback: ReadColor(rest)) : ReadColor(text);
+    }
+
+    private static SvgPaint? ReadColor(string text)
+    {
         if (text.Equals("none", StringComparison.OrdinalIgnoreCase)) return None;
         if (text.Equals("currentColor", StringComparison.OrdinalIgnoreCase)) return new(SvgPaintKind.CurrentColor);
-        if (ReadReference(text, out var rest) is { } id) return new(SvgPaintKind.Reference, Id: id, Fallback: rest.Length == 0 ? null : Read(rest));
         // Colours for printers can follow, which only few programs know.
         var printer = text.IndexOf(" icc-color(", StringComparison.OrdinalIgnoreCase);
         return SvgValues.Color(printer < 0 ? text : text.AsSpan(0, printer)) is var (color, opacity) ? new(SvgPaintKind.Color, color, opacity) : null;

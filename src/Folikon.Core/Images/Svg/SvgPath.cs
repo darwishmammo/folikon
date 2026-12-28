@@ -5,9 +5,6 @@ namespace Folikon.Core.Images.Svg;
 /// <summary>Reads path data such as "M10 20h5v5z".</summary>
 internal static class SvgPath
 {
-    /// <summary>For one picture. Together with the other limits, it keeps every picture below 5 seconds and 100 MB.</summary>
-    public const int MaxPoints = 2_000_000;
-
     /// <summary>The path up to the first mistake, which is what the standard asks for.</summary>
     public static VectorPath Read(string? data)
     {
@@ -68,16 +65,11 @@ internal static class SvgPath
                 case 'Z': path.Close(); break;
             }
             previous = kind;
-            CheckCount(path.Points.Count);
+            SvgBudget.CheckPoints(path.Points.Count);
         }
         return path;
 
         static Point Mirror(Point point, Point center) => new(2 * center.X - point.X, 2 * center.Y - point.Y);
-    }
-
-    public static void CheckCount(int points)
-    {
-        if (points > MaxPoints) throw new ImageException("The SVG picture has more than 2 million points, counting those that are repeated. Use a picture with fewer details, or a PNG.");
     }
 
     /// <summary>Reads the points of a polygon. A coordinate without a partner is left out.</summary>
@@ -89,7 +81,7 @@ internal static class SvgPath
         {
             if (path.IsEmpty) path.MoveTo(new(x, y));
             else path.LineTo(new(x, y));
-            CheckCount(path.Points.Count);
+            SvgBudget.CheckPoints(path.Points.Count);
             if (!scanner.SkipSeparator()) break;
         }
         if (path.Points.Count < 2) return new();

@@ -102,6 +102,38 @@ public class SvgReaderTests
         Assert.Equal((Matrix.Identity, "M0 0 L15 0", 2), (fixedWidth.Matrix, Show(fixedWidth.Path), fixedWidth.Pen.Width));
     }
 
+    /// <summary>Charts can have seconds or milliseconds since 1970 as coordinates. Readers calculate with seven digits, so these must not reach them.</summary>
+    [Theory]
+    [InlineData(1700000000, 86400), InlineData(1700000000000, 86400000), InlineData(1700000000000, 31536000000), InlineData(-1700000000, 300)]
+    public void Coordinates_can_be_far_away(double start, double length)
+    {
+        var (end, middle) = (start + length, start + length / 2);
+        var picture = Load(FormattableString.Invariant($"""
+            <svg width='300' height='100' viewBox='{start} 0 {length} 100' preserveAspectRatio='none' xmlns='http://www.w3.org/2000/svg'>
+              <linearGradient id='g' gradientUnits='userSpaceOnUse' x1='{start}' x2='{end}'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient>
+              <rect x='{start}' width='{length}' height='100' fill='url(#g)'/>
+              <polyline points='{start},90 {middle},20 {end},10' stroke='red' fill='none'/>
+              <polyline points='{start},90 {middle},20 {end},10' stroke='red' fill='none' vector-effect='non-scaling-stroke'/>
+              <text x='{middle}' y='50'>a<tspan x='{end}'>b</tspan></text>
+            </svg>
+            """));
+        Assert.Equal(4, picture.Steps.Count);
+
+        var gradient = (Paint.Linear)((DrawingStep.Fill)picture.Steps[0]).Paint;
+        AssertNear([(0, 0), (300, 0)], [gradient.Matrix.Apply(new(gradient.X1, gradient.Y1)), gradient.Matrix.Apply(new(gradient.X2, gradient.Y2))]);
+        foreach (var line in picture.Steps.OfType<DrawingStep.Stroke>()) AssertNear([(0, 90), (150, 20), (300, 10)], line.Path.Points.Select(line.Matrix.Apply));
+        var text = Assert.IsType<DrawingStep.Text>(picture.Steps[3]);
+        AssertNear([(150, 50)], [text.Matrix.Apply(new(text.Spans[0].Places![0].X!.Value, text.Spans[0].Places![0].Y!.Value))]);
+        Assert.Equal(300, text.Matrix.Apply(new(text.Spans[1].Places![0].X!.Value, 0)).X, 0.01);
+
+        // What readers have to calculate with.
+        Assert.All([gradient.X1, gradient.Matrix.E, text.Matrix.E, text.Spans[0].Places![0].X!.Value], n => Assert.InRange(n, -1e5, 1e5));
+        Assert.All(picture.Steps.OfType<DrawingStep.Stroke>(), s => Assert.InRange(Math.Max(Math.Abs(s.Matrix.E), Math.Abs(s.Path.Points[0].X)), 0, 1e5));
+
+        static void AssertNear((double X, double Y)[] expected, IEnumerable<Point> points) =>
+            Assert.All(expected.Zip(points, (e, p) => (e, p)), pair => Assert.True(Math.Abs(pair.e.X - pair.p.X) < 0.01 && Math.Abs(pair.e.Y - pair.p.Y) < 0.01, $"{pair.p} instead of {pair.e}"));
+    }
+
     [Fact]
     public void Lines_can_be_behind_areas()
     {

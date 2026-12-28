@@ -114,7 +114,8 @@ A report of 52 pages is in [ReportSample.cs](tests/Samples/ReportSample.cs). The
 
 - In SVG, these parts are left out, each with a warning: filters, masks, patterns, markers such as arrowheads, repeating
   gradients, text on a path, underlined and vertical text, blend modes, animation, and HTML inside the picture. Of style
-  sheets, selectors for attributes and states are not understood.
+  sheets, selectors for attributes and states are not understood, and neither are colours such as `oklch(…)` or names
+  that a website defines, such as `var(--accent)`.
 - Links in headers and footers are plain text, because screen readers skip these places.
 - An error on a later page leaves a stream with the pages before it. Files are only replaced if all went well.
 - Variable fonts use their default style, without the letter forms that depend on the style.

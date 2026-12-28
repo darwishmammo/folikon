@@ -10,7 +10,7 @@ internal readonly record struct Matrix(double A, double B, double C, double D, d
     public double Determinant => A * D - B * C;
 
     /// <summary>False if areas become lines or points, or if numbers are too large to be drawn.</summary>
-    public bool IsUsable => Math.Abs(Determinant) is > 1e-18 and < 1e18 && Math.Abs(E) < 1e12 && Math.Abs(F) < 1e12;
+    public bool IsUsable => Math.Abs(Determinant) is > 1e-18 and < 1e18 && Math.Abs(E) < 1e15 && Math.Abs(F) < 1e15;
 
     /// <summary>True if circles stay circles. Pens then keep their shape and only change their width.</summary>
     public bool KeepsShapes

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 using Folikon.Core.Documents;
 using Folikon.Core.Drawing;
@@ -9,13 +10,13 @@ internal sealed partial class SvgReader
 {
     private const int MaxPicturesInside = 5;
 
-    // Null for those that cannot be read.
-    private readonly Dictionary<string, IPicture?> _pictures = new(StringComparer.Ordinal);
-    private int _level;
+    // Null for those that cannot be read. The same picture can be there several times, but its text is long. So it is first
+    // looked up by the place of the text in memory, which stays the same for each element.
+    private readonly Dictionary<string, IPicture?> _pictures = new(StringComparer.Ordinal), _picturesByPlace = new(ReferenceEqualityComparer.Instance);
 
     private void DrawImage(Dictionary<string, string> properties, SvgState state, List<DrawingStep> output)
     {
-        if (properties.GetValueOrDefault("href")?.Trim() is not { Length: > 0 } link || FindPicture(link) is not { } picture) return;
+        if (properties.GetValueOrDefault("href") is not { } link || FindPicture(link) is not { } picture) return;
         double? width = Get(properties, "width", state, state.View.Width), height = Get(properties, "height", state, state.View.Height);
         if (width <= 0 || height <= 0) return;
         // Like on a website: without a size, it is as large as it is, and one side is enough for both.
@@ -32,6 +33,7 @@ internal sealed partial class SvgReader
         var how = properties.GetValueOrDefault("preserveAspectRatio");
         var place = Matrix.Scaling(picture.Width, picture.Height).Then(Fit(new(0, 0, picture.Width, picture.Height), w, h, how)).Then(Matrix.Translate(x, y)).Then(state.Matrix);
         if (!place.IsUsable) return;
+        if (picture is RasterImage raster) _budget.Add(new(0, Pixels: (long)raster.Width * raster.Height));
         var image = new DrawingStep.Image(picture, place, 1);
         output.Add(how?.Contains("slice", StringComparison.Ordinal) == true ? new DrawingStep.Clip(area.Transform(state.Matrix), EvenOdd: false, [image]) : image);
     }
@@ -39,25 +41,34 @@ internal sealed partial class SvgReader
     /// <summary>The picture in an address such as "data:image/png;base64,…", or null with a warning.</summary>
     private IPicture? FindPicture(string link)
     {
-        if (!link.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        if (_picturesByPlace.TryGetValue(link, out var picture) || _pictures.TryGetValue(link, out picture))
         {
-            ReportLink(link);
-            return null;
+            // Loading it has counted what is in it once.
+            if (picture is VectorPicture again) _budget.Add(again.Work);
+            return _picturesByPlace[link] = picture;
         }
-        if (_pictures.TryGetValue(link, out var known)) return known;
-        try { return _pictures[link] = Load(ReadData(link)); }
-        catch (Exception e) when (e is ImageException or FormatException)
+        var trimmed = link.Trim();
+        if (!trimmed.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
         {
-            ReportOnce("image", "FOL010", $"An image inside the SVG picture cannot be read, so it is missing. {e.Message}");
-            return _pictures[link] = null;
+            if (trimmed.Length > 0) ReportLink(trimmed);
         }
+        else
+        {
+            try { picture = Load(ReadData(trimmed)); }
+            catch (Exception e) when (e is ImageException or FormatException)
+            {
+                _loading.Reports.Once("FOL010", "image", () => $"An image inside the SVG picture cannot be read, so it is missing. {e.Message}");
+            }
+        }
+        return _pictures[link] = _picturesByPlace[link] = picture;
     }
 
     private IPicture Load(byte[] data)
     {
-        if (!VectorPicture.IsSvg(data)) return RasterImage.Load(data, _report);
-        if (_level >= MaxPicturesInside) throw new ImageException("There are too many SVG pictures inside each other.");
-        return VectorPicture.Load(data, _report, _level + 1);
+        if (VectorPicture.IsSvg(data)) return _loading.Level < MaxPicturesInside ? VectorPicture.Load(data, _loading with { Level = _loading.Level + 1 }) : throw new ImageException("There are too many SVG pictures inside each other.");
+        // PNG files are unpacked, and a few kilobytes can become 50 megabytes. The size is at the beginning.
+        if (PngDecoder.IsPng(data) && data.Length >= 24) _budget.AddLoadedPixels((long)BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(16)) * BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(20)));
+        return RasterImage.Load(data, _loading.Reports.Add);
     }
 
     private static byte[] ReadData(string link)

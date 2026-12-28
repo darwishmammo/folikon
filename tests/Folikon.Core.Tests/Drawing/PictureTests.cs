@@ -59,7 +59,7 @@ public class PictureTests
         var group = pdf.Get<StreamToken>(pdf.Catalog, "Pages/Kids/0/Resources/XObject/Fm1/Resources/XObject/X1");
         Assert.Equal("Transparency", pdf.Name(group, "Group/S"));
         Assert.Equal(0.3, pdf.Number(group, "Resources/ExtGState/G1/CA"));
-        Assert.Equal(1, pdf.Number(group, "Resources/ExtGState/G1/ca"));
+        Assert.False(pdf.Get<DictionaryToken>(group, "Resources/ExtGState/G1").Data.ContainsKey("ca"));
     }
 
     /// <summary>Charts have thousands of lines in the same colour.</summary>

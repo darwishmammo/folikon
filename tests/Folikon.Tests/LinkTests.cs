@@ -13,8 +13,14 @@ public class LinkTests
         // Browsers want other names of hosts than people do.
         Assert.Equal("https://xn--mnchen-3ya.example/stra%C3%9Fe?a=%C3%A4#%C3%B6", Address("https://münchen.example/straße?a=ä#ö"));
         Assert.Equal("https://user@xn--mnchen-3ya.example:8080/", Address("https://user@münchen.example:8080/"));
+        // Mail programs want no slashes, and only the part after the @ is the name of a host.
+        Assert.Equal("mailto:info@example.de?subject=R%C3%BCckfrage%20zur%20Rechnung%205", Address("mailto:info@example.de?subject=Rückfrage zur Rechnung 5"));
+        Assert.Equal("mailto:j%C3%B6rg@xn--mnchen-3ya.example,a@example.de?cc=b@example.de&body=100%25%20%E2%82%AC", Address("mailto:jörg@münchen.example, a@example.de?cc=b@example.de&body=100%25 €"));
+        Assert.Equal("mailto:a@example.de?subject=5%25%20Rabatt", Address("mailto:a@example.de?subject=5% Rabatt"));
+        Assert.Equal("mailto:?subject=%C3%84nderung", Address("mailto:?subject=Änderung"));
+        Assert.Equal("tel:+4922155501", Address("tel:+49 221 555 01"));
 
-        Assert.All(["javascript:alert(1)", "file:///c:/x", "ftp://example.org/", "data:text/html,a", "", " ", "/page", "https://", "C:\\file.txt"],
+        Assert.All(["javascript:alert(1)", "file:///c:/x", "ftp://example.org/", "data:text/html,a", "", " ", "/page", "https://", "C:\\file.txt", "mailto:", "mailto:info", "mailto:info@", "mailto:@example.org", "mailto:a@example.org,", "tel:", "tel:abc"],
             a => Assert.All([$"'{a}'", "https"], part => Assert.Contains(part, Assert.Throws<DocumentException>(() => Address(a)).Message)));
         Assert.Contains("'https://www.example.org'", Assert.Throws<DocumentException>(() => Address("www.example.org")).Message);
         Assert.Contains("'mailto:info@example.org'", Assert.Throws<DocumentException>(() => Address("info@example.org")).Message);

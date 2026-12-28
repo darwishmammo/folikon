@@ -16,6 +16,12 @@ internal enum PathVerb : byte { Move, Line, Curve, Close }
 /// <summary>Lines and Bézier curves. It is filled by one owner and does not change after that.</summary>
 internal sealed class VectorPath
 {
+    /// <summary>Readers calculate with about seven digits. Above this number, places that are a tenth of a pixel apart become the same.</summary>
+    public const double Far = 1e5;
+
+    /// <summary>The largest coordinate in a PDF, and the largest that is read from another file. The latter has enough for times in milliseconds.</summary>
+    public const double Farthest = 1e9, FarthestInFile = 1e15;
+
     private readonly List<PathVerb> _verbs = [];
     private readonly List<Point> _points = [];
     private Point _start;
@@ -158,18 +164,42 @@ internal sealed class VectorPath
     /// <summary>The path with numbers that readers can handle, or null if some of them are none at all.</summary>
     public VectorPath? Limit()
     {
-        const double most = 1e9;
         var isFine = true;
         foreach (var p in _points)
         {
             if (double.IsNaN(p.X) || double.IsNaN(p.Y)) return null;
-            isFine &= Math.Abs(p.X) <= most && Math.Abs(p.Y) <= most;
+            isFine &= Math.Abs(p.X) <= Farthest && Math.Abs(p.Y) <= Farthest;
         }
         if (isFine) return this;
         var result = new VectorPath();
         result._verbs.AddRange(_verbs);
-        foreach (var p in _points) result._points.Add(new(Math.Clamp(p.X, -most, most), Math.Clamp(p.Y, -most, most)));
+        foreach (var p in _points) result._points.Add(new(Math.Clamp(p.X, -Farthest, Farthest), Math.Clamp(p.Y, -Farthest, Farthest)));
         return result;
+    }
+
+    /// <summary>A number of at most this size, or 0 if it is none.</summary>
+    public static double Limit(double value, double most) => double.IsNaN(value) ? 0 : Math.Clamp(value, -most, most);
+
+    /// <summary>
+    /// Writes a line that a matrix places in smaller numbers, if they are too large. Charts can have the seconds since 1970
+    /// as coordinates, and readers would show them all at the same place.
+    /// </summary>
+    /// <returns>The line and its matrix, or null if some of its numbers are none.</returns>
+    public (VectorPath Path, Matrix Matrix)? MoveCloser(Matrix matrix)
+    {
+        var most = 0.0;
+        foreach (var p in _points) most = Math.Max(most, Math.Max(Math.Abs(p.X), Math.Abs(p.Y)));
+        // The highest number that the matrix can make of it.
+        if (most <= Far && most * (Math.Abs(matrix.A) + Math.Abs(matrix.B) + Math.Abs(matrix.C) + Math.Abs(matrix.D)) + Math.Abs(matrix.E) + Math.Abs(matrix.F) <= Farthest) return (this, matrix);
+        if (_points.Count == 0) return null;
+
+        // All points relative to the first one, and none of them outside of what a page can show.
+        var start = new Point(Limit(_points[0].X, FarthestInFile), Limit(_points[0].Y, FarthestInFile));
+        var (toStart, moved) = (Matrix.Translate(-start.X, -start.Y), Matrix.Translate(start.X, start.Y).Then(matrix));
+        var close = Transform(toStart);
+        var placed = close.Transform(moved);
+        if (placed.Limit() is not { } limited) return null;
+        return (ReferenceEquals(placed, limited) ? close : limited.Transform(moved.Inverse()), moved);
     }
 
     public void Append(VectorPath other)
@@ -209,17 +239,14 @@ internal sealed class VectorPath
     /// Takes out the parts that begin and end at the same point without going anywhere. Drawings use them for round or
     /// square dots, but readers do not agree on how to show such lines.
     /// </summary>
-    public (VectorPath Lines, IReadOnlyList<Point> Dots) SeparateDots()
+    /// <param name="addDot">Receives the dots.</param>
+    /// <returns>The lines that remain.</returns>
+    public VectorPath SeparateDots(Action<Point> addDot) => Without((verbs, points) =>
     {
-        var dots = new List<Point>();
-        var lines = Without((verbs, points) =>
-        {
-            if (verbs < 2 || points.ContainsAnyExcept(points[0])) return false;
-            dots.Add(points[0]);
-            return true;
-        });
-        return (lines, dots);
-    }
+        if (verbs < 2 || points.ContainsAnyExcept(points[0])) return false;
+        addDot(points[0]);
+        return true;
+    });
 
     /// <summary>The path without parts that have no area, because all of their points are on one straight line.</summary>
     public VectorPath WithoutLines() => Without((_, points) =>

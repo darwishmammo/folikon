@@ -6,6 +6,9 @@ namespace Folikon.Core.Images.Svg;
 /// <summary>The part of the reader for clipping paths, which show only a part of an element.</summary>
 internal sealed partial class SvgReader
 {
+    // Many clipping paths are often in the same place.
+    private readonly Dictionary<SvgElement, SvgState> _states = new(ReferenceEqualityComparer.Instance);
+
     // While something is measured, shapes only make this area larger.
     private Area? _measured;
     private bool _isMeasuring;
@@ -26,7 +29,7 @@ internal sealed partial class SvgReader
         }
         if (_document.Find(id) is not { Name: "clipPath" } path) return content;
         // A path that needs itself would never end.
-        if (!_open.Add(path)) return content;
+        if (!Open(path)) return content;
         try
         {
             var properties = _styles.PropertiesOf(path);
@@ -53,8 +56,8 @@ internal sealed partial class SvgReader
     private void AddClipShape(SvgElement element, SvgState around, List<DrawingStep> shape)
     {
         if (element.Name is not ("path" or "rect" or "circle" or "ellipse" or "line" or "polyline" or "polygon" or "text" or "use")) return;
-        if (++_drawnElements > MaxDrawnElements) throw TooManyElements();
-        if (!_open.Add(element)) return;
+        _budget.Add(new(Elements: 1));
+        if (!Open(element)) return;
         try
         {
             var properties = _styles.PropertiesOf(element);
@@ -76,11 +79,11 @@ internal sealed partial class SvgReader
                 if (CreateText(element, properties, state) is not { } text) return;
                 // Whatever its colour is, each visible letter counts.
                 own.Add(text with { Spans = [.. text.Spans.Select(s => s with { Fill = s.Fill is null && s.Stroke is null ? null : new Paint.Solid(default, 1), Stroke = null })] });
-                bounds = () => PictureText.BoundsOf(PictureText.LayOut(text, MeasuringFonts), Matrix.Identity);
+                bounds = () => PictureText.BoundsOf(PictureText.LayOut(text, MeasuringFonts), text.Matrix == state.Matrix ? Matrix.Identity : text.Matrix.Then(state.Matrix.Inverse()));
             }
             else if (state.IsVisible && CreatePath(element.Name, properties, state) is { IsEmpty: false } path)
             {
-                SvgPath.CheckCount(_points += path.Points.Count);
+                _budget.AddPoints(path.Points.Count);
                 bounds = path.Bounds;
                 if (element.Name != "line" && path.Transform(state.Matrix).Limit() is { } limited) own.Add(new DrawingStep.Fill(limited, new Paint.Solid(default, 1), state.IsClipEvenOdd));
             }
@@ -109,10 +112,17 @@ internal sealed partial class SvgReader
     /// <summary>What an element gets from those around it in the file, for elements that are not drawn where they are.</summary>
     private SvgState StateOf(SvgElement element)
     {
-        var chain = new Stack<SvgElement>();
-        for (SvgElement? current = element; current is not null; current = current.Parent) chain.Push(current);
-        var state = new SvgState { View = _size };
-        foreach (var current in chain) state = Inherit(state, _styles.PropertiesOf(current));
+        var (chain, state) = (new Stack<SvgElement>(), new SvgState { View = _size });
+        for (SvgElement? current = element; current is not null; current = current.Parent)
+        {
+            if (_states.TryGetValue(current, out var known))
+            {
+                state = known;
+                break;
+            }
+            chain.Push(current);
+        }
+        foreach (var current in chain) _states[current] = state = Inherit(state, _styles.PropertiesOf(current));
         return state;
     }
 

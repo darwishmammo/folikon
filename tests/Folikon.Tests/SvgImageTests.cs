@@ -29,6 +29,23 @@ public class SvgImageTests
         Assert.Contains("'logo.svg'", Assert.Throws<ImageException>(() => ImageSource.FromBytes("<svg/>"u8.ToArray(), "logo.svg")).Message);
     }
 
+    /// <summary>Older programs for Windows have their own encodings, and programs in .NET often write "utf-16" into a text that becomes a UTF-8 file.</summary>
+    [Fact]
+    public void Files_can_have_other_encodings()
+    {
+        static string Svg(string encoding) => $"<?xml version=\"1.0\" encoding=\"{encoding}\"?><svg viewBox='0 0 80 40' xmlns='http://www.w3.org/2000/svg'><text y='20'>Süd €</text></svg>";
+        byte[] windows = [.. Encoding.Latin1.GetBytes(Svg("windows-1252")).Select(b => b == '?' ? (byte)0x80 : b)];
+        // The question marks of the first line are not the ones that stand for the euro.
+        windows[1] = windows[Array.IndexOf(windows, (byte)'>') - 1] = (byte)'?';
+        foreach (var file in new[] { windows, Encoding.UTF8.GetBytes(Svg("utf-16")), [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(Svg("utf-16"))], [.. Encoding.Unicode.Preamble, .. Encoding.Unicode.GetBytes(Svg("utf-16"))], Encoding.UTF8.GetBytes(Svg("UTF-8")) })
+        {
+            using var pdf = new PdfInspector(Pdf.Create(doc => doc.Title("SVG").Culture("en-GB").Image(ImageSource.FromBytes(file, "a.svg"), "a")).ToArray());
+            Assert.Contains("Süd €", pdf.Pdf.GetPage(1).Text);
+        }
+        var message = Assert.Throws<ImageException>(() => ImageSource.FromBytes(Encoding.UTF8.GetBytes(Svg("klingon")), "a.svg")).Message;
+        Assert.All(["'a.svg'", "'klingon'", "UTF-8"], t => Assert.Contains(t, message));
+    }
+
     [Fact]
     public void Missing_characters_follow_the_setting_of_the_document()
     {

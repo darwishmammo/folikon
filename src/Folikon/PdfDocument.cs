@@ -149,7 +149,9 @@ public sealed class PdfDocument
         });
         if (_content.IsEmpty) throw new DocumentException("The document is empty. Add content, for example doc.Paragraph(\"Hello\").");
 
-        List<Diagnostic> warnings = [.. settings.Warnings.Distinct()];
+        List<Diagnostic> warnings = [];
+        var known = new HashSet<Diagnostic>();
+        foreach (var warning in settings.Warnings) Report(warning);
         var theme = settings.Theme;
         var style = new TextStyle(theme.Font.Fonts, theme.TextSize, theme.Text.Rgb, settings.Culture!.Name, LineHeight: theme.LineHeight);
         var margins = new BuildContext(theme, settings.Culture, style with { Size = marginTextSize * theme.TextSize, Color = theme.Muted.Rgb }, Report);
@@ -179,7 +181,7 @@ public sealed class PdfDocument
 
         void Report(Diagnostic warning)
         {
-            if (!warnings.Contains(warning)) warnings.Add(warning);
+            if (known.Add(warning)) warnings.Add(warning);
         }
     }
 }

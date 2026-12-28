@@ -12,12 +12,17 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
 
     private readonly PdfOutput _content = new();
     private readonly SortedDictionary<string, PdfReference> _settings = new(StringComparer.Ordinal), _forms = new(StringComparer.Ordinal), _patterns = new(StringComparer.Ordinal), _fontReferences = new(StringComparer.Ordinal);
-    private readonly Dictionary<Paint.Gradient, string> _patternOf = [];
-    private readonly Dictionary<string, (double Fill, double Stroke)> _opacityOf = new(StringComparer.Ordinal);
+    private readonly Dictionary<Paint.Gradient, string> _patternOf = [], _maskOf = [];
+    private readonly Dictionary<(string, double), string> _nameOfOpacity = [];
+    private readonly Dictionary<int, string> _nameOfForm = [];
 
-    // The operands that each operator was last given, so that long charts do not repeat them for every line.
-    private readonly Stack<Dictionary<string, string>> _saved = [];
+    // The opacity that all stops of a gradient have, or null if there are several.
+    private readonly Dictionary<IReadOnlyList<GradientStop>, double?> _opacityOfStops = new(ReferenceEqualityComparer.Instance);
+
+    // The operands that each operator was last given, so that long charts do not repeat them for every line. A pen has many.
+    private readonly Stack<(Dictionary<string, string> Operands, (Pen, double)? Pen)> _saved = [];
     private Dictionary<string, string> _current = new(StringComparer.Ordinal);
+    private (Pen Pen, double Scale)? _pen;
 
     public bool HasTransparency { get; private set; }
 
@@ -146,12 +151,14 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
     {
         var letters = PictureText.LayOut(text, fonts);
         var box = new Lazy<Area?>(() => PictureText.BoundsOf(letters, Matrix.Identity));
+        var (span, fill, stroke) = ((TextSpan?)null, (Paint?)null, (Paint?)null);
         Save();
         var m = text.Matrix;
         Operator("cm", new PdfPrecise(m.A), new PdfPrecise(m.B), new PdfPrecise(m.C), new PdfPrecise(m.D), new PdfReal(m.E), new PdfReal(m.F));
         foreach (var run in letters)
         {
-            var (fill, stroke) = (Place(run.Span.Fill), Place(run.Span.Stroke));
+            // Each letter can be a run, and a gradient can have thousands of colours.
+            if (!ReferenceEquals(span, run.Span)) (span, fill, stroke) = (run.Span, Place(run.Span.Fill), Place(run.Span.Stroke));
             if (run.Span.Pen is { } pen && stroke is not null) SetPen(pen, 1);
             switch (fill, stroke)
             {
@@ -206,9 +213,8 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
 
     private string NameOf(PdfReference form)
     {
-        foreach (var (known, reference) in _forms)
-            if (reference.Number == form.Number) return known;
-        var name = $"X{_forms.Count + 1}";
+        if (_nameOfForm.TryGetValue(form.Number, out var name)) return name;
+        _nameOfForm[form.Number] = name = $"X{_forms.Count + 1}";
         _forms[name] = form;
         return name;
     }
@@ -216,7 +222,8 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
     /// <summary>From now on, only what is under the mask is visible.</summary>
     /// <param name="kind">Alpha if the opacity of the mask counts, or Luminosity if its brightness does.</param>
     /// <param name="mask">The mask.</param>
-    private void UseMask(string kind, PictureForm mask)
+    /// <returns>The name of this setting, to use it again.</returns>
+    private string UseMask(string kind, PictureForm mask)
     {
         HasTransparency = true;
         var name = $"M{_settings.Count + 1}";
@@ -226,6 +233,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
             ["SMask"] = new PdfDictionary { ["Type"] = new PdfName("Mask"), ["S"] = new PdfName(kind), ["G"] = mask.Finish(Matrix.Identity, isGroup: true) },
         });
         Operator("gs", new PdfName(name));
+        return name;
     }
 
     /// <summary>Sets the colour or gradient and draws, unless nothing would be visible.</summary>
@@ -240,17 +248,22 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
                 SetOpacity(isStroke ? null : solid.Opacity, isStroke ? solid.Opacity : null);
                 draw();
                 break;
-            case Paint.Gradient gradient when gradient.Stops.Any(s => s.Opacity > 0):
-                var opacity = gradient.Stops[0].Opacity;
-                var hasOneOpacity = gradient.Stops.All(s => s.Opacity == opacity);
-                if (!hasOneOpacity)
+            case Paint.Gradient gradient:
+                var (common, opacity) = (OpacityOf(gradient.Stops), gradient.Opacity);
+                if (opacity * (common ?? 1) == 0) break;
+                // The opacity is a setting of its own, so the same gradient with another one is the same pattern.
+                gradient = gradient with { Opacity = 1 };
+                if (common is null)
                 {
                     // A gradient of colours cannot be transparent itself. A second one in grey is the mask for it.
-                    var mask = new PictureForm(pictures, fonts, area);
-                    mask.Fill(Shadings.Opacities(gradient), gradient.Matrix);
                     Save();
-                    UseMask("Luminosity", mask);
-                    opacity = 1;
+                    if (_maskOf.TryGetValue(gradient, out var known)) Operator("gs", new PdfName(known));
+                    else
+                    {
+                        var mask = new PictureForm(pictures, fonts, area);
+                        mask.Fill(Shadings.Opacities(gradient, pictures), gradient.Matrix);
+                        _maskOf[gradient] = UseMask("Luminosity", mask);
+                    }
                 }
                 // Both are the same setting: the last one counts.
                 if (_current.GetValueOrDefault(rgb) != PatternName(gradient))
@@ -259,11 +272,18 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
                     Operator(pattern, new PdfName(PatternName(gradient)));
                     _current[rgb] = PatternName(gradient);
                 }
+                opacity *= common ?? 1;
                 SetOpacity(isStroke ? null : opacity, isStroke ? opacity : null);
                 draw();
-                if (!hasOneOpacity) Restore();
+                if (common is null) Restore();
                 break;
         }
+    }
+
+    private double? OpacityOf(IReadOnlyList<GradientStop> stops)
+    {
+        if (!_opacityOfStops.TryGetValue(stops, out var opacity)) _opacityOfStops[stops] = opacity = stops.All(s => s.Opacity == stops[0].Opacity) ? stops[0].Opacity : null;
+        return opacity;
     }
 
     private string PatternName(Paint.Gradient gradient)
@@ -276,7 +296,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
             {
                 ["Type"] = new PdfName("Pattern"),
                 ["PatternType"] = new PdfInteger(2),
-                ["Shading"] = pictures.Add(Shadings.Colors(gradient)),
+                ["Shading"] = pictures.Add(Shadings.Colors(gradient, pictures)),
                 ["Matrix"] = new PdfArray(new PdfPrecise(m.A), new PdfPrecise(m.B), new PdfPrecise(m.C), new PdfPrecise(m.D), new PdfPrecise(m.E), new PdfPrecise(m.F)),
             });
         }
@@ -302,23 +322,31 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
     /// <summary>Changes the opacity of areas, lines or both.</summary>
     private void SetOpacity(double? fill, double? stroke)
     {
-        var known = _current.TryGetValue("gs", out var name) ? _opacityOf[name] : (Fill: 1.0, Stroke: 1.0);
-        var next = (Fill: fill ?? known.Fill, Stroke: stroke ?? known.Stroke);
-        if (next == known) return;
-        name = _opacityOf.FirstOrDefault(o => o.Value == next).Key;
-        if (name is null)
+        // More digits make no difference that anyone can see, and every opacity becomes an object in the file.
+        const int digits = 3;
+        if (fill is { } ofAreas) SetOne("ca", Math.Round(ofAreas, digits));
+        if (stroke is { } ofLines) SetOne("CA", Math.Round(ofLines, digits));
+
+        void SetOne(string kind, double opacity)
         {
-            name = $"G{_opacityOf.Count + 1}";
-            _opacityOf[name] = next;
-            _settings[name] = pictures.OpacityOf(next.Fill, next.Stroke);
+            var known = _current.GetValueOrDefault(kind);
+            if (known is null && opacity == 1) return;
+            if (!_nameOfOpacity.TryGetValue((kind, opacity), out var name))
+            {
+                _nameOfOpacity[(kind, opacity)] = name = $"G{_nameOfOpacity.Count + 1}";
+                _settings[name] = pictures.FindOpacity(kind, opacity);
+            }
+            if (known == name) return;
+            if (opacity < 1) HasTransparency = true;
+            _current[kind] = name;
+            Operator("gs", new PdfName(name));
         }
-        if (next.Fill < 1 || next.Stroke < 1) HasTransparency = true;
-        _current["gs"] = name;
-        Operator("gs", new PdfName(name));
     }
 
     private void SetPen(Pen pen, double scale)
     {
+        if (_pen is var (known, knownScale) && ReferenceEquals(known, pen) && knownScale == scale) return;
+        _pen = (pen, scale);
         Set("w", new PdfReal(pen.Width * scale));
         Set("J", new PdfInteger((int)pen.Cap));
         Set("j", new PdfInteger((int)pen.Join));
@@ -351,13 +379,13 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
     private void Save()
     {
         Operator("q");
-        _saved.Push(new(_current, StringComparer.Ordinal));
+        _saved.Push((new(_current, StringComparer.Ordinal), _pen));
     }
 
     private void Restore()
     {
         Operator("Q");
-        _current = _saved.Pop();
+        (_current, _pen) = _saved.Pop();
     }
 
     /// <summary>Writes an operator that changes a setting, unless it already has this value.</summary>

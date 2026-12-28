@@ -1,9 +1,11 @@
-using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using Folikon.Core.Documents;
 using Folikon.Core.Drawing;
 using Folikon.Tests.Shared;
+using UglyToad.PdfPig.Tokens;
 using static Folikon.Core.Tests.Images.Svg.SvgTest;
 
 namespace Folikon.Core.Tests.Images.Svg;
@@ -16,6 +18,7 @@ namespace Folikon.Core.Tests.Images.Svg;
 public class HostileSvgTests
 {
     private const string Start = "<svg viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'>";
+    private const string Gradient = "<radialGradient id='g' gradientUnits='userSpaceOnUse' ", Stops = "><stop stop-color='red'/><stop offset='1' stop-color='blue'/>", Shape = "<rect width='9' height='9' fill='url(#g)'/>", Colours = Stops + "</radialGradient>" + Shape;
 
     [Fact]
     public void Elements_that_contain_themselves_end()
@@ -43,14 +46,29 @@ public class HostileSvgTests
     public void Very_deep_files_are_refused()
     {
         AssertRefused("1000", Start + string.Concat(Enumerable.Repeat("<g>", 100_000)));
-        // Up to the limit they work, also on the small stack of a thread.
-        var deep = Start + string.Concat(Enumerable.Repeat("<g opacity='0.99'>", 900)) + "<rect width='9' height='9'/>" + string.Concat(Enumerable.Repeat("</g>", 900)) + "</svg>";
-        AssertHarmless(deep);
+        // Far more than any drawing has works, also on the small stack of a thread.
+        AssertHarmless(Nested("<g>", 300), steps: 1);
         // Deep through references.
         var chain = new StringBuilder(Start).Append("<rect id='l0' width='9' height='9'/>");
         for (var level = 1; level <= 5000; level++) chain.Append($"<g id='l{level}'><use href='#l{level - 1}'/></g>");
         AssertHarmless(chain.Append("</svg>").ToString().Replace("</svg>", "<use href='#l5000'/></svg>", StringComparison.Ordinal));
     }
+
+    /// <summary>Chrome and Edge show nothing at all if more than 40 pieces of a PDF are inside each other. An error is better than that.</summary>
+    [Fact]
+    public void Effects_inside_each_other_have_a_limit()
+    {
+        const string several = "<clipPath id='c'><circle r='70'/><circle r='60'/></clipPath>", one = "<clipPath id='c'><circle r='70'/></clipPath>";
+        AssertHarmless(Nested("<g opacity='.9'><rect width='1' height='1'/>", 33), steps: 1);
+        AssertRefused("inside each other", Nested("<g opacity='.9'><rect width='1' height='1'/>", 34));
+        AssertHarmless(Nested("<g clip-path='url(#c)'>", 33, several), steps: 1);
+        AssertRefused("inside each other", Nested("<g clip-path='url(#c)'>", 34, several));
+        AssertHarmless(Nested("<g clip-path='url(#c)'>", 100, one), steps: 1);
+        AssertRefused("inside each other", Nested("<g clip-path='url(#c)'>", 101, one));
+    }
+
+    private static string Nested(string group, int count, string before = "") =>
+        Start + before + string.Concat(Enumerable.Repeat(group, count)) + "<rect width='9' height='9'/>" + string.Concat(Enumerable.Repeat("</g>", count)) + "</svg>";
 
     [Fact]
     public void Entities_cannot_fill_the_memory_or_read_files()
@@ -113,6 +131,10 @@ public class HostileSvgTests
     [Theory]
     [InlineData("<rect width='1e300' height='1e300'/>"), InlineData("<rect x='1e308' width='9' height='9' transform='scale(1e30)'/>"), InlineData("<g transform='scale(1e200)'><g transform='scale(1e200)'><rect width='9' height='9'/></g></g>")]
     [InlineData("<g transform='scale(1e-200)'><rect width='9' height='9' stroke='red'/></g>"), InlineData("<path d='M1e300 1e300 L-1e300 1e300' stroke='red' stroke-width='1e300' stroke-dasharray='1e-300'/>"), InlineData("<path d='M0 0A1e200 1e-200 1e200 1 1 5 5' stroke='red'/>")]
+    [InlineData(Gradient + "cx='4' cy='4' r='4' fx='1e308'" + Colours), InlineData(Gradient + "cx='1e200' cy='4' r='1e60'" + Colours), InlineData(Gradient + "cx='1e308' cy='-1e308' r='1e308' fr='1e307'" + Colours), InlineData(Gradient + "cx='1e14' cy='1e14' r='1e-9'" + Colours)]
+    [InlineData("<linearGradient id='g' gradientUnits='userSpaceOnUse' x1='-1e308' x2='1e308' gradientTransform='scale(1e8)'" + Stops + "</linearGradient>" + Shape), InlineData("<linearGradient id='g' x1='-1e308%' x2='1e30'" + Stops + "</linearGradient>" + Shape)]
+    [InlineData("<text font-size='1' y='5' letter-spacing='1e8' word-spacing='-1e30'>a b c</text>"), InlineData("<text x='1e300' y='-1e300' dx='1e30' stroke='red' stroke-width='1e200'>a<tspan x='5'>b</tspan></text>")]
+    [InlineData("<path d='M1e14 1e14l1e14 9' stroke='red' stroke-dasharray='1' transform='scale(2 1)'/>"), InlineData("<path d='M3e9 0h9' stroke='red' transform='scale(1e3 1e-3)'/>")]
     [InlineData("<circle r='1e160'/>"), InlineData("<rect width='NaN' height='Infinity'/>"), InlineData("<svg viewBox='0 0 1e-300 1e300'><rect width='9' height='9'/></svg>"), InlineData("<path stroke='red' stroke-dasharray='1e308 1e308' d='M0 0h5'/>"), InlineData("<g font-size='1e200'><rect width='1e200em' height='5'/></g>")]
     public void Extreme_numbers_give_a_file_that_can_be_opened(string content)
     {
@@ -120,7 +142,10 @@ public class HostileSvgTests
         var pdf = Write(picture);
         using var inspector = new PdfInspector(pdf);
         Assert.Equal(1, inspector.Pdf.NumberOfPages);
-        Assert.DoesNotContain("E+", Encoding.Latin1.GetString(pdf));
+        // No exponents, and no integers that need more than 32 bits.
+        var drawing = PdfInspector.Text(inspector.Get<StreamToken>(inspector.Catalog, "Pages/Kids/0/Resources/XObject/Fm1"));
+        Assert.DoesNotMatch(@"\dE", drawing);
+        Assert.All(Regex.Matches(drawing, @"(?<![\d.])\d{10,}(?![\d.])"), n => Assert.InRange(decimal.Parse(n.Value, CultureInfo.InvariantCulture), 0, int.MaxValue));
     }
 
     /// <summary>Real files with a few wrong bytes, as they come from damaged disks and bad programs.</summary>
@@ -157,7 +182,7 @@ public class HostileSvgTests
 
     private static void AssertHarmless(string svg, int? steps = null)
     {
-        Measure(() =>
+        Limits.Check(() =>
         {
             try
             {
@@ -172,28 +197,7 @@ public class HostileSvgTests
     private static void AssertRefused(string hint, string svg)
     {
         var file = Encoding.UTF8.GetBytes(svg);
-        Measure(() => Assert.Contains(hint, Assert.Throws<ImageException>(() => VectorPicture.Load(file, _ => { })).Message));
-    }
-
-    /// <summary>Runs on a thread with the smallest usual stack, and watches time and memory.</summary>
-    private static void Measure(Action action)
-    {
-        const long mostMemory = 100_000_000;
-        var (most, before, failure, isDone) = (0L, GC.GetTotalMemory(forceFullCollection: true), (Exception?)null, false);
-        // Only what is really in use counts, not what is waiting to be cleaned up.
-        var watcher = new Thread(() => { while (!Volatile.Read(ref isDone)) { GC.Collect(); most = Math.Max(most, GC.GetTotalMemory(false) - before); Thread.Sleep(5); } });
-        var worker = new Thread(() => { try { action(); } catch (Exception e) { failure = e; } }, maxStackSize: 1024 * 1024);
-        var clock = Stopwatch.StartNew();
-        watcher.Start();
-        worker.Start();
-        worker.Join();
-        var elapsed = clock.Elapsed;
-        Volatile.Write(ref isDone, true);
-        watcher.Join();
-        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
-        Assert.True(elapsed < TimeSpan.FromSeconds(5), $"Took {elapsed}.");
-        TestContext.Current.TestOutputHelper?.WriteLine($"{elapsed.TotalSeconds:0.00} s, {most / 1e6:0} MB");
-        Assert.True(most < mostMemory, $"Used {most / 1e6:0} MB.");
+        Limits.Check(() => Assert.Contains(hint, Assert.Throws<ImageException>(() => VectorPicture.Load(file, _ => { })).Message));
     }
 }
 

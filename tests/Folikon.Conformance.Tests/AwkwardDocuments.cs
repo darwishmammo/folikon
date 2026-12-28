@@ -78,11 +78,13 @@ internal static class AwkwardDocuments
             "<path d='M0 0h50' stroke='red' stroke-dasharray='3 4' transform='scale(1 3)' stroke-width='3'/>",
             "<linearGradient id='a'><stop stop-color='red'/><stop offset='.5'/><stop offset='1' stop-color='blue'/></linearGradient><radialGradient id='b'><stop stop-opacity='0'/><stop offset='1'/></radialGradient><rect width='90' height='90' fill='url(#b)' stroke='url(#a)' stroke-width='9'/>",
             "<clipPath id='c'><circle cx='30' cy='30' r='30'/><circle cx='50' cy='50' r='30'/></clipPath><g clip-path='url(#c)' opacity='.7'><rect width='90' height='90'/><rect width='50' height='50' fill='red'/></g>",
+            "<linearGradient id='d'><stop stop-color='red'/><stop offset='1' stop-opacity='.1'/></linearGradient><clipPath id='e'><text y='50' font-size='40'>Clip</text></clipPath><rect width='90' height='90' clip-path='url(#e)'/><text y='90' font-size='30' fill='url(#d)' stroke='red' opacity='.8'>Größe</text>",
             $"<image width='50' height='50' opacity='.5' href='data:image/png;base64,{Convert.ToBase64String(TestImages.Png("basn6a16"))}'/><image x='50' width='50' height='50' href='data:image/svg+xml,%3Csvg viewBox=%220 0 5 5%22%3E%3Ccircle r=%225%22 opacity=%22.5%22/%3E%3C/svg%3E'/>",
         }.Index())
         {
             doc.Image(ImageSource.FromBytes(System.Text.Encoding.UTF8.GetBytes($"<svg viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'>{content}</svg>")), $"Picture {i}");
         }
+        foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "svg"), "*.svg").Order(StringComparer.Ordinal)) doc.Image(ImageSource.FromFile(file), Path.GetFileName(file)).Width(300);
     }).Save(stream);
 
     /// <summary>With cells over several columns and rows, empty cells, totals, and a row that is taller than a page.</summary>

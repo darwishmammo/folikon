@@ -71,6 +71,13 @@ internal sealed partial class SvgReader
                 var (x, y) = (Get(properties, "x", state, state.View.Width) ?? 0, Get(properties, "y", state, state.View.Height) ?? 0);
                 AddClipShape(target, state with { Matrix = Matrix.Translate(x, y).Then(state.Matrix) }, own);
             }
+            else if (element.Name == "text")
+            {
+                if (CreateText(element, properties, state) is not { } text) return;
+                // Whatever its colour is, each visible letter counts.
+                own.Add(text with { Spans = [.. text.Spans.Select(s => s with { Fill = s.Fill is null && s.Stroke is null ? null : new Paint.Solid(default, 1), Stroke = null })] });
+                bounds = () => PictureText.BoundsOf(PictureText.LayOut(text, MeasuringFonts), Matrix.Identity);
+            }
             else if (state.IsVisible && CreatePath(element.Name, properties, state) is { IsEmpty: false } path)
             {
                 SvgPath.CheckCount(_points += path.Points.Count);

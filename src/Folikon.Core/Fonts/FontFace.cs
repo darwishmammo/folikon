@@ -47,7 +47,7 @@ internal sealed class FontFace
         if (_advanceCount == 0) throw FontData.Damaged();
         _advances.Bytes(0, _advanceCount * 4);
 
-        (Weight, CapHeight, CanSubset) = (400, UnitsPerEm * 7 / 10, true);
+        (Weight, CapHeight, XHeight, CanSubset) = (400, UnitsPerEm * 7 / 10, UnitsPerEm / 2, true);
         if (file.TryGetData("OS/2", out var os2))
         {
             Weight = os2.U16(4);
@@ -55,6 +55,7 @@ internal sealed class FontFace
             var usesTypographicMetrics = (os2.U16(62) & 0x80) != 0;
             if (usesTypographicMetrics) (Ascender, Descender, LineGap) = (os2.I16(68), os2.I16(70), os2.I16(72));
             if (os2.U16(0) >= 2 && os2.I16(88) > 0) CapHeight = os2.I16(88);
+            if (os2.U16(0) >= 2 && os2.I16(86) > 0) XHeight = os2.I16(86);
         }
         if (file.TryGetData("post", out var post))
         {
@@ -80,6 +81,10 @@ internal sealed class FontFace
     public int Descender { get; }
     public int LineGap { get; }
     public int CapHeight { get; }
+
+    /// <summary>The height of small letters such as x.</summary>
+    public int XHeight { get; }
+
     public int Weight { get; }
     public double ItalicAngle { get; }
     public bool IsFixedPitch { get; }

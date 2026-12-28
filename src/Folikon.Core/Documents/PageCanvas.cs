@@ -75,7 +75,10 @@ internal sealed class PageCanvas
     }
 
     /// <summary>Draws an image or a vector picture. Without a figure it is decoration, which screen readers skip.</summary>
-    public void DrawImage(StructureElement? figure, IPicture picture, double x, double y, double width, double height)
+    /// <param name="figure">The element that describes it.</param>
+    /// <param name="picture">The picture.</param>
+    /// <param name="fonts">The fonts for text in a vector picture. Without them, it is the built-in one.</param>
+    public void DrawImage(StructureElement? figure, IPicture picture, double x, double y, double width, double height, IPictureFonts? fonts = null)
     {
         if (figure is not null && figure.Type != StructureType.Figure)
             throw new ArgumentException("An image needs an element of the type Figure, or none if it is decoration.", nameof(figure));
@@ -88,7 +91,7 @@ internal sealed class PageCanvas
         string name;
         if (picture is VectorPicture vector)
         {
-            (name, reference, var hasTransparency) = _document.FindPicture(vector);
+            (name, reference, var hasTransparency) = _document.FindPicture(vector, fonts ?? new BuiltInPictureFonts());
             HasTransparency |= hasTransparency;
         }
         else (name, reference) = _document.FindImage((RasterImage)picture);
@@ -236,52 +239,8 @@ internal sealed class PageCanvas
         SetColor(color);
         Operator("Tf", new PdfName(text.FontName), new PdfReal(size));
         Operator("Td", new PdfReal(x), new PdfReal(_height - y));
-        WriteGlyphs(text.Clusters, size, text.Font);
+        GlyphWriter.Write(Content, text.Clusters, size, text.Font);
         Operator("ET");
-    }
-
-    private void WriteGlyphs(IReadOnlyList<EncodedCluster> clusters, double size, FontFace font)
-    {
-        // Positions in font units: where the viewer will draw next, and where the text really is.
-        int viewer = 0, text = 0, rise = 0;
-        PdfArray? line = null;
-
-        foreach (var cluster in clusters)
-        {
-            if (cluster.ActualText is not null)
-            {
-                EndLine();
-                Operator("BDC", new PdfName("Span"), new PdfDictionary { ["ActualText"] = PdfString.FromText(cluster.ActualText) });
-            }
-            foreach (var glyph in cluster.Glyphs)
-            {
-                if (glyph.OffsetY != rise)
-                {
-                    EndLine();
-                    rise = glyph.OffsetY;
-                    Operator("Ts", new PdfReal(rise * size / font.UnitsPerEm));
-                }
-                line ??= [];
-                var target = text + glyph.OffsetX;
-                if (target != viewer) line.Add(new PdfReal((viewer - target) * 1000.0 / font.UnitsPerEm));
-                line.Add(PdfString.FromBytes([(byte)(glyph.GlyphId >> 8), (byte)glyph.GlyphId]));
-                viewer = target + font.GetAdvance(glyph.GlyphId);
-                text += glyph.AdvanceX;
-            }
-            if (cluster.ActualText is not null)
-            {
-                EndLine();
-                Operator("EMC");
-            }
-        }
-        EndLine();
-        if (rise != 0) Operator("Ts", new PdfInteger(0));
-
-        void EndLine()
-        {
-            if (line is not null) Operator("TJ", line);
-            line = null;
-        }
     }
 
     private void SetColor(RgbColor color) =>

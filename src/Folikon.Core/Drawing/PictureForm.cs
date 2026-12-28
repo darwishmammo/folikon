@@ -1,16 +1,17 @@
+using Folikon.Core.Documents;
 using Folikon.Core.Images;
 using Folikon.Core.Objects;
 
 namespace Folikon.Core.Drawing;
 
 /// <summary>Writes drawing steps as a form, which is a piece of content with everything that it needs.</summary>
-internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
+internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts, Area area)
 {
     /// <summary>PDF/A allows 28 settings to be saved at the same time. The page around the picture also needs some.</summary>
     private const int MaxSaved = 20;
 
     private readonly PdfOutput _content = new();
-    private readonly SortedDictionary<string, PdfReference> _settings = new(StringComparer.Ordinal), _forms = new(StringComparer.Ordinal), _patterns = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, PdfReference> _settings = new(StringComparer.Ordinal), _forms = new(StringComparer.Ordinal), _patterns = new(StringComparer.Ordinal), _fontReferences = new(StringComparer.Ordinal);
     private readonly Dictionary<Paint.Gradient, string> _patternOf = [];
     private readonly Dictionary<string, (double Fill, double Stroke)> _opacityOf = new(StringComparer.Ordinal);
 
@@ -38,6 +39,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
                 case DrawingStep.Mask mask: DrawMasked(mask); break;
                 case DrawingStep.Group group: DrawGroup(group); break;
                 case DrawingStep.Image image: DrawImage(image); break;
+                case DrawingStep.Text text: DrawText(text); break;
             }
         }
     }
@@ -61,6 +63,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
         Add("ExtGState", _settings);
         Add("Pattern", _patterns);
         Add("XObject", _forms);
+        Add("Font", _fontReferences);
         dictionary["Resources"] = resources;
         var content = new MemoryStream();
         _content.FlushTo(content);
@@ -101,7 +104,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
         if (_saved.Count >= MaxSaved)
         {
             // A form starts counting again.
-            var form = new PictureForm(pictures, area);
+            var form = new PictureForm(pictures, fonts, area);
             form.DrawClipped(clip);
             DrawForm(form, isGroup: false);
             return;
@@ -116,9 +119,9 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
 
     private void DrawMasked(DrawingStep.Mask mask)
     {
-        var shape = new PictureForm(pictures, area);
+        var shape = new PictureForm(pictures, fonts, area);
         shape.Draw(mask.Shape);
-        var content = new PictureForm(pictures, area);
+        var content = new PictureForm(pictures, fonts, area);
         content.Draw(mask.Content);
         Save();
         UseMask("Alpha", shape);
@@ -128,7 +131,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
 
     private void DrawImage(DrawingStep.Image image)
     {
-        var (reference, hasTransparency) = pictures.Find(image.Picture);
+        var (reference, hasTransparency) = pictures.FindInside(image.Picture, fonts);
         HasTransparency |= hasTransparency;
         // Images have their origin at the bottom left, and y grows upwards in them.
         var m = ((image.Picture as RasterImage)?.Placement ?? Matrix.Identity).Then(new(1, 0, 0, -1, 0, 1)).Then(image.Matrix);
@@ -139,9 +142,57 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
         Restore();
     }
 
+    private void DrawText(DrawingStep.Text text)
+    {
+        var letters = PictureText.LayOut(text, fonts);
+        var box = new Lazy<Area?>(() => PictureText.BoundsOf(letters, Matrix.Identity));
+        Save();
+        var m = text.Matrix;
+        Operator("cm", new PdfPrecise(m.A), new PdfPrecise(m.B), new PdfPrecise(m.C), new PdfPrecise(m.D), new PdfReal(m.E), new PdfReal(m.F));
+        foreach (var run in letters)
+        {
+            var (fill, stroke) = (Place(run.Span.Fill), Place(run.Span.Stroke));
+            if (run.Span.Pen is { } pen && stroke is not null) SetPen(pen, 1);
+            switch (fill, stroke)
+            {
+                case (not null, null): DrawWith(fill, isStroke: false, () => WriteLetters(run, mode: 0)); break;
+                case (null, not null): DrawWith(stroke, isStroke: true, () => WriteLetters(run, mode: 1)); break;
+                case (not null, not null) when run.Span.StrokesFirst:
+                    // Drawn twice, but there only once for people who copy the text.
+                    Operator("BDC", new PdfName("Span"), new PdfDictionary { ["ActualText"] = PdfString.FromText("") });
+                    DrawWith(stroke, isStroke: true, () => WriteLetters(run, mode: 1));
+                    Operator("EMC");
+                    DrawWith(fill, isStroke: false, () => WriteLetters(run, mode: 0));
+                    break;
+                case (not null, not null): DrawWith(fill, isStroke: false, () => DrawWith(stroke, isStroke: true, () => WriteLetters(run, mode: 2))); break;
+            }
+        }
+        Restore();
+
+        Paint? Place(Paint? paint) => paint is Paint.Gradient gradient ? gradient.PlaceOn(box.Value, text.Matrix) : paint;
+    }
+
+    /// <summary>Writes letters in the current colours.</summary>
+    /// <param name="text">The letters.</param>
+    /// <param name="mode">0 for areas, 1 for outlines, 2 for both.</param>
+    private void WriteLetters(PlacedText text, int mode)
+    {
+        var (name, font) = pictures.FindFont(text.Run.Font);
+        var clusters = font.Encode(text.Run);
+        _fontReferences[name] = font.Reference;
+        Operator("BT");
+        Set("Tr", new PdfInteger(mode));
+        Operator("Tf", new PdfName(name), new PdfReal(text.Span.Size));
+        // In fonts, y grows upwards.
+        var m = new Matrix(text.ScaleX, 0, 0, -1, 0, 0).Then(PictureText.PlaceOf(text.X, text.Y, text.Rotation));
+        Operator("Tm", new PdfPrecise(m.A), new PdfPrecise(m.B), new PdfPrecise(m.C), new PdfPrecise(m.D), new PdfReal(m.E), new PdfReal(m.F));
+        GlyphWriter.Write(_content, clusters, text.Span.Size, text.Run.Font);
+        Operator("ET");
+    }
+
     private void DrawGroup(DrawingStep.Group group)
     {
-        var form = new PictureForm(pictures, area);
+        var form = new PictureForm(pictures, fonts, area);
         form.Draw(group.Content);
         SetOpacity(group.Opacity, group.Opacity);
         DrawForm(form, isGroup: true);
@@ -195,7 +246,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
                 if (!hasOneOpacity)
                 {
                     // A gradient of colours cannot be transparent itself. A second one in grey is the mask for it.
-                    var mask = new PictureForm(pictures, area);
+                    var mask = new PictureForm(pictures, fonts, area);
                     mask.Fill(Shadings.Opacities(gradient), gradient.Matrix);
                     Save();
                     UseMask("Luminosity", mask);

@@ -26,6 +26,18 @@ internal abstract record Paint
     /// <param name="Matrix">From the units of the gradient to those of the picture.</param>
     internal abstract record Gradient(IReadOnlyList<GradientStop> Stops, Matrix Matrix) : Paint
     {
+        /// <summary>True if the matrix only leads to a square with sides of 1, which stands for the rectangle around a text.</summary>
+        public bool IsForBox { get; init; }
+
+        /// <summary>The gradient on a text, whose size is only known when it is drawn.</summary>
+        public Gradient? PlaceOn(Area? box, Matrix matrix)
+        {
+            if (!IsForBox) return this;
+            if (box is not { Width: > 0, Height: > 0 } area) return null;
+            var place = Matrix.Then(new(area.Width, 0, 0, area.Height, area.Left, area.Top)).Then(matrix);
+            return place.IsUsable ? this with { Matrix = place, IsForBox = false } : null;
+        }
+
         public override Paint Fade(double opacity) => this with { Stops = [.. Stops.Select(s => s with { Opacity = s.Opacity * opacity })] };
     }
 
@@ -65,6 +77,9 @@ internal abstract record DrawingStep
 
     /// <summary>Several steps that fade together, as if they were one.</summary>
     internal sealed record Group(IReadOnlyList<DrawingStep> Content, double Opacity) : DrawingStep;
+
+    /// <summary>A text. Its letters are placed when it is drawn, because only then the fonts are known.</summary>
+    internal sealed record Text(IReadOnlyList<TextSpan> Spans, IReadOnlyList<TextLength> Lengths, Matrix Matrix) : DrawingStep;
 
     /// <summary>A picture inside this one. The matrix places a square with sides of 1, whose top left corner is at 0, 0.</summary>
     internal sealed record Image(IPicture Picture, Matrix Matrix, double Opacity) : DrawingStep;

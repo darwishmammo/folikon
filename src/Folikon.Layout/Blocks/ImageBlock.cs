@@ -1,5 +1,6 @@
 using System.Globalization;
 using Folikon.Core.Documents;
+using Folikon.Core.Drawing;
 using Folikon.Core.Images;
 using Folikon.Layout.Text;
 
@@ -12,11 +13,13 @@ namespace Folikon.Layout.Blocks;
 /// <param name="width">The width in points. Without a size, the picture is as large as on a screen, but never larger than its place.</param>
 /// <param name="height">The height in points. If both are given, the picture is as large as possible within them.</param>
 /// <param name="alignment">Where it is if it is narrower than its place.</param>
-internal sealed class ImageBlock(IPicture image, string? description, string name, double? width, double? height, HorizontalAlignment alignment) : Block
+/// <param name="textStyle">The font and language for text in the picture. Without it, it is the built-in font.</param>
+internal sealed class ImageBlock(IPicture image, string? description, string name, double? width, double? height, HorizontalAlignment alignment, TextStyle? textStyle = null) : Block
 {
     private const double PointsPerPixel = 0.75; // 96 pixels per inch
 
     private StructureElement? _figure;
+    private PictureFonts? _fonts;
 
     public override string Description => $"the image '{name}'";
 
@@ -24,6 +27,11 @@ internal sealed class ImageBlock(IPicture image, string? description, string nam
 
     public override Placement Place(Space space, LayoutContext context)
     {
+        if (_fonts is null && textStyle is not null && image is VectorPicture picture)
+        {
+            _fonts = new(context, textStyle);
+            _fonts.Check(picture, name);
+        }
         var (w, h) = Size();
         if (!HasSize)
         {
@@ -64,7 +72,7 @@ internal sealed class ImageBlock(IPicture image, string? description, string nam
 
     private static (double, double) Shrink(double w, double h, double scale) => scale < 1 ? (w * scale, h * scale) : (w, h);
 
-    private void Draw(PageCanvas page, double x, double y, double w, double h) => page.DrawImage(_figure, image, x, y, w, h);
+    private void Draw(PageCanvas page, double x, double y, double w, double h) => page.DrawImage(_figure, image, x, y, w, h, _fonts);
 
     private sealed class Picture(ImageBlock block, double left, double width, double height) : Fragment
     {

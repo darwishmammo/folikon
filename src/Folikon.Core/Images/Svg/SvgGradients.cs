@@ -12,8 +12,9 @@ internal sealed class SvgGradients(SvgDocument document, SvgStyles styles, Func<
     /// <param name="gradient">The element.</param>
     /// <param name="state">The units of the shape.</param>
     /// <param name="bounds">The rectangle around the shape, in its own units.</param>
+    /// <param name="isForText">True if the rectangle is not known yet.</param>
     /// <returns>Null if it has no colours, or if it cannot be placed on this shape.</returns>
-    public Paint? Create(SvgElement gradient, SvgState state, Area? bounds)
+    public Paint? Create(SvgElement gradient, SvgState state, Area? bounds, bool isForText = false)
     {
         var chain = ChainOf(gradient);
         if (ReadStops(chain) is not { Count: > 0 } stops) return null;
@@ -22,7 +23,9 @@ internal sealed class SvgGradients(SvgDocument document, SvgStyles styles, Func<
 
         var isBox = Find("gradientUnits")?.Trim() != "userSpaceOnUse";
         var matrix = state.Matrix;
-        if (isBox)
+        var isLater = isBox && isForText;
+        if (isLater) matrix = Matrix.Identity;
+        else if (isBox)
         {
             // Lines have no area that the gradient could fill.
             if (bounds is not { Width: > 0, Height: > 0 } box) return null;
@@ -37,7 +40,7 @@ internal sealed class SvgGradients(SvgDocument document, SvgStyles styles, Func<
         if (isLinear)
         {
             var (x1, y1, x2, y2) = (Place("x1", 0, Direction.X), Place("y1", 0, Direction.Y), Place("x2", 100, Direction.X), Place("y2", 0, Direction.Y));
-            return x1 == x2 && y1 == y2 ? last : new Paint.Linear(x1, y1, x2, y2, stops, matrix);
+            return x1 == x2 && y1 == y2 ? last : new Paint.Linear(x1, y1, x2, y2, stops, matrix) { IsForBox = isLater };
         }
         var (x, y, radius) = (Place("cx", 50, Direction.X), Place("cy", 50, Direction.Y), Place("r", 50, Direction.None));
         var (focusX, focusY, focusRadius) = (Find("fx") is null ? x : Place("fx", 50, Direction.X), Find("fy") is null ? y : Place("fy", 50, Direction.Y), Math.Max(0, Place("fr", 0, Direction.None)));
@@ -46,7 +49,7 @@ internal sealed class SvgGradients(SvgDocument document, SvgStyles styles, Func<
         focusRadius = Math.Min(focusRadius, radius);
         var (distance, most) = (Math.Sqrt((focusX - x) * (focusX - x) + (focusY - y) * (focusY - y)), 0.999 * (radius - focusRadius));
         if (distance > most) (focusX, focusY) = (x + (focusX - x) * most / distance, y + (focusY - y) * most / distance);
-        return new Paint.Radial(focusX, focusY, focusRadius, x, y, radius, stops, matrix);
+        return new Paint.Radial(focusX, focusY, focusRadius, x, y, radius, stops, matrix) { IsForBox = isLater };
 
         // An attribute comes from the first gradient that has a valid one. Those for places only from the same kind.
         string? Find(string name, Func<string, bool>? isValid = null)

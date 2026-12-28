@@ -50,6 +50,21 @@ public class ApprovedPictureTests
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
+    /// <summary>Review focus: files as Illustrator, Inkscape, Excel, draw.io, ScottPlot and OxyPlot write them. See the README of their folder.</summary>
+    [Theory, InlineData("illustrator"), InlineData("inkscape"), InlineData("excel"), InlineData("drawio"), InlineData("scottplot"), InlineData("oxyplot-line"), InlineData("oxyplot-pie")]
+    public void Files_from_real_programs_look_right(string name)
+    {
+        var image = ImageSource.FromFile(Path.Combine(AppContext.BaseDirectory, "svg", name + ".svg"));
+        var document = Pdf.Create(doc =>
+        {
+            doc.Title(name).Culture("de-DE").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero)).Margins(8).Page(new PageSize(image.Width * 0.75 + 16, image.Height * 0.75 + 16));
+            doc.Image(image, name);
+        });
+        using var actual = Conversion.ToImage(document.ToArray(), 0, options: new RenderOptions(Dpi: Dpi));
+        Assert.Null(Compare(actual, $"svg-{name}"));
+        Assert.Empty(document.Warnings);
+    }
+
     /// <summary>The comparison itself must notice small mistakes, such as one missing digit.</summary>
     [Fact]
     public void A_missing_digit_is_noticed()

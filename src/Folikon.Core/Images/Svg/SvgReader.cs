@@ -132,6 +132,9 @@ internal sealed partial class SvgReader
             case "image":
                 DrawImage(properties, state, output);
                 break;
+            case "text":
+                DrawText(element, properties, state, output);
+                break;
             default:
                 if (element.Children.Find(c => IsAnimation(c.Name)) is { } animation) ReportFeature(animation.Name);
                 DrawShape(element.Name, properties, state, output);
@@ -159,7 +162,7 @@ internal sealed partial class SvgReader
 
         if (isRoot && use is null)
         {
-            if (properties.TryGetValue("background-color", out var background) && SvgValues.Color(background) is { Opacity: > 0 } fill)
+            if ((SvgValues.Color(properties.GetValueOrDefault("background-color")) ?? SvgValues.Color(properties.GetValueOrDefault("background"))) is { Opacity: > 0 } fill)
                 output.Add(new DrawingStep.Fill(VectorPath.Rectangle(0, 0, width, height), new Paint.Solid(fill.Color, fill.Opacity), EvenOdd: false));
             // What is outside of the whole picture is cut off when it is placed on a page.
             foreach (var child in element.Children) Draw(child, inner, output);
@@ -279,7 +282,11 @@ internal sealed partial class SvgReader
     }
 
     /// <summary>What to draw with, or null for nothing.</summary>
-    private Paint? PaintFor(SvgPaint? paint, double opacity, SvgState state, Func<Area?> bounds)
+    /// <param name="paint">What the file says.</param>
+    /// <param name="opacity">How opaque it is.</param>
+    /// <param name="state">The units of the shape.</param>
+    /// <param name="bounds">Finds the rectangle around the shape, or null for text, whose size is not known yet.</param>
+    private Paint? PaintFor(SvgPaint? paint, double opacity, SvgState state, Func<Area?>? bounds)
     {
         if (opacity <= 0) return null;
         switch (paint?.Kind)
@@ -288,7 +295,7 @@ internal sealed partial class SvgReader
             case SvgPaintKind.CurrentColor when state.ColorOpacity > 0: return new Paint.Solid(state.Color, state.ColorOpacity * opacity);
             case SvgPaintKind.Reference:
                 var server = _document.Find(paint.Id!);
-                if (server?.Name is "linearGradient" or "radialGradient" && _gradients.Create(server, state, bounds()) is { } gradient) return opacity < 1 ? gradient.Fade(opacity) : gradient;
+                if (server?.Name is "linearGradient" or "radialGradient" && _gradients.Create(server, state, bounds?.Invoke(), isForText: bounds is null) is { } gradient) return opacity < 1 ? gradient.Fade(opacity) : gradient;
                 if (server?.Name == "pattern") ReportFeature("pattern");
                 return PaintFor(paint.Fallback, opacity, state, bounds);
             default: return null;
@@ -340,12 +347,40 @@ internal sealed partial class SvgReader
                 "stroke-dashoffset" => SvgValues.Length(value) is { } offset ? state with { Pen = state.Pen with { DashOffset = ToPixels(offset, state, state.ViewDiagonal) } } : state,
                 "vector-effect" => state with { KeepsStrokeWidth = value.Trim() == "non-scaling-stroke" },
                 "paint-order" => state with { StrokesFirst = value.TrimStart().StartsWith("stroke", StringComparison.Ordinal) },
+                "font-family" => state with { FontName = value.Split(',')[0].Trim().Trim('"', '\'').Trim() },
+                "font-weight" => state with { FontWeight = ReadFontWeight(value.Trim(), around.FontWeight) },
+                "font-style" => value.Trim() switch { "italic" or "oblique" => state with { IsItalic = true }, "normal" => state with { IsItalic = false }, _ => state },
+                "letter-spacing" => value.Trim() == "normal" ? state with { LetterSpacing = 0 } : SvgValues.Length(value) is { } spacing ? state with { LetterSpacing = ToPixels(spacing, state, state.View.Width) } : state,
+                "word-spacing" => value.Trim() == "normal" ? state with { WordSpacing = 0 } : SvgValues.Length(value) is { } spacing ? state with { WordSpacing = ToPixels(spacing, state, state.View.Width) } : state,
+                "text-anchor" => value.Trim() switch { "start" => state with { Anchor = TextAnchor.Start }, "middle" => state with { Anchor = TextAnchor.Middle }, "end" => state with { Anchor = TextAnchor.End }, _ => state },
+                "dominant-baseline" => ReadBaseline(value) is { } baseline ? state with { Baseline = baseline } : state,
+                "baseline-shift" => state with { BaselineShift = around.BaselineShift + ReadShift(value.Trim(), state, around) },
+                "xml:space" => state with { KeepsSpaces = value.Trim() == "preserve" },
+                "white-space" => state with { KeepsSpaces = value.Trim() is "pre" or "pre-wrap" or "break-spaces" },
+                "writing-mode" => state with { IsVertical = value.Trim() is "tb" or "tb-rl" or "vertical-rl" or "vertical-lr" },
                 "visibility" => value.Trim() switch { "visible" => state with { IsVisible = true }, "hidden" or "collapse" => state with { IsVisible = false }, _ => state },
                 _ => state,
             };
         }
         return state;
     }
+
+    private static double ReadFontWeight(string value, double around) => value switch
+    {
+        "normal" => 400,
+        "bold" => 700,
+        "bolder" => around < 350 ? 400 : around < 550 ? 700 : 900,
+        "lighter" => around < 550 ? 100 : around < 750 ? 400 : 700,
+        _ => SvgValues.Number(value) is >= 1 and <= 1000 and var weight ? weight : around,
+    };
+
+    /// <summary>How far letters move up, such as the 2 of a square metre. The usual fonts do it like this.</summary>
+    private double ReadShift(string value, SvgState state, SvgState around) => value switch
+    {
+        "super" => 0.4 * around.FontSize,
+        "sub" => -0.2 * around.FontSize,
+        _ => SvgValues.Length(value) is { } length ? ToPixels(length, state, around.FontSize) : 0,
+    };
 
     private double? ReadFontSize(string value, SvgState around)
     {

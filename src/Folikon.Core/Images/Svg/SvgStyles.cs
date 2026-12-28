@@ -52,7 +52,7 @@ internal sealed class SvgStyles
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, value) in element.Attributes)
-            if (name is not ("style" or "class" or "id")) result[name] = value;
+            if (name is not ("style" or "class" or "id") && Resolve(value) is { } resolved) result[name] = resolved;
 
         var rules = new List<Rule>();
         if (_count > 0)
@@ -74,7 +74,11 @@ internal sealed class SvgStyles
             void Apply(List<Declaration> declarations)
             {
                 foreach (var d in declarations)
-                    if (d.IsImportant == isImportant) result[d.Name] = d.Value;
+                {
+                    if (d.IsImportant != isImportant) continue;
+                    if (d.Name == "font") ApplyFont(d.Value, result);
+                    else if (Resolve(d.Value) is { } value && IsUnderstood(d.Name, value)) result[d.Name] = value;
+                }
             }
         }
         return result;
@@ -84,6 +88,54 @@ internal sealed class SvgStyles
             foreach (var rule in candidates)
                 if (Matches(rule.Selector, element)) rules.Add(rule);
         }
+    }
+
+    /// <summary>
+    /// Replaces "light-dark(a, b)" by a, because paper is light, and "var(--name, a)" by a, because nothing sets the variable.
+    /// Returns null if nothing is left.
+    /// </summary>
+    private static string? Resolve(string value)
+    {
+        const int deepest = 10;
+        for (var i = 0; i < deepest; i++)
+        {
+            var isVariable = value.StartsWith("var(", StringComparison.OrdinalIgnoreCase);
+            if (!isVariable && !value.StartsWith("light-dark(", StringComparison.OrdinalIgnoreCase)) return value;
+            var start = value.IndexOf('(', StringComparison.Ordinal) + 1;
+            var (depth, comma, end) = (1, -1, start);
+            for (; end < value.Length && depth > 0; end++)
+            {
+                if (value[end] == '(') depth++;
+                else if (value[end] == ')') depth--;
+                else if (value[end] == ',' && depth == 1 && comma < 0) comma = end;
+            }
+            if (depth > 0 || comma < 0) return null;
+            value = (isVariable ? value[(comma + 1)..(end - 1)] : value[start..comma]).Trim();
+        }
+        return null;
+    }
+
+    /// <summary>False for colours from newer standards. As in browsers, another rule or attribute then counts.</summary>
+    private static bool IsUnderstood(string name, string value) => name switch
+    {
+        "fill" or "stroke" => value == "inherit" || SvgPaint.Read(value) is not null,
+        "color" or "stop-color" => value is "inherit" or "currentColor" or "currentcolor" || SvgValues.Color(value) is not null,
+        _ => true,
+    };
+
+    /// <summary>Divides "italic bold 12px/1.5 Arial, sans-serif" into its parts. What it does not mention becomes normal.</summary>
+    private static void ApplyFont(string value, Dictionary<string, string> result)
+    {
+        var words = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        // The size is the first word that is a length, and the family is everything after it.
+        var size = Array.FindIndex(words, w => SvgValues.Length(w.Split('/')[0]) is { } && !IsWeight(w));
+        if (size < 0 || size == words.Length - 1) return;
+        result["font-size"] = words[size].Split('/')[0];
+        result["font-family"] = string.Join(' ', words[(size + 1)..]);
+        result["font-weight"] = words[..size].FirstOrDefault(w => w is "bold" or "bolder" or "lighter" || IsWeight(w)) ?? "normal";
+        result["font-style"] = words[..size].FirstOrDefault(w => w is "italic" or "oblique") ?? "normal";
+
+        static bool IsWeight(string word) => SvgValues.Number(word) is >= 1 and <= 1000;
     }
 
     /// <summary>

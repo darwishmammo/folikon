@@ -143,15 +143,16 @@ internal static class SvgValues
         return result;
     }
 
-    /// <summary>Reads the numbers of a list up to the first mistake.</summary>
+    /// <summary>Reads a list of numbers, which is empty if something in it is wrong.</summary>
     public static List<double> Numbers(string? text)
     {
         var scanner = new SvgScanner(text);
         var result = new List<double>();
-        for (scanner.SkipSpaces(); !scanner.IsAtEnd && scanner.TryReadNumber(out var value);)
+        for (scanner.SkipSpaces(); !scanner.IsAtEnd;)
         {
+            if (!scanner.TryReadNumber(out var value)) return [];
             result.Add(value);
-            if (!scanner.SkipSeparator()) break;
+            if (!scanner.SkipSeparator()) return [];
         }
         return result;
     }

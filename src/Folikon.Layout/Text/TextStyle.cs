@@ -17,6 +17,10 @@ internal sealed class FontFamily(FontFace regular, FontFace? bold = null, FontFa
     /// <summary>The font for a style, or the regular one if there is none.</summary>
     public FontFace GetClosest(bool isBold, bool isItalic) => Find(isBold, isItalic) ?? regular;
 
+    /// <summary>The style that the family has and that is closest to a wanted one.</summary>
+    public (bool IsBold, bool IsItalic) ClosestStyle(bool isBold, bool isItalic) =>
+        Find(isBold, isItalic) is not null ? (isBold, isItalic) : isBold && bold is not null ? (true, false) : isItalic && italic is not null ? (false, true) : (false, false);
+
     private FontFace? Find(bool isBold, bool isItalic) => isBold ? isItalic ? boldItalic : bold : isItalic ? italic : regular;
 }
 

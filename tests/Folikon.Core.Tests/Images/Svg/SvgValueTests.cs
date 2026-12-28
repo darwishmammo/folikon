@@ -120,7 +120,7 @@ public class SvgValueTests
     public void Lists_can_end_with_a_comma()
     {
         Assert.Equal([1, 2, -3, 4], SvgValues.Numbers(" 1,2 -3\n4, "));
-        Assert.Equal([1], SvgValues.Numbers("1,,2"));
+        Assert.All(["1,,2", "1 2 x", "5mm", "x", ""], t => Assert.Empty(SvgValues.Numbers(t)));
         Assert.Equal([5, 96], SvgValues.Lengths("5,1in,")!.Select(l => l.Value));
         Assert.Null(SvgValues.Lengths("5 x"));
         Assert.Equal("M1 2 L3 4 Z", Show(SvgPath.ReadPoints("1,2 3,4 5", isClosed: true)));

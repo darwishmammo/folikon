@@ -45,7 +45,7 @@ internal sealed class DocumentWriter
         _file = new PdfFileWriter(_output);
         _pageTree = _file.Reserve();
         _images = new EmbeddedImages(_file);
-        _pictures = new EmbeddedPictures(_file, _images);
+        _pictures = new EmbeddedPictures(_file, _images, FindFont);
         Root = StructureElement.NewDocument(properties.Language!);
     }
 
@@ -88,7 +88,7 @@ internal sealed class DocumentWriter
 
     internal (string Name, PdfReference Reference) FindImage(RasterImage image) => _images.Find(image);
 
-    internal EmbeddedPicture FindPicture(VectorPicture picture) => _pictures.Find(picture);
+    internal EmbeddedPicture FindPicture(VectorPicture picture, IPictureFonts fonts) => _pictures.Find(picture, fonts);
 
     internal void AddDestination(string name, int page, double y)
     {

@@ -30,6 +30,40 @@ public class SvgImageTests
     }
 
     [Fact]
+    public void Missing_characters_follow_the_setting_of_the_document()
+    {
+        var image = ImageSource.FromBytes("<svg viewBox='0 0 80 40' xmlns='http://www.w3.org/2000/svg'><text y='20'>Süd ✓</text></svg>"u8.ToArray(), "chart.svg");
+        static DocumentBuilder Start(DocumentBuilder doc) => doc.Title("SVG").Culture("en-GB").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero));
+
+        var stream = new MemoryStream();
+        var message = Assert.Throws<MissingCharacterException>(() => Pdf.Create(doc => Start(doc).Image(image, "a")).Save(stream)).Message;
+        Assert.All(["'chart.svg'", "U+2713"], t => Assert.Contains(t, message));
+        // The error comes before anything is written.
+        Assert.Equal(0, stream.Length);
+
+        var document = Pdf.Create(doc => Start(doc).ReplaceMissingCharacters().Image(image, "a"));
+        using var pdf = new PdfInspector(document.ToArray());
+        Assert.Contains("Süd ✓", pdf.Pdf.GetPage(1).Text);
+        Assert.Equal("FOL001", Assert.Single(document.Warnings).Code);
+    }
+
+    [Fact]
+    public void Text_has_the_font_of_the_document()
+    {
+        var image = ImageSource.FromBytes("<svg viewBox='0 0 80 40' xmlns='http://www.w3.org/2000/svg'><text y='20' font-family='Arial' font-weight='bold'>Total</text></svg>"u8.ToArray());
+        // This family has no bold font. That is an error for text, but not for a chart.
+        var font = FontFamily.FromFiles(Path.Combine(AppContext.BaseDirectory, "fonts", "SourceSans3-Regular.otf"));
+        using var pdf = new PdfInspector(Pdf.Create(doc =>
+        {
+            doc.Title("SVG").Culture("en-GB").Theme(new Theme { Font = font });
+            doc.Image(image, "a");
+            doc.Image(image, "b");
+        }).ToArray());
+        Assert.All(pdf.Pdf.GetPage(1).Letters, l => Assert.Contains("SourceSans", l.FontName));
+        Assert.Single(((DictionaryToken)pdf.Get(pdf.Catalog, "Pages/Kids/0/Resources/XObject")).Data);
+    }
+
+    [Fact]
     public void They_are_placed_like_other_images()
     {
         var image = ImageSource.FromBytes(Encoding.UTF8.GetBytes(Chart), "chart.svg");

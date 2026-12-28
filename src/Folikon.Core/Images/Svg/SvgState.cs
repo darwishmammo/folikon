@@ -68,6 +68,26 @@ internal sealed record SvgState
     public bool IsVisible { get; init; } = true;
     public double FontSize { get; init; } = 16;
 
+    /// <summary>The first font that is asked for, without quotes.</summary>
+    public string? FontName { get; init; }
+
+    /// <summary>400 is usual, and 700 is bold.</summary>
+    public double FontWeight { get; init; } = 400;
+
+    public bool IsItalic { get; init; }
+    public double LetterSpacing { get; init; }
+    public double WordSpacing { get; init; }
+    public TextAnchor Anchor { get; init; }
+    public TextBaseline Baseline { get; init; }
+
+    /// <summary>How far letters are above their line, together with all elements around them.</summary>
+    public double BaselineShift { get; init; }
+
+    /// <summary>True if several spaces stay several spaces.</summary>
+    public bool KeepsSpaces { get; init; }
+
+    public bool IsVertical { get; init; }
+
     /// <summary>What percentages refer to that belong to no direction, such as the width of a line.</summary>
     public double ViewDiagonal => Math.Sqrt((View.Width * View.Width + View.Height * View.Height) / 2);
 }

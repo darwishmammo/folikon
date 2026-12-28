@@ -17,6 +17,9 @@ internal sealed class VectorPicture : IPicture
 
     public IReadOnlyList<DrawingStep> Steps { get; }
 
+    /// <summary>All texts in the picture and in pictures inside it.</summary>
+    public IReadOnlyList<TextSpan> Texts => field ??= [.. TextsIn(Steps)];
+
     /// <summary>The same for files with the same content.</summary>
     public string ContentHash { get; }
 
@@ -30,6 +33,16 @@ internal sealed class VectorPicture : IPicture
         var start = file.IndexOfAnyExcept(" \t\r\n"u8);
         return start >= 0 && file[start] == '<';
     }
+
+    private static IEnumerable<TextSpan> TextsIn(IReadOnlyList<DrawingStep> steps) => steps.SelectMany(s => s switch
+    {
+        DrawingStep.Text text => text.Spans,
+        DrawingStep.Group group => TextsIn(group.Content),
+        DrawingStep.Clip clip => TextsIn(clip.Content),
+        DrawingStep.Mask mask => TextsIn(mask.Shape).Concat(TextsIn(mask.Content)),
+        DrawingStep.Image { Picture: VectorPicture picture } => picture.Texts,
+        _ => [],
+    });
 
     /// <summary>Reads an SVG file.</summary>
     /// <param name="svg">The complete file, which can also be compressed.</param>

@@ -50,7 +50,7 @@ public sealed class ImageBuilder : IBlockSource
     Block IBlockSource.Build(BuildContext context)
     {
         foreach (var warning in _image.Warnings) context.Report(warning);
-        return new ImageBlock(_image.Image, _description, _image.Name, _width, _height, _alignment) { SpaceAfter = context.Theme.ParagraphSpacing.Points };
+        return new ImageBlock(_image.Image, _description, _image.Name, _width, _height, _alignment, context.Style) { SpaceAfter = context.Theme.ParagraphSpacing.Points };
     }
 
     private static double Positive(Length length, string name) => length.NotNegative(name) > 0

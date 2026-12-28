@@ -11,6 +11,20 @@ internal sealed class PdfInteger(long value) : PdfObject
     internal static string Format(long value) => value.ToString(CultureInfo.InvariantCulture);
 }
 
+/// <summary>A number in a matrix. Large pictures multiply its error, so it keeps nine digits, also after many zeros.</summary>
+internal sealed class PdfPrecise(double value) : PdfObject
+{
+    private const int Digits = 9, MostDecimals = 15;
+
+    internal override void WriteTo(PdfOutput output)
+    {
+        if (!double.IsFinite(value)) throw new InvalidOperationException("A PDF number must be finite.");
+        var decimals = value == 0 ? 0 : Math.Clamp(Digits - 1 - (int)Math.Floor(Math.Log10(Math.Abs(value))), 0, MostDecimals);
+        var rounded = Math.Round(value, decimals);
+        output.WriteToken(rounded == 0 ? "0" : rounded.ToString("0.###############", CultureInfo.InvariantCulture));
+    }
+}
+
 internal sealed class PdfReal : PdfObject
 {
     public PdfReal(double value)

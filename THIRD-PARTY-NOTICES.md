@@ -28,3 +28,5 @@ Folikon itself is MIT-licensed. It includes the following material under its own
   [SourceSans3-LICENSE.md](tests/assets/SourceSans3-LICENSE.md).
 - **PngSuite**, Copyright Willem van Schaik 1996, 2011. Free to use, copy, modify and distribute, see
   [PngSuite.LICENSE](tests/assets/PngSuite/PngSuite.LICENSE).
+- **Test files of resvg** (https://github.com/linebender/resvg, commit fd65c74), Copyright 2017 the Resvg Authors. MIT or Apache
+  License 2.0, see [resvg-LICENSE.txt](tests/assets/svg/resvg-LICENSE.txt). SVG files and pictures of how they should look.

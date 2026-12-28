@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 
 namespace Folikon.Core.Images;
 
@@ -10,7 +9,7 @@ namespace Folikon.Core.Images;
 internal sealed record PixelData(int Channels, byte[] Colors, byte[]? Alpha);
 
 /// <summary>A picture made of pixels. Never changes after loading, so threads and documents can share it.</summary>
-internal sealed class RasterImage
+internal sealed class RasterImage : IPicture
 {
     private RasterImage(ReadOnlyMemory<byte> file) => ContentHash = Convert.ToHexString(SHA256.HashData(file.Span));
 
@@ -19,6 +18,11 @@ internal sealed class RasterImage
 
     /// <inheritdoc cref="Width"/>
     public required int Height { get; init; }
+
+    double IPicture.Width => Width;
+
+    double IPicture.Height => Height;
+
     public PixelData? Pixels { get; private init; }
     public JpegData? Jpeg { get; private init; }
 
@@ -47,8 +51,8 @@ internal sealed class RasterImage
             return new(file) { Width = width, Height = height, Jpeg = jpeg, ColorProfile = Images.ColorProfile.Check(profile, jpeg.Channels, report) };
         }
         throw new ImageException(FormatOf(data) is { } format
-            ? $"This is a {format} file, which Folikon cannot read. Convert it to PNG or JPEG."
-            : "This is not an image that Folikon can read. Use a PNG or JPEG file.");
+            ? $"This is a {format} file, which Folikon cannot read. Convert it to PNG, JPEG or SVG."
+            : "This is not an image that Folikon can read. Use a PNG, JPEG or SVG file.");
     }
 
     private static string? FormatOf(ReadOnlySpan<byte> data)
@@ -58,8 +62,6 @@ internal sealed class RasterImage
         if (data.StartsWith("II*\0"u8) || data.StartsWith("MM\0*"u8)) return "TIFF";
         if (data.StartsWith("%PDF"u8)) return "PDF";
         if (data.Length >= 12 && data[4..].StartsWith("ftyp"u8)) return data[8..].StartsWith("avif"u8) ? "AVIF" : "HEIC";
-        if (data.StartsWith("BM"u8)) return "BMP";
-        var start = Encoding.Latin1.GetString(data[..Math.Min(data.Length, 1000)]);
-        return start.Contains("<svg", StringComparison.Ordinal) ? "SVG" : null;
+        return data.StartsWith("BM"u8) ? "BMP" : null;
     }
 }

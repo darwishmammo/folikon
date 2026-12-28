@@ -1,3 +1,4 @@
+using Folikon.Core.Drawing;
 using Folikon.Core.Fonts;
 using Folikon.Core.Images;
 using Folikon.Core.Objects;
@@ -54,6 +55,9 @@ internal sealed class PageCanvas
 
     internal IReadOnlyList<LinkArea> Links => _links;
 
+    /// <summary>True if a vector picture on the page lets something behind it shine through.</summary>
+    internal bool HasTransparency { get; private set; }
+
     internal bool IsFinished { get; set; }
 
     /// <summary>Draws text that is part of the document's content.</summary>
@@ -70,8 +74,8 @@ internal sealed class PageCanvas
         Operator("EMC");
     }
 
-    /// <summary>Draws an image. Without a figure it is decoration, which screen readers skip.</summary>
-    public void DrawImage(StructureElement? figure, RasterImage image, double x, double y, double width, double height)
+    /// <summary>Draws an image or a vector picture. Without a figure it is decoration, which screen readers skip.</summary>
+    public void DrawImage(StructureElement? figure, IPicture picture, double x, double y, double width, double height)
     {
         if (figure is not null && figure.Type != StructureType.Figure)
             throw new ArgumentException("An image needs an element of the type Figure, or none if it is decoration.", nameof(figure));
@@ -80,7 +84,14 @@ internal sealed class PageCanvas
         CheckPlace(x, y);
         CheckSize(width, nameof(width));
         CheckSize(height, nameof(height));
-        var (name, reference) = _document.FindImage(image);
+        PdfReference reference;
+        string name;
+        if (picture is VectorPicture vector)
+        {
+            (name, reference, var hasTransparency) = _document.FindPicture(vector);
+            HasTransparency |= hasTransparency;
+        }
+        else (name, reference) = _document.FindImage((RasterImage)picture);
         _images[name] = reference;
 
         double left = x, bottom = _height - y - height, right = x + width, top = _height - y;
@@ -92,7 +103,7 @@ internal sealed class PageCanvas
         }
         // An image is a square with sides of 1, which this maps to its place: where its bottom right, top left and
         // bottom left corners go. Photos can be stored turned or mirrored.
-        ((double X, double Y) across, (double X, double Y) up, (double X, double Y) origin) = (image.Jpeg?.Orientation ?? 1) switch
+        ((double X, double Y) across, (double X, double Y) up, (double X, double Y) origin) = ((picture as RasterImage)?.Jpeg?.Orientation ?? 1) switch
         {
             2 => ((left, bottom), (right, top), (right, bottom)),
             3 => ((left, top), (right, bottom), (right, top)),

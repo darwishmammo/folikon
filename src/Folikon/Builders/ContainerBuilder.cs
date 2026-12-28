@@ -91,7 +91,7 @@ public class ContainerBuilder
     public BoxBuilder Box(Action<ContainerBuilder> content) => Add(new BoxBuilder(Nested("a box", content)));
 
     /// <summary>Adds an image from a file.</summary>
-    /// <param name="path">The PNG or JPEG file.</param>
+    /// <param name="path">The PNG, JPEG or SVG file.</param>
     /// <param name="alt">What the image shows, for people who cannot see it.</param>
     public ImageBuilder Image(string path, string alt) => Image(ImageSource.FromFile(path), alt);
 

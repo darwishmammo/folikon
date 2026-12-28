@@ -1,3 +1,4 @@
+using Folikon.Core.Drawing;
 using Folikon.Core.Files;
 using Folikon.Core.Fonts;
 using Folikon.Core.Images;
@@ -30,6 +31,7 @@ internal sealed class DocumentWriter
     private readonly Dictionary<string, (int Page, double Y)> _destinations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _usedDestinations = new(StringComparer.Ordinal);
     private readonly EmbeddedImages _images;
+    private readonly EmbeddedPictures _pictures;
     private PageCanvas? _page;
     private IReadOnlyList<OutlineEntry> _outline = [];
     private bool _finished, _isOutlineOpen;
@@ -43,6 +45,7 @@ internal sealed class DocumentWriter
         _file = new PdfFileWriter(_output);
         _pageTree = _file.Reserve();
         _images = new EmbeddedImages(_file);
+        _pictures = new EmbeddedPictures(_file);
         Root = StructureElement.NewDocument(properties.Language!);
     }
 
@@ -84,6 +87,8 @@ internal sealed class DocumentWriter
     internal PdfReference ReserveObject() => _file.Reserve();
 
     internal (string Name, PdfReference Reference) FindImage(RasterImage image) => _images.Find(image);
+
+    internal EmbeddedPicture FindPicture(VectorPicture picture) => _pictures.Find(picture);
 
     internal void AddDestination(string name, int page, double y)
     {
@@ -157,6 +162,8 @@ internal sealed class DocumentWriter
             ["Resources"] = resources,
             ["Contents"] = _file.AddCompressed(new PdfDictionary(), content.ToArray()),
         };
+        // Says in which colours transparent parts are mixed.
+        if (canvas.HasTransparency) page["Group"] = PictureForm.TransparencyGroup();
         if (canvas.ContentOwners.Count > 0) page["StructParents"] = NextKey(canvas.ContentOwners, isPage: true);
         if (canvas.Links.Count > 0)
         {

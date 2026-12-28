@@ -1,0 +1,42 @@
+using System.Security.Cryptography;
+using Folikon.Core.Images;
+using Folikon.Core.Images.Svg;
+
+namespace Folikon.Core.Drawing;
+
+/// <summary>A picture made of shapes, which is sharp at any size. Never changes after loading, so threads and documents can share it.</summary>
+internal sealed class VectorPicture : IPicture
+{
+    internal VectorPicture(double width, double height, IReadOnlyList<DrawingStep> steps, string contentHash) => (Width, Height, Steps, ContentHash) = (width, height, steps, contentHash);
+
+    /// <summary>The size in pixels, of which there are 96 in an inch.</summary>
+    public double Width { get; }
+
+    /// <inheritdoc cref="Width"/>
+    public double Height { get; }
+
+    public IReadOnlyList<DrawingStep> Steps { get; }
+
+    /// <summary>The same for files with the same content.</summary>
+    public string ContentHash { get; }
+
+    /// <summary>True if a file looks like XML or a compressed file. Whether it really is a picture shows when it is loaded.</summary>
+    public static bool IsSvg(ReadOnlySpan<byte> file)
+    {
+        if (file.StartsWith(SvgDocument.GzipSignature)) return true;
+        if (file.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF])) file = file[3..];
+        // UTF-16 has an extra byte for each letter.
+        else if (file.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE]) || file.StartsWith((ReadOnlySpan<byte>)[0xFE, 0xFF])) return file.Length > 3 && (file[2] == '<' || file[3] == '<');
+        var start = file.IndexOfAnyExcept(" \t\r\n"u8);
+        return start >= 0 && file[start] == '<';
+    }
+
+    /// <summary>Reads an SVG file.</summary>
+    /// <param name="svg">The complete file, which can also be compressed.</param>
+    /// <param name="report">Receives warnings about what cannot be drawn.</param>
+    public static VectorPicture Load(ReadOnlyMemory<byte> svg, Action<Diagnostic> report)
+    {
+        var (width, height, steps) = SvgReader.Read(SvgDocument.Load(svg), report);
+        return new(width, height, steps, Convert.ToHexString(SHA256.HashData(svg.Span)));
+    }
+}

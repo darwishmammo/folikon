@@ -65,7 +65,22 @@ internal static class AwkwardDocuments
             (StructureType.Paragraph, "Icon \uE000 end"), (StructureType.Paragraph, "Never a character: \uFFFE \uFDD0 \U0001FFFF"),
             (StructureType.Paragraph, "Invisible \u3164 end"), (StructureType.Paragraph, "Other scripts: 漢字 \U000F0000 عميل \uE000")),
         ["table"] = WriteTable,
+        ["vector-pictures"] = WritePictures,
     };
+
+    private static void WritePictures(Stream stream) => Pdf.Create(doc =>
+    {
+        doc.Title("Pictures").Culture("en-GB").Created(new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero));
+        foreach (var (i, content) in new[]
+        {
+            "", "<rect width='50' height='50' fill='red'/>", "<g opacity='.5'><rect width='50' height='50' stroke='red' stroke-opacity='.3'/><circle r='30' opacity='.2'/></g>",
+            string.Concat(Enumerable.Repeat("<svg x='1'>", 60)) + "<rect width='50' height='50'/>" + string.Concat(Enumerable.Repeat("</svg>", 60)),
+            "<path d='M0 0h50' stroke='red' stroke-dasharray='3 4' transform='scale(1 3)' stroke-width='3'/>",
+        }.Index())
+        {
+            doc.Image(ImageSource.FromBytes(System.Text.Encoding.UTF8.GetBytes($"<svg viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'>{content}</svg>")), $"Picture {i}");
+        }
+    }).Save(stream);
 
     /// <summary>With cells over several columns and rows, empty cells, totals, and a row that is taller than a page.</summary>
     private static void WriteLongTable(Stream stream)

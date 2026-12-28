@@ -12,7 +12,7 @@ namespace Folikon.Layout.Blocks;
 /// <param name="width">The width in points. Without a size, the picture is as large as on a screen, but never larger than its place.</param>
 /// <param name="height">The height in points. If both are given, the picture is as large as possible within them.</param>
 /// <param name="alignment">Where it is if it is narrower than its place.</param>
-internal sealed class ImageBlock(RasterImage image, string? description, string name, double? width, double? height, HorizontalAlignment alignment) : Block
+internal sealed class ImageBlock(IPicture image, string? description, string name, double? width, double? height, HorizontalAlignment alignment) : Block
 {
     private const double PointsPerPixel = 0.75; // 96 pixels per inch
 

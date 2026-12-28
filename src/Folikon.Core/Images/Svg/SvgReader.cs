@@ -1,0 +1,454 @@
+using System.Runtime.CompilerServices;
+using Folikon.Core.Documents;
+using Folikon.Core.Drawing;
+
+namespace Folikon.Core.Images.Svg;
+
+/// <summary>
+/// Turns an SVG file into drawing steps. It follows SVG 1.1 and the parts of SVG 2 that programs use. As in browsers,
+/// mistakes in the file only affect the place where they are.
+/// </summary>
+internal sealed class SvgReader
+{
+    private const int MaxDrawnElements = 250_000, MaxLevels = 1000;
+    private const double MaxSize = 1_000_000;
+
+    private static readonly string[] Effects = ["mask", "filter"], Markers = ["marker-start", "marker-mid", "marker-end", "marker"];
+
+    private readonly SvgDocument _document;
+    private readonly Action<Diagnostic> _report;
+    private readonly SvgStyles _styles;
+    private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
+
+    // Everything that is being drawn at the moment, from the outside in. An element inside itself would never end.
+    private readonly HashSet<SvgElement> _open = new(ReferenceEqualityComparer.Instance);
+    private int _drawnElements, _points;
+    private (double Width, double Height) _size;
+    private double _rootFontSize = new SvgState().FontSize;
+
+    private SvgReader(SvgDocument document, Action<Diagnostic> report)
+    {
+        (_document, _report) = (document, report);
+        _styles = new(document.StyleSheets, s => ReportOnce(s, "FOL011", $"The style sheet of the SVG picture has a rule for '{Objects.PdfString.Shorten(s, 100)}', which Folikon does not understand and leaves out. Only names of elements, classes (.a), IDs (#a) and elements inside others (a b, a > b) are possible."));
+    }
+
+    private readonly record struct ViewBox(double X, double Y, double Width, double Height);
+
+    /// <summary>The size of the picture in pixels, and how to draw it.</summary>
+    public static (double Width, double Height, IReadOnlyList<DrawingStep> Steps) Read(SvgDocument document, Action<Diagnostic> report)
+    {
+        var reader = new SvgReader(document, report);
+        reader._size = reader.FindSize();
+        var steps = new List<DrawingStep>();
+        reader.Draw(document.Root, new() { View = reader._size }, steps);
+        return (reader._size.Width, reader._size.Height, steps);
+    }
+
+    private (double Width, double Height) FindSize()
+    {
+        var properties = _styles.PropertiesOf(_document.Root);
+        var state = Inherit(new(), properties);
+        _rootFontSize = state.FontSize;
+        var viewBox = ReadViewBox(properties);
+        // A percentage says how much of a website the picture fills, which has no meaning here.
+        double? Fixed(string name) => Get(properties, name, state, 0) is { } value && SvgValues.Length(properties[name])!.Value.Unit is SvgUnit.None or SvgUnit.FontSize or SvgUnit.RootFontSize ? value : null;
+        var (width, height) = (Fixed("width"), Fixed("height"));
+        if (viewBox is { Width: > 0, Height: > 0 } box)
+        {
+            width ??= height is { } h ? h * box.Width / box.Height : box.Width;
+            height ??= width * box.Height / box.Width;
+        }
+        if (width is not > 0 || height is not > 0)
+            throw new ImageException("The SVG picture has no size. Add a width and a height above 0 to its first element, or a viewBox, for example <svg viewBox=\"0 0 800 600\" …>.");
+        if (width > MaxSize || height > MaxSize) throw new ImageException("The SVG picture is larger than 1,000,000 pixels. Correct the width and height of its first element.");
+        return (width.Value, height.Value);
+    }
+
+    /// <summary>Draws an element with everything in it.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="around">What it gets from the elements around it.</param>
+    /// <param name="output">Receives the steps.</param>
+    /// <param name="use">The properties of the "use" element that shows this one, or null.</param>
+    private void Draw(SvgElement element, SvgState around, List<DrawingStep> output, Dictionary<string, string>? use = null)
+    {
+        if (!CanBeDrawn(element, isUsed: use is not null) || !IsForEverybody(element)) return;
+        if (++_drawnElements > MaxDrawnElements) throw new ImageException("The SVG picture draws more than 250,000 elements, counting those that are repeated. Use a picture with fewer details, or a PNG.");
+        if (_open.Count >= MaxLevels || !RuntimeHelpers.TryEnsureSufficientExecutionStack()) throw new ImageException("The SVG picture has too many elements inside each other.");
+        if (!_open.Add(element)) return;
+        try
+        {
+            var properties = _styles.PropertiesOf(element);
+            if (properties.GetValueOrDefault("display")?.Trim() == "none") return;
+            var state = Inherit(around, properties);
+            state = state with { Matrix = ReadTransform(properties, state, isRoot: element.Parent is null).Then(state.Matrix) };
+            if (!state.Matrix.IsUsable) return;
+
+            foreach (var feature in Effects)
+                if (properties.TryGetValue(feature, out var value) && value.Trim() != "none") ReportFeature(feature);
+            if (properties.TryGetValue("mix-blend-mode", out var mode) && mode.Trim() != "normal") ReportFeature("mix-blend-mode");
+
+            var opacity = Math.Clamp(SvgValues.Fraction(ValueOf(element, properties, "opacity")) ?? 1, 0, 1);
+            if (opacity == 0) return;
+            var content = opacity < 1 ? [] : output;
+            DrawContent(element, properties, state, content, use);
+            if (opacity < 1 && content.Count > 0) output.Add(Fade(content, opacity));
+        }
+        finally { _open.Remove(element); }
+    }
+
+    private void DrawContent(SvgElement element, Dictionary<string, string> properties, SvgState state, List<DrawingStep> output, Dictionary<string, string>? use)
+    {
+        switch (element.Name)
+        {
+            case "g" or "a":
+                foreach (var child in element.Children) Draw(child, state, output);
+                break;
+            case "svg" or "symbol":
+                DrawView(element, properties, state, output, use);
+                break;
+            case "switch":
+                // Programs put something that every reader understands at the end.
+                if (element.Children.Find(c => CanBeDrawn(c, isUsed: false) && IsForEverybody(c)) is { } chosen) Draw(chosen, state, output);
+                break;
+            case "use":
+                DrawUsed(properties, state, output);
+                break;
+            default:
+                if (element.Children.Find(c => IsAnimation(c.Name)) is { } animation) ReportFeature(animation.Name);
+                DrawShape(element.Name, properties, state, output);
+                break;
+        }
+    }
+
+    /// <summary>Draws an area with its own units, such as an SVG picture inside another one.</summary>
+    private void DrawView(SvgElement element, Dictionary<string, string> properties, SvgState state, List<DrawingStep> output, Dictionary<string, string>? use)
+    {
+        double x = 0, y = 0, width = _size.Width, height = _size.Height;
+        var isRoot = element.Parent is null;
+        if (!isRoot || use is not null)
+        {
+            (x, y) = (Get(properties, "x", state, state.View.Width) ?? 0, Get(properties, "y", state, state.View.Height) ?? 0);
+            width = Size("width", state.View.Width);
+            height = Size("height", state.View.Height);
+            if (width <= 0 || height <= 0) return;
+        }
+
+        var viewBox = ReadViewBox(properties);
+        if (viewBox is { Width: <= 0 } or { Height: <= 0 }) return;
+        var inner = state with { Matrix = Matrix.Translate(x, y).Then(state.Matrix), View = (width, height) };
+        if (viewBox is { } box) inner = inner with { Matrix = Fit(box, width, height, properties.GetValueOrDefault("preserveAspectRatio")).Then(inner.Matrix), View = (box.Width, box.Height) };
+
+        if (isRoot && use is null)
+        {
+            if (properties.TryGetValue("background-color", out var background) && SvgValues.Color(background) is { Opacity: > 0 } fill)
+                output.Add(new DrawingStep.Fill(VectorPath.Rectangle(0, 0, width, height), new Paint.Solid(fill.Color, fill.Opacity), EvenOdd: false));
+            // What is outside of the whole picture is cut off when it is placed on a page.
+            foreach (var child in element.Children) Draw(child, inner, output);
+            return;
+        }
+        var isCut = properties.GetValueOrDefault("overflow")?.Trim() is not ("visible" or "auto");
+        var content = isCut ? [] : output;
+        foreach (var child in element.Children) Draw(child, inner, content);
+        if (isCut && content.Count > 0) output.Add(new DrawingStep.Clip(VectorPath.Rectangle(x, y, width, height).Transform(state.Matrix), EvenOdd: false, content));
+
+        double Size(string name, double all) => (use is null ? null : Get(use, name, state, all)) ?? Get(properties, name, state, all) ?? all;
+    }
+
+    private void DrawUsed(Dictionary<string, string> properties, SvgState state, List<DrawingStep> output)
+    {
+        if (properties.GetValueOrDefault("href")?.Trim() is not { Length: > 0 } link) return;
+        if (link[0] != '#')
+        {
+            ReportLink(link);
+            return;
+        }
+        if (_document.Find(link[1..]) is not { } target) return;
+        var (x, y) = (Get(properties, "x", state, state.View.Width) ?? 0, Get(properties, "y", state, state.View.Height) ?? 0);
+        Draw(target, state with { Matrix = Matrix.Translate(x, y).Then(state.Matrix) }, output, properties);
+    }
+
+    private void DrawShape(string name, Dictionary<string, string> properties, SvgState state, List<DrawingStep> output)
+    {
+        if (CreatePath(name, properties, state) is not { IsEmpty: false } path) return;
+        SvgPath.CheckCount(_points += path.Points.Count);
+        foreach (var marker in Markers)
+            if (properties.TryGetValue(marker, out var value) && value.Trim() != "none") ReportFeature("marker");
+        if (!state.IsVisible) return;
+
+        if (state.StrokesFirst) DrawStroke();
+        if (name != "line" && PaintFor(state.Fill, state.FillOpacity, state) is { } fill) AddFill(path, fill, state.IsEvenOdd);
+        if (!state.StrokesFirst) DrawStroke();
+
+        void DrawStroke()
+        {
+            if (state.Pen.Width <= 0 || PaintFor(state.Stroke, state.StrokeOpacity, state) is not { } paint) return;
+            var pen = state.Pen;
+            // The file can say how long the path is, for example 100, so that dashes are percentages.
+            if (pen.Dashes.Count > 0 && Get(properties, "pathLength", state, 0) is >= 0 and var length)
+            {
+                if (length == 0) pen = pen with { Dashes = [] };
+                else
+                {
+                    var factor = path.Length() / length;
+                    pen = pen with { Dashes = [.. pen.Dashes.Select(d => d * factor)], DashOffset = pen.DashOffset * factor };
+                }
+            }
+            var (line, dots) = pen.Cap == LineCap.Butt ? (path, []) : path.SeparateDots();
+            var matrix = state.KeepsStrokeWidth ? Matrix.Identity : state.Matrix;
+            if (!line.IsEmpty && (state.KeepsStrokeWidth ? line.Transform(state.Matrix) : line).Limit() is { } limited) output.Add(new DrawingStep.Stroke(limited, paint, Limit(pen, matrix.Scale), matrix));
+            foreach (var dot in dots)
+            {
+                var radius = pen.Width / 2;
+                AddFill(pen.Cap == LineCap.Round ? VectorPath.Ellipse(dot.X, dot.Y, radius, radius) : VectorPath.Rectangle(dot.X - radius, dot.Y - radius, pen.Width, pen.Width), paint, isEvenOdd: false);
+            }
+        }
+
+        void AddFill(VectorPath area, Paint paint, bool isEvenOdd)
+        {
+            if (area.Transform(state.Matrix).Limit() is { } limited) output.Add(new DrawingStep.Fill(limited, paint, isEvenOdd));
+        }
+    }
+
+    /// <summary>A pen with numbers that readers can handle. Millions of dashes would keep them busy for minutes.</summary>
+    private static Pen Limit(Pen pen, double scale)
+    {
+        const double most = 1e9, smallestDash = 0.05;
+        var dashes = pen.Dashes.Select(d => Math.Min(d, most)).ToList();
+        if (dashes.Sum() * scale < smallestDash) dashes = [];
+        return pen with { Width = Math.Min(pen.Width, most), Dashes = dashes, DashOffset = double.IsFinite(pen.DashOffset) ? Math.Clamp(pen.DashOffset, -most, most) : 0 };
+    }
+
+    private VectorPath? CreatePath(string name, Dictionary<string, string> properties, SvgState state)
+    {
+        double X(string property) => Get(properties, property, state, state.View.Width) ?? 0;
+        double Y(string property) => Get(properties, property, state, state.View.Height) ?? 0;
+        switch (name)
+        {
+            case "path": return SvgPath.Read(properties.GetValueOrDefault("d"));
+            case "polyline" or "polygon": return SvgPath.ReadPoints(properties.GetValueOrDefault("points"), isClosed: name == "polygon");
+            case "line":
+                var line = new VectorPath();
+                line.MoveTo(new(X("x1"), Y("y1")));
+                line.LineTo(new(X("x2"), Y("y2")));
+                return line;
+            case "circle":
+                var r = Get(properties, "r", state, state.ViewDiagonal) ?? 0;
+                return r > 0 ? VectorPath.Ellipse(X("cx"), Y("cy"), r, r) : null;
+            case "ellipse":
+                var (rx, ry) = Radii();
+                return rx > 0 && ry > 0 ? VectorPath.Ellipse(X("cx"), Y("cy"), rx, ry) : null;
+            case "rect":
+                var (width, height) = (X("width"), Y("height"));
+                if (width <= 0 || height <= 0) return null;
+                (rx, ry) = Radii();
+                return VectorPath.Rectangle(X("x"), Y("y"), width, height, Math.Min(rx, width / 2), Math.Min(ry, height / 2));
+            default: return null;
+        }
+
+        // If only one is given, the other one is the same.
+        (double, double) Radii()
+        {
+            double? rx = Get(properties, "rx", state, state.View.Width) is >= 0 and var a ? a : null, ry = Get(properties, "ry", state, state.View.Height) is >= 0 and var b ? b : null;
+            return (rx ?? ry ?? 0, ry ?? rx ?? 0);
+        }
+    }
+
+    /// <summary>What to draw with, or null for nothing.</summary>
+    private Paint? PaintFor(SvgPaint? paint, double opacity, SvgState state)
+    {
+        switch (paint?.Kind)
+        {
+            case SvgPaintKind.Color when paint.Opacity * opacity > 0: return new Paint.Solid(paint.Color, paint.Opacity * opacity);
+            case SvgPaintKind.CurrentColor when state.ColorOpacity * opacity > 0: return new Paint.Solid(state.Color, state.ColorOpacity * opacity);
+            case SvgPaintKind.Reference:
+                if (_document.Find(paint.Id!) is { Name: "pattern" or "linearGradient" or "radialGradient" } server) ReportFeature(server.Name);
+                return PaintFor(paint.Fallback, opacity, state);
+            default: return null;
+        }
+    }
+
+    private static DrawingStep Fade(List<DrawingStep> content, double opacity) => content switch
+    {
+        // One shape alone does not need a group.
+        [DrawingStep.Fill { Paint: Paint.Solid paint } fill] => fill with { Paint = paint with { Opacity = paint.Opacity * opacity } },
+        [DrawingStep.Stroke { Paint: Paint.Solid paint } stroke] => stroke with { Paint = paint with { Opacity = paint.Opacity * opacity } },
+        _ => new DrawingStep.Group(content, opacity),
+    };
+
+    private SvgState Inherit(SvgState around, Dictionary<string, string> properties)
+    {
+        var state = around with { KeepsStrokeWidth = false };
+        // First of all, because lengths can depend on it.
+        if (properties.TryGetValue("font-size", out var size) && ReadFontSize(size, around) is >= 0 and var fontSize) state = state with { FontSize = fontSize };
+        foreach (var (name, value) in properties)
+        {
+            state = name switch
+            {
+                "color" => SvgValues.Color(value) is var (color, opacity) ? state with { Color = color, ColorOpacity = opacity } : state,
+                "fill" => SvgPaint.Read(value) is { } fill ? state with { Fill = fill } : state,
+                "stroke" => SvgPaint.Read(value) is { } stroke ? state with { Stroke = stroke } : state,
+                "fill-opacity" => SvgValues.Fraction(value) is { } opacity ? state with { FillOpacity = Math.Clamp(opacity, 0, 1) } : state,
+                "stroke-opacity" => SvgValues.Fraction(value) is { } opacity ? state with { StrokeOpacity = Math.Clamp(opacity, 0, 1) } : state,
+                "fill-rule" => value.Trim() switch { "evenodd" => state with { IsEvenOdd = true }, "nonzero" => state with { IsEvenOdd = false }, _ => state },
+                "stroke-width" => SvgValues.Length(value) is { Value: >= 0 } width ? state with { Pen = state.Pen with { Width = ToPixels(width, state, state.ViewDiagonal) } } : state,
+                "stroke-linecap" => value.Trim() switch
+                {
+                    "butt" => state with { Pen = state.Pen with { Cap = LineCap.Butt } },
+                    "round" => state with { Pen = state.Pen with { Cap = LineCap.Round } },
+                    "square" => state with { Pen = state.Pen with { Cap = LineCap.Square } },
+                    _ => state,
+                },
+                "stroke-linejoin" => value.Trim() switch
+                {
+                    "miter" or "miter-clip" or "arcs" => state with { Pen = state.Pen with { Join = LineJoin.Miter } },
+                    "round" => state with { Pen = state.Pen with { Join = LineJoin.Round } },
+                    "bevel" => state with { Pen = state.Pen with { Join = LineJoin.Bevel } },
+                    _ => state,
+                },
+                "stroke-miterlimit" => SvgValues.Number(value) is >= 1 and var limit ? state with { Pen = state.Pen with { MiterLimit = limit } } : state,
+                "stroke-dasharray" => state with { Pen = state.Pen with { Dashes = ReadDashes(value, state) ?? state.Pen.Dashes } },
+                "stroke-dashoffset" => SvgValues.Length(value) is { } offset ? state with { Pen = state.Pen with { DashOffset = ToPixels(offset, state, state.ViewDiagonal) } } : state,
+                "vector-effect" => state with { KeepsStrokeWidth = value.Trim() == "non-scaling-stroke" },
+                "paint-order" => state with { StrokesFirst = value.TrimStart().StartsWith("stroke", StringComparison.Ordinal) },
+                "visibility" => value.Trim() switch { "visible" => state with { IsVisible = true }, "hidden" or "collapse" => state with { IsVisible = false }, _ => state },
+                _ => state,
+            };
+        }
+        return state;
+    }
+
+    private double? ReadFontSize(string value, SvgState around)
+    {
+        const double step = 1.2;
+        var usual = new SvgState().FontSize;
+        return value.Trim() switch
+        {
+            "xx-small" => usual / step / step / step,
+            "x-small" => usual / step / step,
+            "small" => usual / step,
+            "medium" => usual,
+            "large" => usual * step,
+            "x-large" => usual * step * step,
+            "xx-large" => usual * step * step * step,
+            "smaller" => around.FontSize / step,
+            "larger" => around.FontSize * step,
+            _ => SvgValues.Length(value) is { } length ? ToPixels(length, around, around.FontSize) : null,
+        };
+    }
+
+    /// <summary>The lengths of lines and gaps, or null if the value is wrong. An empty list means a line without gaps.</summary>
+    private List<double>? ReadDashes(string value, SvgState state)
+    {
+        if (value.Trim() == "none") return [];
+        if (SvgValues.Lengths(value) is not { } lengths) return null;
+        var dashes = lengths.ConvertAll(l => ToPixels(l, state, state.ViewDiagonal));
+        if (dashes.Exists(d => d < 0)) return null;
+        if (dashes.Sum() is 0 or double.PositiveInfinity) return [];
+        return dashes.Count % 2 == 0 ? dashes : [.. dashes, .. dashes];
+    }
+
+    private Matrix ReadTransform(Dictionary<string, string> properties, SvgState state, bool isRoot)
+    {
+        if (!properties.TryGetValue("transform", out var text) || SvgValues.Transform(text) is not { } matrix || matrix == Matrix.Identity) return Matrix.Identity;
+        // The whole picture turns around its middle, like everything on a website. Elements in it turn around the point 0, 0.
+        var parts = (properties.GetValueOrDefault("transform-origin") ?? (isRoot ? "center" : "")).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return matrix;
+        // "top left" is the same as "left top".
+        if (parts.Length > 1 && (parts[0] is "top" or "bottom" || parts[1] is "left" or "right")) (parts[0], parts[1]) = (parts[1], parts[0]);
+        double x, y;
+        if (parts is ["top" or "bottom"]) (x, y) = (state.View.Width / 2, Place(parts[0], state.View.Height));
+        else (x, y) = (Place(parts[0], state.View.Width), parts.Length > 1 ? Place(parts[1], state.View.Height) : state.View.Height / 2);
+        return Matrix.Translate(-x, -y).Then(matrix).Then(Matrix.Translate(x, y));
+
+        double Place(string text, double all) => text switch
+        {
+            "left" or "top" => 0,
+            "center" => all / 2,
+            "right" or "bottom" => all,
+            _ => SvgValues.Length(text) is { } length ? ToPixels(length, state, all) : 0,
+        };
+    }
+
+    private static ViewBox? ReadViewBox(Dictionary<string, string> properties) =>
+        properties.TryGetValue("viewBox", out var text) && SvgValues.Numbers(text) is [var x, var y, var width, var height] ? new(x, y, width, height) : null;
+
+    /// <summary>Places a view box in an area. Usually it keeps its proportions and is in the middle.</summary>
+    private static Matrix Fit(ViewBox box, double width, double height, string? how)
+    {
+        var (scaleX, scaleY) = (width / box.Width, height / box.Height);
+        var words = (how ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var align = words.FirstOrDefault(w => w != "defer") ?? "";
+        if (align == "none") return Matrix.Translate(-box.X, -box.Y).Then(Matrix.Scaling(scaleX, scaleY));
+        var scale = words.Contains("slice") ? Math.Max(scaleX, scaleY) : Math.Min(scaleX, scaleY);
+        return Matrix.Translate(-box.X, -box.Y).Then(Matrix.Scaling(scale, scale))
+            .Then(Matrix.Translate(Part("xMin", "xMax") * (width - scale * box.Width), Part("YMin", "YMax") * (height - scale * box.Height)));
+
+        double Part(string first, string last) => align.Contains(first, StringComparison.Ordinal) ? 0 : align.Contains(last, StringComparison.Ordinal) ? 1 : 0.5;
+    }
+
+    /// <summary>The value of a property that elements do not get from those around them, unless they say so.</summary>
+    private string? ValueOf(SvgElement element, Dictionary<string, string> properties, string name)
+    {
+        var value = properties.GetValueOrDefault(name);
+        while (value?.Trim() == "inherit")
+        {
+            if (element.Parent is not { } parent) return null;
+            element = parent;
+            value = _styles.PropertiesOf(element).GetValueOrDefault(name);
+        }
+        return value;
+    }
+
+    /// <summary>A length in pixels, or null if it is missing or wrong.</summary>
+    private double? Get(Dictionary<string, string> properties, string name, SvgState state, double all) =>
+        properties.TryGetValue(name, out var text) && SvgValues.Length(text) is { } length ? ToPixels(length, state, all) : null;
+
+    private double ToPixels(SvgLength length, SvgState state, double all) => length.Value * length.Unit switch
+    {
+        SvgUnit.Percent => all / 100,
+        SvgUnit.FontSize => state.FontSize,
+        SvgUnit.RootFontSize => _rootFontSize,
+        SvgUnit.ViewWidth => _size.Width,
+        SvgUnit.ViewHeight => _size.Height,
+        SvgUnit.ViewSmaller => Math.Min(_size.Width, _size.Height),
+        SvgUnit.ViewLarger => Math.Max(_size.Width, _size.Height),
+        _ => 1,
+    };
+
+    private bool CanBeDrawn(SvgElement element, bool isUsed)
+    {
+        switch (element.Name)
+        {
+            case "svg" or "g" or "a" or "use" or "switch" or "path" or "rect" or "circle" or "ellipse" or "line" or "polyline" or "polygon" or "text" or "image": return true;
+            case "symbol": return isUsed;
+            // Usually it is in a "switch" with a text for programs that cannot show websites.
+            case "foreignObject" when element.Parent?.Name == "switch": return false;
+            case "foreignObject" or "script":
+                ReportFeature(element.Name);
+                return false;
+            default:
+                if (IsAnimation(element.Name)) ReportFeature(element.Name);
+                return false;
+        }
+    }
+
+    private static bool IsAnimation(string name) => name is "animate" or "animateMotion" or "animateTransform" or "animateColor" or "set";
+
+    /// <summary>
+    /// False for parts that need a certain program, and for texts in other languages than English, which is what a browser
+    /// with the usual settings shows.
+    /// </summary>
+    private static bool IsForEverybody(SvgElement element) => string.IsNullOrWhiteSpace(element.Attribute("requiredExtensions"))
+        && (element.Attribute("systemLanguage") is not { } languages || languages.Split(',').Any(l => l.Trim().Split('-')[0].Equals("en", StringComparison.OrdinalIgnoreCase)));
+
+    private void ReportFeature(string name) =>
+        ReportOnce(name, "FOL010", $"The SVG picture uses '{name}', which Folikon does not draw. The rest is there. If something is missing, save the picture without it, or as PNG.");
+
+    private void ReportLink(string link) =>
+        ReportOnce("link", "FOL010", $"The SVG picture refers to '{Objects.PdfString.Shorten(link, 100)}'. Folikon never opens other files or websites, so this part is missing. Save the picture with everything inside it.");
+
+    private void ReportOnce(string subject, string code, string message)
+    {
+        if (_reported.Add(code + subject)) _report(new(code, message));
+    }
+}

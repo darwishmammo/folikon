@@ -2,7 +2,7 @@
 
 What changed in each version of Folikon and Folikon.EInvoice. [Versions](docs/versions.md) says what can change at all.
 
-## 1.0.0-rc.1 (not published yet)
+## 1.0.0-rc.1 (28 December 2026)
 
 The first version for everybody. The API is settled: it only changes before 1.0 if something in it turns out to be wrong.
 

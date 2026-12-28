@@ -6,18 +6,7 @@ internal sealed class PdfName(string value) : PdfObject
 {
     public string Value => value;
 
-    internal override void WriteTo(PdfOutput output) => output.WriteToken(Escape(value));
-
-    internal static string Escape(string name)
-    {
-        var text = new StringBuilder("/", name.Length + 1);
-        foreach (var b in Encoding.UTF8.GetBytes(name))
-        {
-            if (b is > (byte)' ' and < 127 && b != '#' && PdfOutput.IsRegular(b)) text.Append((char)b);
-            else text.Append('#').Append(Convert.ToHexString([b]));
-        }
-        return text.ToString();
-    }
+    internal override void WriteTo(PdfOutput output) => output.WriteName(value);
 }
 
 internal sealed class PdfString : PdfObject

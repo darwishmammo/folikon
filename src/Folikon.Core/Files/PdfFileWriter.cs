@@ -16,11 +16,16 @@ internal sealed class PdfFileWriter
     private readonly List<(byte Kind, long Place, int Index)> _entries = [(0, 0, 0)];
     private readonly List<(int Number, PdfObject Value)> _pending = [];
     private readonly PdfOutput _output;
+
+    // Used again for each group of objects and for each compressed stream.
+    private readonly PdfOutput _header = new(), _body = new();
+    private readonly MemoryStream _compressed = new();
     private bool _finished;
 
     public PdfFileWriter(PdfOutput output)
     {
         _output = output;
+        output.StartHash();
         output.WriteAscii("%PDF-1.7\n%");
         output.WriteBytes([0xE2, 0xE3, 0xCF, 0xD3, (byte)'\n']);
     }
@@ -84,34 +89,36 @@ internal sealed class PdfFileWriter
     private void WritePending()
     {
         var container = Reserve();
-        var header = new PdfOutput();
-        var body = new PdfOutput();
         foreach (var (number, value) in _pending)
         {
             _entries[number] = _entries[number] with { Place = container.Number };
-            header.WriteAscii($"{PdfInteger.Format(number)} {PdfInteger.Format(body.Position)} ");
-            value.WriteTo(body);
-            body.WriteAscii("\n");
+            _header.WriteInteger(number);
+            _header.WriteInteger(_body.Position);
+            _header.WriteBytes(" "u8);
+            value.WriteTo(_body);
+            _body.WriteBytes("\n"u8);
         }
-        var first = header.BufferedBytes;
-        var data = new MemoryStream();
-        header.FlushTo(data);
-        body.FlushTo(data);
+        var first = _header.BufferedBytes;
+        // Compression gives other bytes if it gets the same data in two pieces.
+        _header.WriteBytes(_body.Written.Span);
         WriteDirectly(container.Number, Compress(new PdfDictionary
         {
             ["Type"] = new PdfName("ObjStm"),
             ["N"] = new PdfInteger(_pending.Count),
             ["First"] = new PdfInteger(first),
-        }, data.GetBuffer().AsSpan(0, (int)data.Length)));
+        }, _header.Written.Span));
         _pending.Clear();
+        _header.Clear();
+        _body.Clear();
     }
 
     private void WriteDirectly(int number, PdfObject value)
     {
         _entries[number] = (1, _output.Position, 0);
-        _output.WriteAscii($"{PdfInteger.Format(number)} 0 obj\n");
+        _output.WriteInteger(number);
+        _output.WriteBytes(" 0 obj\n"u8);
         value.WriteTo(_output);
-        _output.WriteAscii("\nendobj\n");
+        _output.WriteBytes("\nendobj\n"u8);
     }
 
     // Some readers only accept offsets of up to four bytes, so eight are used only when needed.
@@ -135,11 +142,12 @@ internal sealed class PdfFileWriter
         return rows;
     }
 
-    private static PdfStream Compress(PdfDictionary dictionary, ReadOnlySpan<byte> data)
+    /// <summary>Compresses data into a stream, which has to be written before the next one is compressed.</summary>
+    private PdfStream Compress(PdfDictionary dictionary, ReadOnlySpan<byte> data)
     {
-        var compressed = new MemoryStream();
-        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true)) zlib.Write(data);
+        _compressed.SetLength(0);
+        using (var zlib = new ZLibStream(_compressed, CompressionLevel.Optimal, leaveOpen: true)) zlib.Write(data);
         dictionary["Filter"] = new PdfName("FlateDecode");
-        return new(dictionary, compressed.ToArray());
+        return new(dictionary, _compressed.GetBuffer().AsMemory(0, (int)_compressed.Length));
     }
 }

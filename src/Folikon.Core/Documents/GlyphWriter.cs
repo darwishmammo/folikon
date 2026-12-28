@@ -1,4 +1,3 @@
-using Folikon.Core.Fonts;
 using Folikon.Core.Objects;
 using Folikon.Core.Text;
 
@@ -7,54 +6,70 @@ namespace Folikon.Core.Documents;
 /// <summary>Writes the glyphs of a line, inside of a text object whose font and place are already set.</summary>
 internal static class GlyphWriter
 {
-    public static void Write(PdfOutput output, IReadOnlyList<EncodedCluster> clusters, double size, FontFace font)
+    /// <param name="output">Where to write.</param>
+    /// <param name="font">The font, which already knows these glyphs.</param>
+    /// <param name="run">The glyphs and the text they stand for.</param>
+    /// <param name="size">The size of the font.</param>
+    public static void Write(PdfOutput output, EmbeddedFont font, ShapedRun run, double size)
     {
         // Positions in font units: where the viewer will draw next, and where the text really is.
         int viewer = 0, text = 0, rise = 0;
-        PdfArray? line = null;
+        var isLineOpen = false;
+        double unitsPerEm = font.Face.UnitsPerEm;
 
-        foreach (var cluster in clusters)
+        for (var start = 0; start < run.Glyphs.Count;)
         {
-            if (cluster.ActualText is not null)
+            var end = EmbeddedFont.EndOfCluster(run, start);
+            var actualText = font.ActualTextOf(run, start, end);
+            if (actualText is not null)
             {
                 EndLine();
-                Operator("BDC", new PdfName("Span"), new PdfDictionary { ["ActualText"] = PdfString.FromText(cluster.ActualText) });
+                output.WriteName("Span");
+                output.WriteToken("<<"u8);
+                output.WriteName("ActualText");
+                PdfString.FromText(actualText).WriteTo(output);
+                output.WriteToken(">>"u8);
+                output.WriteOperator("BDC"u8);
             }
-            foreach (var glyph in cluster.Glyphs)
+            for (; start < end; start++)
             {
+                var glyph = run.Glyphs[start];
                 if (glyph.OffsetY != rise)
                 {
                     EndLine();
                     rise = glyph.OffsetY;
-                    Operator("Ts", new PdfReal(rise * size / font.UnitsPerEm));
+                    output.WriteReal(rise * size / unitsPerEm);
+                    output.WriteOperator("Ts"u8);
                 }
-                line ??= [];
+                if (!isLineOpen) output.WriteToken("["u8);
+                isLineOpen = true;
                 var target = text + glyph.OffsetX;
-                if (target != viewer) line.Add(new PdfReal((viewer - target) * 1000.0 / font.UnitsPerEm));
-                line.Add(PdfString.FromBytes([(byte)(glyph.GlyphId >> 8), (byte)glyph.GlyphId]));
-                viewer = target + font.GetAdvance(glyph.GlyphId);
+                if (target != viewer) output.WriteReal((viewer - target) * 1000.0 / unitsPerEm);
+                output.WriteToken("<"u8);
+                output.WriteHex([(byte)(glyph.GlyphId >> 8), (byte)glyph.GlyphId]);
+                output.WriteToken(">"u8);
+                viewer = target + font.Face.GetAdvance(glyph.GlyphId);
                 text += glyph.AdvanceX;
             }
-            if (cluster.ActualText is not null)
+            if (actualText is not null)
             {
                 EndLine();
-                Operator("EMC");
+                output.WriteOperator("EMC"u8);
             }
         }
         EndLine();
-        if (rise != 0) Operator("Ts", new PdfInteger(0));
+        if (rise != 0)
+        {
+            output.WriteInteger(0);
+            output.WriteOperator("Ts"u8);
+        }
 
         void EndLine()
         {
-            if (line is not null) Operator("TJ", line);
-            line = null;
-        }
-
-        void Operator(string name, params ReadOnlySpan<PdfObject> operands)
-        {
-            foreach (var operand in operands) operand.WriteTo(output);
-            output.WriteToken(name);
-            output.WriteAscii("\n");
+            if (!isLineOpen) return;
+            isLineOpen = false;
+            output.WriteToken("]"u8);
+            output.WriteOperator("TJ"u8);
         }
     }
 }

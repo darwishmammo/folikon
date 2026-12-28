@@ -166,6 +166,20 @@ public class EmbeddedFontTests
             .ToDictionary(m => Convert.ToInt32(m.Groups[1].Value, 16), m => Encoding.BigEndianUnicode.GetString(Convert.FromHexString(m.Groups[2].Value)));
     }
 
+    /// <summary>Glyphs that belong together, and the text that the file says for them if the Unicode map does not.</summary>
+    private sealed record EncodedCluster(IReadOnlyList<ShapedGlyph> Glyphs, string? ActualText);
+
+    private static IEnumerable<EncodedCluster> Clusters(EmbeddedFont font, ShapedRun run)
+    {
+        font.Use(run);
+        for (var start = 0; start < run.Glyphs.Count;)
+        {
+            var end = EmbeddedFont.EndOfCluster(run, start);
+            yield return new([.. run.Glyphs.Skip(start).Take(end - start)], font.ActualTextOf(run, start, end));
+            start = end;
+        }
+    }
+
     private static PdfInspector Embed(FontFace face, string text, out ShapedRun run) => Embed(face, text, out run, out _);
 
     private static PdfInspector Embed(FontFace face, string text, out ShapedRun run, out IReadOnlyList<EncodedCluster> clusters) =>
@@ -188,7 +202,7 @@ public class EmbeddedFontTests
         writer.Write(pages, new PdfDictionary { ["Type"] = new PdfName("Pages"), ["Kids"] = new PdfArray(page), ["Count"] = new PdfInteger(1) });
 
         var font = new EmbeddedFont(face, writer);
-        clusters = [.. runs.SelectMany(font.Encode)];
+        clusters = [.. runs.SelectMany(r => Clusters(font, r))];
         font.Finish();
 
         var catalog = writer.Add(new PdfDictionary { ["Type"] = new PdfName("Catalog"), ["Pages"] = pages, ["TestFont"] = font.Reference });

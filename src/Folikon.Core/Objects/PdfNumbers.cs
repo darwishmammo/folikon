@@ -6,7 +6,7 @@ internal sealed class PdfInteger(long value) : PdfObject
 {
     public long Value => value;
 
-    internal override void WriteTo(PdfOutput output) => output.WriteToken(Format(value));
+    internal override void WriteTo(PdfOutput output) => output.WriteInteger(value);
 
     internal static string Format(long value) => value.ToString(CultureInfo.InvariantCulture);
 }
@@ -30,21 +30,11 @@ internal sealed class PdfReal : PdfObject
     /// <summary>PDF/A allows larger numbers only with a decimal point, because they do not fit into 32 bits.</summary>
     internal const double LargestInteger = int.MaxValue;
 
-    public PdfReal(double value)
-    {
-        if (!double.IsFinite(value))
-            throw new ArgumentOutOfRangeException(nameof(value), value, "A PDF number must be finite.");
-        Value = value;
-    }
+    public PdfReal(double value) => Value = double.IsFinite(value) ? value : throw NotFinite(value);
 
     public double Value { get; }
 
-    internal override void WriteTo(PdfOutput output) => output.WriteToken(Format(Value));
+    internal override void WriteTo(PdfOutput output) => output.WriteReal(Value);
 
-    /// <summary>At most five decimals, never an exponent and never "-0".</summary>
-    internal static string Format(double value)
-    {
-        var rounded = Math.Round(value, 5);
-        return rounded == 0 ? "0" : rounded.ToString(Math.Abs(rounded) > LargestInteger ? "0.0####" : "0.#####", CultureInfo.InvariantCulture);
-    }
+    internal static ArgumentOutOfRangeException NotFinite(double value) => new(nameof(value), value, "A PDF number must be finite.");
 }

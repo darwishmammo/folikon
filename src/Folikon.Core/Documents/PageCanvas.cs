@@ -22,14 +22,20 @@ internal sealed class PageCanvas
     private const int PrintFlag = 4;
 
     private readonly DocumentWriter _document;
+    private readonly PdfOutput _content;
     private readonly SortedDictionary<string, PdfReference> _fonts = new(StringComparer.Ordinal), _images = new(StringComparer.Ordinal);
     private readonly List<StructureElement> _contentOwners = [];
     private readonly List<LinkArea> _links = [];
     private readonly double _height;
     private readonly int _pageIndex;
 
-    internal PageCanvas(DocumentWriter document, int pageIndex, double width, double height) =>
-        (_document, _pageIndex, Width, _height) = (document, pageIndex, width, height);
+    /// <param name="document">The document.</param>
+    /// <param name="content">Receives what is drawn. It is empty.</param>
+    /// <param name="pageIndex">The number of the page, from 0.</param>
+    /// <param name="width">The width in points.</param>
+    /// <param name="height">The height in points.</param>
+    internal PageCanvas(DocumentWriter document, PdfOutput content, int pageIndex, double width, double height) =>
+        (_document, _content, _pageIndex, Width, _height) = (document, content, pageIndex, width, height);
 
     /// <summary>An area that leads somewhere, without its number, which only is known when the page is finished.</summary>
     internal readonly record struct LinkArea(PdfReference Reference, StructureElement Element, PdfDictionary Annotation);
@@ -46,7 +52,6 @@ internal sealed class PageCanvas
     /// </summary>
     public bool IsRepeated { get; set; }
 
-    internal PdfOutput Content { get; } = new();
     internal IReadOnlyDictionary<string, PdfReference> Fonts => _fonts;
     internal IReadOnlyDictionary<string, PdfReference> Images => _images;
 
@@ -71,7 +76,7 @@ internal sealed class PageCanvas
         if (IsRepeated) BeginDecoration();
         else BeginContent(element);
         WriteText(x, y, size, color, text);
-        Operator("EMC");
+        Operator("EMC"u8);
     }
 
     /// <summary>Draws an image or a vector picture. Without a figure it is decoration, which screen readers skip.</summary>
@@ -106,11 +111,12 @@ internal sealed class PageCanvas
         }
         // An image is a square with sides of 1, which this maps to its place.
         var m = ((picture as RasterImage)?.Placement ?? Matrix.Identity).Then(new(width, 0, 0, height, left, bottom));
-        Operator("q");
-        Operator("cm", new PdfReal(m.A), new PdfReal(m.B), new PdfReal(m.C), new PdfReal(m.D), new PdfReal(m.E), new PdfReal(m.F));
-        Operator("Do", new PdfName(name));
-        Operator("Q");
-        Operator("EMC");
+        Operator("q"u8);
+        Operator("cm"u8, m.A, m.B, m.C, m.D, m.E, m.F);
+        _content.WriteName(name);
+        Operator("Do"u8);
+        Operator("Q"u8);
+        Operator("EMC"u8);
     }
 
     /// <summary>Draws text that screen readers skip, such as page numbers.</summary>
@@ -120,7 +126,7 @@ internal sealed class PageCanvas
         var text = Prepare(x, y, size, run);
         BeginDecoration();
         WriteText(x, y, size, color, text);
-        Operator("EMC");
+        Operator("EMC"u8);
     }
 
     /// <summary>Fills a rectangle, for lines and backgrounds. Screen readers skip it.</summary>
@@ -132,9 +138,9 @@ internal sealed class PageCanvas
         CheckSize(height, nameof(height), mayBeZero: true);
         BeginDecoration();
         SetColor(color);
-        Operator("re", new PdfReal(x), new PdfReal(_height - y - height), new PdfReal(width), new PdfReal(height));
-        Operator("f");
-        Operator("EMC");
+        Operator("re"u8, x, _height - y - height, width, height);
+        Operator("f"u8);
+        Operator("EMC"u8);
     }
 
     /// <summary>
@@ -192,15 +198,26 @@ internal sealed class PageCanvas
     private void BeginContent(StructureElement element)
     {
         var id = _contentOwners.Count;
-        Operator("BDC", new PdfName(element.Tag), new PdfDictionary { ["MCID"] = new PdfInteger(id) });
+        _content.WriteName(element.Tag);
+        _content.WriteToken("<<"u8);
+        _content.WriteName("MCID");
+        _content.WriteInteger(id);
+        _content.WriteToken(">>"u8);
+        Operator("BDC"u8);
         _contentOwners.Add(element);
         element.AddContent(_pageIndex, id);
     }
 
     private void BeginDecoration()
     {
-        if (Decoration == DecorationKind.Layout) Operator("BMC", new PdfName("Artifact"));
-        else Operator("BDC", new PdfName("Artifact"), new PdfDictionary { ["Type"] = new PdfName("Pagination"), ["Subtype"] = new PdfName(Decoration.ToString()) });
+        _content.WriteName("Artifact");
+        if (Decoration == DecorationKind.Layout)
+        {
+            Operator("BMC"u8);
+            return;
+        }
+        _content.WriteBytes(Decoration == DecorationKind.Header ? "<</Type/Pagination/Subtype/Header>>"u8 : "<</Type/Pagination/Subtype/Footer>>"u8);
+        Operator("BDC"u8);
     }
 
     private void CheckNotFinished()
@@ -220,7 +237,7 @@ internal sealed class PageCanvas
             throw new ArgumentOutOfRangeException(name, size, $"A size must be a finite number of points {(mayBeZero ? "that is not negative" : "above 0")}.");
     }
 
-    private readonly record struct PreparedText(string FontName, FontFace Font, IReadOnlyList<EncodedCluster> Clusters);
+    private readonly record struct PreparedText(string FontName, EmbeddedFont Font, ShapedRun Run);
 
     /// <summary>Does everything that can fail, so that an error never leaves half a drawing on the page.</summary>
     private PreparedText Prepare(double x, double y, double size, ShapedRun run)
@@ -228,28 +245,27 @@ internal sealed class PageCanvas
         CheckPlace(x, y);
         CheckSize(size, nameof(size));
         var (name, font) = _document.FindFont(run.Font);
-        var clusters = font.Encode(run);
+        font.Use(run);
         _fonts[name] = font.Reference;
-        return new(name, run.Font, clusters);
+        return new(name, font, run);
     }
 
     private void WriteText(double x, double y, double size, RgbColor color, PreparedText text)
     {
-        Operator("BT");
+        Operator("BT"u8);
         SetColor(color);
-        Operator("Tf", new PdfName(text.FontName), new PdfReal(size));
-        Operator("Td", new PdfReal(x), new PdfReal(_height - y));
-        GlyphWriter.Write(Content, text.Clusters, size, text.Font);
-        Operator("ET");
+        _content.WriteName(text.FontName);
+        Operator("Tf"u8, size);
+        Operator("Td"u8, x, _height - y);
+        GlyphWriter.Write(_content, text.Font, text.Run, size);
+        Operator("ET"u8);
     }
 
-    private void SetColor(RgbColor color) =>
-        Operator("rg", new PdfReal(color.R / 255.0), new PdfReal(color.G / 255.0), new PdfReal(color.B / 255.0));
+    private void SetColor(RgbColor color) => Operator("rg"u8, color.R / 255.0, color.G / 255.0, color.B / 255.0);
 
-    private void Operator(string name, params ReadOnlySpan<PdfObject> operands)
+    private void Operator(ReadOnlySpan<byte> name, params ReadOnlySpan<double> numbers)
     {
-        foreach (var operand in operands) operand.WriteTo(Content);
-        Content.WriteToken(name);
-        Content.WriteAscii("\n");
+        foreach (var number in numbers) _content.WriteReal(number);
+        _content.WriteOperator(name);
     }
 }

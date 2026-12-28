@@ -9,43 +9,59 @@ using Folikon.Core.Text;
 
 namespace Folikon.Core.Documents;
 
-/// <summary>Glyphs that belong together, such as a letter and its accents.</summary>
-/// <param name="Glyphs">The glyphs, whose numbers are also their codes in the PDF.</param>
-/// <param name="ActualText">The text they stand for, or null if the font's Unicode map already says so.</param>
-internal sealed record EncodedCluster(IReadOnlyList<ShapedGlyph> Glyphs, string? ActualText);
-
 /// <summary>A font in a PDF. It collects the glyphs a document uses and is written when they are all known.</summary>
 internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
 {
     private const int MaxEntriesPerBlock = 100;
     private const string SoftHyphen = "\u00AD";
 
-    /// <summary>The used glyphs and the text each one stands for.</summary>
-    private readonly SortedDictionary<ushort, string> _texts = [];
+    private readonly Dictionary<ushort, string> _textOf = [];
+
+    /// <summary>The used glyphs and the text each one stands for, by the numbers of the glyphs. Only complete at the end.</summary>
+    private SortedDictionary<ushort, string> _texts = [];
 
     public PdfReference Reference { get; } = writer.Reserve();
 
-    public IReadOnlyList<EncodedCluster> Encode(ShapedRun run)
+    public FontFace Face => face;
+
+    /// <summary>Remembers the glyphs of a run, whose numbers are also their codes in the PDF. Call this before anything is drawn with them.</summary>
+    public void Use(ShapedRun run)
     {
         // Damage is reported here and not at the end, when most of the document may already have been sent.
-        foreach (var glyph in run.Glyphs)
-            if (!_texts.ContainsKey(glyph.GlyphId)) face.CheckOutline(glyph.GlyphId);
+        for (var i = 0; i < run.Glyphs.Count; i++)
+            if (!_textOf.ContainsKey(run.Glyphs[i].GlyphId)) face.CheckOutline(run.Glyphs[i].GlyphId);
 
-        var clusters = new List<EncodedCluster>();
         for (var start = 0; start < run.Glyphs.Count;)
         {
-            var end = start + 1;
-            while (end < run.Glyphs.Count && run.Glyphs[end].Cluster == run.Glyphs[start].Cluster) end++;
-            var textEnd = end < run.Glyphs.Count ? run.Glyphs[end].Cluster : run.Text.Length;
-            var glyphs = run.Glyphs.Skip(start).Take(end - start).ToArray();
-            clusters.Add(Encode(glyphs, StoredText(run.Text.AsSpan(run.Glyphs[start].Cluster..textEnd))));
+            var end = EndOfCluster(run, start);
+            AddCluster(run, start, end);
             start = end;
         }
-        return clusters;
+    }
+
+    /// <summary>The glyph after those that belong together, such as a letter and its accents.</summary>
+    public static int EndOfCluster(ShapedRun run, int start)
+    {
+        var end = start + 1;
+        while (end < run.Glyphs.Count && run.Glyphs[end].Cluster == run.Glyphs[start].Cluster) end++;
+        return end;
+    }
+
+    /// <summary>The text that glyphs stand for, or null if the font's Unicode map already says so.</summary>
+    public string? ActualTextOf(ShapedRun run, int start, int end)
+    {
+        var text = TextOf(run, start, end);
+        if (end - start > 1) return StoredText(text);
+        var known = _textOf[run.Glyphs[start].GlyphId];
+        // This is the case for nearly all letters.
+        if (text.Length == 1 && known.Length == 1 && text[0] == known[0]) return null;
+        var stored = StoredText(text);
+        return stored == known ? null : stored;
     }
 
     public void Finish()
     {
+        _texts = new(_textOf);
         try { Write(); }
         catch (FontException e) { throw face.Name(e); }
     }
@@ -95,21 +111,27 @@ internal sealed class EmbeddedFont(FontFace face, PdfFileWriter writer)
         });
     }
 
-    private EncodedCluster Encode(ShapedGlyph[] glyphs, string text)
+    private static ReadOnlySpan<char> TextOf(ShapedRun run, int start, int end) =>
+        run.Text.AsSpan(run.Glyphs[start].Cluster..(end < run.Glyphs.Count ? run.Glyphs[end].Cluster : run.Text.Length));
+
+    private void AddCluster(ShapedRun run, int start, int end)
     {
-        if (glyphs is [var single])
+        if (end - start == 1)
         {
-            _texts.TryAdd(single.GlyphId, text == SoftHyphen ? HyphenOf(single.GlyphId) : text);
-            return new(glyphs, _texts[single.GlyphId] == text ? null : text);
+            var glyph = run.Glyphs[start].GlyphId;
+            if (_textOf.ContainsKey(glyph)) return;
+            var own = StoredText(TextOf(run, start, end));
+            _textOf.Add(glyph, own == SoftHyphen ? HyphenOf(glyph) : own);
+            return;
         }
         // The cluster's real text is what counts, but each glyph still needs an entry in the map.
+        var text = StoredText(TextOf(run, start, end));
         var runes = text.EnumerateRunes().ToList();
-        foreach (var glyph in glyphs)
+        for (var i = start; i < end; i++)
         {
-            var own = runes.Where(r => face.GetGlyph(r.Value) == glyph.GlyphId).Select(r => r.ToString()).FirstOrDefault();
-            _texts.TryAdd(glyph.GlyphId, own ?? text);
+            var glyph = run.Glyphs[i].GlyphId;
+            _textOf.TryAdd(glyph, runes.Where(r => face.GetGlyph(r.Value) == glyph).Select(r => r.ToString()).FirstOrDefault() ?? text);
         }
-        return new(glyphs, text);
     }
 
     /// <summary>

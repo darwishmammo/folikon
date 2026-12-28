@@ -27,5 +27,9 @@ internal sealed class PdfReference(int number) : PdfObject
 {
     public int Number => number;
 
-    internal override void WriteTo(PdfOutput output) => output.WriteToken($"{PdfInteger.Format(number)} 0 R");
+    internal override void WriteTo(PdfOutput output)
+    {
+        output.WriteInteger(number);
+        output.WriteBytes(" 0 R"u8);
+    }
 }

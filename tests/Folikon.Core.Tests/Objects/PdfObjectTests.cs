@@ -92,6 +92,7 @@ public class PdfObjectTests
     public async Task Output_counts_and_hashes_everything_across_flushes()
     {
         var output = new PdfOutput();
+        output.StartHash();
         var stream = new MemoryStream();
         output.WriteAscii("abc");
         output.FlushTo(stream);
@@ -103,7 +104,65 @@ public class PdfObjectTests
         await output.FlushToAsync(stream, TestContext.Current.CancellationToken);
 
         Assert.Equal("abcdef", Encoding.ASCII.GetString(stream.ToArray()));
-        Assert.Equal(SHA256.HashData("abcdef"u8), output.FinishHash());
+    }
+
+    /// <summary>Hashing needs memory that is not part of .NET, so nobody may start it without a reason or forget to end it.</summary>
+    [Fact]
+    public void Only_the_file_itself_is_hashed()
+    {
+        var output = new PdfOutput();
+        Assert.Throws<InvalidOperationException>(output.FinishHash);
+        output.StartHash();
+        output.FinishHash();
+        Assert.Throws<InvalidOperationException>(output.FinishHash);
+    }
+
+    /// <summary>The usual way to round and to write numbers, but without a string for each of them.</summary>
+    [Fact]
+    public void Numbers_are_written_like_text()
+    {
+        var random = new Random(1);
+        double[] numbers = [0, -0.0, 0.5, -0.5, 1234.56789, 1e-7, -1e-7, 0.000005, 0.000015, -0.000025, 1e5, 99999.999994, 99999.999996, 2147483647, 2147483648, 3e9, -3e9, 3e9 + 0.5, 1e14, 1.5e17, 1e25, 123456789.123456,
+            .. Enumerable.Range(0, 100_000).Select(i => (random.NextDouble() - 0.5) * Math.Pow(10, random.Next(-6, 13))), .. Enumerable.Range(0, 20_000).Select(i => i / 1000.0 + 0.000005 * (i % 3)), .. Enumerable.Range(0, 1000).Select(i => i * 842 / 999.0)];
+        foreach (var number in numbers)
+        {
+            var rounded = Math.Round(number, 5);
+            var expected = rounded == 0 ? "0" : rounded.ToString(Math.Abs(rounded) > int.MaxValue ? "0.0####" : "0.#####", CultureInfo.InvariantCulture);
+            var written = Write(new PdfReal(number));
+            if (written != expected) Assert.Fail($"{number:R} became {written} instead of {expected}.");
+        }
+        foreach (var number in new[] { 0, 7, -7, long.MaxValue, long.MinValue }) Assert.Equal(number.ToString(CultureInfo.InvariantCulture), Write(new PdfInteger(number)));
+    }
+
+    [Fact]
+    public void Names_can_have_any_characters()
+    {
+        Assert.Equal(["/", "/Type", "/a.b-c_d+e", "/#23#20#09", "/#28#29#3C#3E#5B#5D#7B#7D#25", "/#7F#C2#80#F0#9F#98#80", "/" + new string('x', 500)],
+            new[] { "", "Type", "a.b-c_d+e", "# \t", "()<>[]{}%", "\u007F\u0080\U0001F600", new string('x', 500) }.Select(n => Write(new PdfName(n))));
+        Assert.Equal("[/A 1/B/C(x)<00FF>2 0 R 3 -4 true]", Write(new PdfArray(new PdfName("A"), new PdfInteger(1), new PdfName("B"), new PdfName("C"), PdfString.FromText("x"), PdfString.FromBytes([0, 255]), new PdfReference(2), new PdfReal(3), new PdfInteger(-4), new PdfBoolean(true))));
+    }
+
+    [Fact]
+    public void Writing_allocates_nothing()
+    {
+        var value = new PdfDictionary { ["Type"] = new PdfName("Page"), ["Rect"] = new PdfArray(new PdfReal(1.25), new PdfReal(-3), new PdfInteger(7)), ["P"] = new PdfReference(12), ["None"] = PdfNull.Instance };
+        var output = new PdfOutput();
+        for (var i = 0; i < 2000; i++) value.WriteTo(output);
+        output.FlushTo(Stream.Null);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1000; i++) value.WriteTo(output);
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+    }
+
+    /// <summary>Most dictionaries have a few keys, but the pictures of a long document have thousands.</summary>
+    [Fact]
+    public void Large_dictionaries_find_their_keys_too()
+    {
+        var dictionary = new PdfDictionary();
+        for (var i = 0; i < 100; i++) dictionary[$"K{i}"] = new PdfInteger(i);
+        for (var i = 0; i < 100; i += 3) dictionary[$"K{i}"] = new PdfInteger(-i);
+        Assert.Equal("<<" + string.Concat(Enumerable.Range(0, 100).Select(i => $"/K{i} {(i % 3 == 0 ? -i : i)}")) + ">>", Write(dictionary));
+        Assert.True(dictionary.TryGet("K99", out var last) && Write(last) == "-99" && !dictionary.TryGet("K100", out _));
     }
 
     private static string Write(PdfObject value)

@@ -10,7 +10,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
     /// <summary>PDF/A allows 28 settings to be saved at the same time. The page around the picture also needs some.</summary>
     private const int MaxSaved = 20;
 
-    private readonly PdfOutput _content = new();
+    private readonly PdfOutput _content = new(), _operands = new();
     private readonly SortedDictionary<string, PdfReference> _settings = new(StringComparer.Ordinal), _forms = new(StringComparer.Ordinal), _patterns = new(StringComparer.Ordinal), _fontReferences = new(StringComparer.Ordinal);
     private readonly Dictionary<Paint.Gradient, string> _patternOf = [], _maskOf = [];
     private readonly Dictionary<(string, double), string> _nameOfOpacity = [];
@@ -70,9 +70,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
         Add("XObject", _forms);
         Add("Font", _fontReferences);
         dictionary["Resources"] = resources;
-        var content = new MemoryStream();
-        _content.FlushTo(content);
-        return pictures.Add(dictionary, content.ToArray());
+        return pictures.Add(dictionary, _content.Written);
 
         void Add(string kind, SortedDictionary<string, PdfReference> references)
         {
@@ -185,7 +183,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
     private void WriteLetters(PlacedText text, int mode)
     {
         var (name, font) = pictures.FindFont(text.Run.Font);
-        var clusters = font.Encode(text.Run);
+        font.Use(text.Run);
         _fontReferences[name] = font.Reference;
         Operator("BT");
         Set("Tr", new PdfInteger(mode));
@@ -193,7 +191,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
         // In fonts, y grows upwards.
         var m = new Matrix(text.ScaleX, 0, 0, -1, 0, 0).Then(PictureText.PlaceOf(text.X, text.Y, text.Rotation));
         Operator("Tm", new PdfPrecise(m.A), new PdfPrecise(m.B), new PdfPrecise(m.C), new PdfPrecise(m.D), new PdfReal(m.E), new PdfReal(m.F));
-        GlyphWriter.Write(_content, clusters, text.Span.Size, text.Run.Font);
+        GlyphWriter.Write(_content, font, text.Run, text.Span.Size);
         Operator("ET");
     }
 
@@ -359,20 +357,12 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
         var next = 0;
         foreach (var verb in path.Verbs)
         {
-            switch (verb)
+            for (var points = verb switch { PathVerb.Close => 0, PathVerb.Curve => 3, _ => 1 }; points > 0; points--, next++)
             {
-                case PathVerb.Move: Operator("m", Points(1)); break;
-                case PathVerb.Line: Operator("l", Points(1)); break;
-                case PathVerb.Curve: Operator("c", Points(3)); break;
-                default: Operator("h"); break;
+                _content.WriteReal(path.Points[next].X);
+                _content.WriteReal(path.Points[next].Y);
             }
-        }
-
-        PdfObject[] Points(int count)
-        {
-            var numbers = new PdfObject[2 * count];
-            for (var i = 0; i < count; i++, next++) (numbers[2 * i], numbers[2 * i + 1]) = (new PdfReal(path.Points[next].X), new PdfReal(path.Points[next].Y));
-            return numbers;
+            _content.WriteOperator(verb switch { PathVerb.Move => "m"u8, PathVerb.Line => "l"u8, PathVerb.Curve => "c"u8, _ => "h"u8 });
         }
     }
 
@@ -391,11 +381,9 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
     /// <summary>Writes an operator that changes a setting, unless it already has this value.</summary>
     private void Set(string name, params ReadOnlySpan<PdfObject> operands)
     {
-        var text = new PdfOutput();
-        foreach (var operand in operands) operand.WriteTo(text);
-        var bytes = new MemoryStream();
-        text.FlushTo(bytes);
-        var value = System.Text.Encoding.ASCII.GetString(bytes.GetBuffer().AsSpan(0, (int)bytes.Length));
+        _operands.Clear();
+        foreach (var operand in operands) operand.WriteTo(_operands);
+        var value = System.Text.Encoding.ASCII.GetString(_operands.Written.Span);
         if (_current.TryGetValue(name, out var known) && known == value) return;
         _current[name] = value;
         Operator(name, operands);

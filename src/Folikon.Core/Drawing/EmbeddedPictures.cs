@@ -43,7 +43,7 @@ internal sealed class EmbeddedPictures(PdfFileWriter file, EmbeddedImages images
 
     internal (string Name, EmbeddedFont Font) FindFont(FontFace face) => findFont(face);
 
-    internal PdfReference Add(PdfDictionary dictionary, byte[] content) => file.AddCompressed(dictionary, content);
+    internal PdfReference Add(PdfDictionary dictionary, ReadOnlyMemory<byte> content) => file.AddCompressed(dictionary, content);
 
     internal PdfReference Add(PdfDictionary dictionary) => file.Add(dictionary);
 

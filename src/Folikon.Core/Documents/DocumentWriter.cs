@@ -23,6 +23,9 @@ internal sealed class DocumentWriter
     private readonly Stream _stream;
     private readonly DocumentProperties _properties;
     private readonly PdfOutput _output = new();
+
+    /// <summary>What is on the current page. The memory is used again for the next one.</summary>
+    private readonly PdfOutput _content = new();
     private readonly PdfFileWriter _file;
     private readonly PdfReference _pageTree;
     private readonly List<PdfReference> _pages = [];
@@ -71,7 +74,7 @@ internal sealed class DocumentWriter
         CheckSize(width, nameof(width));
         CheckSize(height, nameof(height));
         EndPage();
-        return _page = new PageCanvas(this, _pages.Count, width, height);
+        return _page = new PageCanvas(this, _content, _pages.Count, width, height);
     }
 
     /// <summary>Sets the bookmarks. This is possible until the document is finished.</summary>
@@ -143,8 +146,6 @@ internal sealed class DocumentWriter
         if (_page is not { } canvas) return;
         canvas.IsFinished = true;
 
-        var content = new MemoryStream();
-        canvas.Content.FlushTo(content);
         var fonts = new PdfDictionary();
         foreach (var (name, reference) in canvas.Fonts) fonts[name] = reference;
         var resources = new PdfDictionary { ["Font"] = fonts };
@@ -160,8 +161,9 @@ internal sealed class DocumentWriter
             ["Parent"] = _pageTree,
             ["MediaBox"] = new PdfArray(new PdfInteger(0), new PdfInteger(0), new PdfReal(canvas.Width), new PdfReal(canvas.Height)),
             ["Resources"] = resources,
-            ["Contents"] = _file.AddCompressed(new PdfDictionary(), content.ToArray()),
+            ["Contents"] = _file.AddCompressed(new PdfDictionary(), _content.Written),
         };
+        _content.Clear();
         // Says in which colours transparent parts are mixed.
         if (canvas.HasTransparency) page["Group"] = PictureForm.TransparencyGroup();
         if (canvas.ContentOwners.Count > 0) page["StructParents"] = NextKey(canvas.ContentOwners, isPage: true);
@@ -222,7 +224,7 @@ internal sealed class DocumentWriter
         var names = new PdfDictionary();
         if (_destinations.Count > 0) names["Dests"] = WriteDestinations();
         if (_properties.Files.Count > 0) AddFiles(catalog, names);
-        if (names.Keys.Count > 0) catalog["Names"] = names;
+        if (names.Count > 0) catalog["Names"] = names;
         if (_outline.Count > 0)
         {
             catalog["Outlines"] = Outline.Write(_file, _outline);

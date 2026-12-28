@@ -152,7 +152,7 @@ internal sealed class StructureElement
         if (Type == StructureType.HeaderCell) attributes["Scope"] = new PdfName(Scope == HeaderScope.Row ? "Row" : "Column");
         if (ColumnSpan != 1) attributes["ColSpan"] = new PdfInteger(ColumnSpan);
         if (RowSpan != 1) attributes["RowSpan"] = new PdfInteger(RowSpan);
-        return attributes.Keys.Count() > 1 ? attributes : null;
+        return attributes.Count > 1 ? attributes : null;
     }
 
     internal string Tag => Type switch

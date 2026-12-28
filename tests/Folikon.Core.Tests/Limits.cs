@@ -14,7 +14,8 @@ internal static class Limits
     /// <param name="seconds">The most time it may need. This leaves some for computers that are slow or busy.</param>
     public static void Check(Action action, double megabytes = 150, double seconds = 10)
     {
-        var (most, before, isDone) = (0L, GC.GetTotalMemory(forceFullCollection: true), false);
+        GC.Collect();
+        var (most, before, isDone) = (0L, InUse(), false);
         var watcher = new Thread(() =>
         {
             while (!Volatile.Read(ref isDone))
@@ -22,7 +23,7 @@ internal static class Limits
                 // Only what is really in use counts, not what is waiting to be cleaned up. Everything else stops for this, so there have to be breaks.
                 var start = Stopwatch.GetTimestamp();
                 GC.Collect();
-                most = Math.Max(most, GC.GetTotalMemory(false) - before);
+                most = Math.Max(most, InUse() - before);
                 Thread.Sleep(TimeSpan.FromMilliseconds(5) + 4 * Stopwatch.GetElapsedTime(start));
             }
         });
@@ -36,6 +37,16 @@ internal static class Limits
         TestContext.Current.TestOutputHelper?.WriteLine($"{elapsed.TotalSeconds:0.00} s, {most / 1e6:0} MB");
         Assert.True(elapsed < TimeSpan.FromSeconds(seconds), $"Took {elapsed}.");
         Assert.True(most < megabytes * 1e6, $"Used {most / 1e6:0} MB.");
+    }
+
+    /// <summary>
+    /// The memory that was still in use at the end of the last complete collection. GC.GetTotalMemory also counts what was added
+    /// since then, which doubled the result on a computer with few cores.
+    /// </summary>
+    public static long InUse()
+    {
+        var last = GC.GetGCMemoryInfo(GCKind.FullBlocking);
+        return last.HeapSizeBytes - last.FragmentedBytes;
     }
 
     /// <summary>Runs something on a thread with this stack. Returns the error, if there is one.</summary>

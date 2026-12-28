@@ -1,3 +1,5 @@
+using Folikon.Core.Tests;
+
 namespace Folikon.Tests;
 
 /// <summary>
@@ -18,7 +20,12 @@ public class SpeedTests
 
     /// <summary>A long report must not need all of its pages in memory.</summary>
     [Fact]
-    public void Finished_rows_do_not_stay_in_memory() => AssertAtMost(MostThatStays, MostAlive(5000) - MostAlive(500));
+    public void Finished_rows_do_not_stay_in_memory()
+    {
+        // The first document loads the fonts.
+        Create(10).Save(Stream.Null);
+        AssertAtMost(MostThatStays, MostAlive(5000) - MostAlive(500));
+    }
 
     private static double Allocated(int rows)
     {
@@ -60,14 +67,15 @@ public class SpeedTests
     private sealed class MeasuringStream : MemoryStream
     {
         private const int PagesBetween = 10;
-        private readonly long _before = GC.GetTotalMemory(forceFullCollection: true);
         private int _writes;
 
         public long MostAlive { get; private set; }
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            if (++_writes % PagesBetween == 0) MostAlive = Math.Max(MostAlive, GC.GetTotalMemory(forceFullCollection: true) - _before);
+            if (++_writes % PagesBetween != 0) return;
+            GC.Collect();
+            MostAlive = Math.Max(MostAlive, Limits.InUse());
         }
     }
 }

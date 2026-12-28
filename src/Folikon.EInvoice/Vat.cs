@@ -45,7 +45,7 @@ public sealed record Vat
     /// <summary>No VAT because the law says so, for example for small businesses, insurance or medical treatment.</summary>
     /// <param name="reason">The reason, which appears on the invoice, such as "Kein Ausweis von Umsatzsteuer, da Kleinunternehmer gemäß § 19 UStG".</param>
     /// <param name="code">The code from the VATEX list, if there is one, such as "VATEX-FR-FRANCHISE".</param>
-    public static Vat Exempt(string reason, string? code = null) => new("E", 0, Given.Text(reason), Given.OptionalCode(code));
+    public static Vat Exempt(string reason, string? code = null) => new("E", 0, Given.Text(reason, nameof(reason)), Given.OptionalCode(code));
 
     /// <summary>
     /// Something that the VAT law of the seller's country does not cover at all. Such an invoice must not contain
@@ -53,5 +53,5 @@ public sealed record Vat
     /// </summary>
     /// <param name="reason">The reason, which appears on the invoice.</param>
     /// <param name="code">The code from the VATEX list. Without it, it is the general one.</param>
-    public static Vat OutsideScope(string reason, string? code = null) => new("O", 0, Given.Text(reason), Given.OptionalCode(code) ?? "VATEX-EU-O");
+    public static Vat OutsideScope(string reason, string? code = null) => new("O", 0, Given.Text(reason, nameof(reason)), Given.OptionalCode(code) ?? "VATEX-EU-O");
 }

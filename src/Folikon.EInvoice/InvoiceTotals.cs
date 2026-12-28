@@ -12,13 +12,13 @@ public sealed record InvoiceTotals
     private InvoiceTotals() { }
 
     /// <summary>The amounts of each line, in the order of <see cref="Invoice.Lines"/>.</summary>
-    public required IReadOnlyList<LineAmounts> Lines { get; init; }
+    public required IReadOnlyList<LineAmounts> Lines { get; init => field = Given.List(value); }
 
     /// <summary>Discounts on the invoice, divided by VAT if necessary.</summary>
-    public required IReadOnlyList<AdjustmentAmount> Discounts { get; init; }
+    public required IReadOnlyList<AdjustmentAmount> Discounts { get; init => field = Given.List(value); }
 
     /// <summary>Charges on the invoice, divided by VAT if necessary.</summary>
-    public required IReadOnlyList<AdjustmentAmount> Charges { get; init; }
+    public required IReadOnlyList<AdjustmentAmount> Charges { get; init => field = Given.List(value); }
 
     /// <summary>The sum of the lines (BT-106).</summary>
     public required decimal LineTotal { get; init; }
@@ -33,7 +33,7 @@ public sealed record InvoiceTotals
     public decimal Net => LineTotal - DiscountTotal + ChargeTotal;
 
     /// <summary>The VAT for each rate, the highest first (BG-23).</summary>
-    public required IReadOnlyList<VatAmount> VatAmounts { get; init; }
+    public required IReadOnlyList<VatAmount> VatAmounts { get; init => field = Given.List(value); }
 
     /// <summary>The sum of the VAT (BT-110).</summary>
     public decimal Vat => VatAmounts.Sum(v => v.Amount);
@@ -74,7 +74,7 @@ public sealed record InvoiceTotals
 
         var totals = new InvoiceTotals
         {
-            Lines = lines.AsReadOnly(), Discounts = invoiceDiscounts.AsReadOnly(), Charges = invoiceCharges.AsReadOnly(), VatAmounts = vatAmounts.AsReadOnly(),
+            Lines = lines, Discounts = invoiceDiscounts, Charges = invoiceCharges, VatAmounts = vatAmounts,
             LineTotal = lines.Sum(l => l.Net), DiscountTotal = Sum(invoiceDiscounts), ChargeTotal = Sum(invoiceCharges), Prepaid = Round(invoice.Prepaid),
         };
         // If an amount is too large, it has to show here and not when somebody reads it.

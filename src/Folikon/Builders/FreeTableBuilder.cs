@@ -18,8 +18,7 @@ public sealed class FreeTableBuilder : IBlockSource
     /// <param name="sizes">The sizes from left to right.</param>
     public FreeTableBuilder Columns(params ColumnSize[] sizes)
     {
-        ArgumentNullException.ThrowIfNull(sizes);
-        _columns = [.. sizes];
+        _columns = Given.List(sizes, nameof(sizes));
         return this;
     }
 
@@ -133,7 +132,8 @@ public sealed class FreeCellBuilder
     /// <param name="rows">How many rows.</param>
     public FreeCellBuilder Span(int columns = 1, int rows = 1)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
+        const int most = 1000;
+        if (columns is < 1 or > most) throw new ArgumentOutOfRangeException(nameof(columns), columns, $"A cell can cover 1 to {most} columns.");
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
         (ColumnSpan, _rowSpan) = (columns, rows);
         return this;

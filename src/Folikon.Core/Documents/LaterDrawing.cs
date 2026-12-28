@@ -13,5 +13,4 @@ internal sealed class LaterDrawing(PdfReference reference, int pageIndex, double
     internal double Width => width;
     internal double Height => height;
     internal DecorationKind Kind => kind;
-    internal bool IsDrawn { get; set; }
 }

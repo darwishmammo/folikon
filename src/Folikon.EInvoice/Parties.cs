@@ -108,7 +108,7 @@ public sealed record ElectronicAddress(string Value, string Scheme)
 
     /// <summary>An e-mail address.</summary>
     /// <param name="address">The address.</param>
-    public static ElectronicAddress Email(string address) => new(address, "EM");
+    public static ElectronicAddress Email(string address) => new(Given.Text(address, nameof(address)), "EM");
 
     /// <summary>An address in the French directory of companies.</summary>
     /// <param name="address">The SIREN, or a longer address that starts with it.</param>

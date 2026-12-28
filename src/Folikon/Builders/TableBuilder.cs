@@ -150,7 +150,7 @@ public sealed class TableColumnBuilder
 
     /// <summary>Writes the values as numbers with a fixed number of decimals, on the right, so that they line up.</summary>
     /// <param name="decimals">How many decimals to show. Values with more are rounded.</param>
-    public TableColumnBuilder AsNumber(int decimals) => Change(() => (_kind, _decimals) = (Kind.Number, decimals));
+    public TableColumnBuilder AsNumber(int decimals) => Change(() => (_kind, _decimals) = (Kind.Number, Checked(decimals)));
 
     /// <summary>Writes the values as amounts of money, on the right. They are rounded to the decimals of the currency.</summary>
     /// <param name="currency">The code from ISO 4217, such as "EUR".</param>
@@ -166,7 +166,7 @@ public sealed class TableColumnBuilder
 
     /// <summary>Writes fractions as percentages with a fixed number of decimals, on the right, so that they line up.</summary>
     /// <param name="decimals">How many decimals to show. Values with more are rounded.</param>
-    public TableColumnBuilder AsPercent(int decimals) => Change(() => (_kind, _decimals) = (Kind.Percent, decimals));
+    public TableColumnBuilder AsPercent(int decimals) => Change(() => (_kind, _decimals) = (Kind.Percent, Checked(decimals)));
 
     /// <summary>Writes the values as dates in numbers. This is only needed for values that can be something else.</summary>
     public TableColumnBuilder AsDate() => Change(() => _kind = Kind.Date);
@@ -251,10 +251,16 @@ public sealed class TableColumnBuilder
         _ => null,
     };
 
+    private static int Checked(int decimals)
+    {
+        CultureFormat.CheckDecimals(decimals);
+        return decimals;
+    }
+
     private TableColumnBuilder SetMoney(string currency, int? decimals)
     {
-        ArgumentNullException.ThrowIfNull(currency);
-        return Change(() => (_kind, _currency, _decimals) = (Kind.Money, currency, decimals));
+        CultureFormat.CheckCurrency(currency);
+        return Change(() => (_kind, _currency, _decimals) = (Kind.Money, currency, decimals is { } count ? Checked(count) : null));
     }
 
     private TableColumnBuilder Change(Action change)

@@ -28,8 +28,8 @@ public sealed class DocumentBuilder : ContainerBuilder
     /// <param name="keywords">The words.</param>
     public DocumentBuilder Keywords(params string[] keywords)
     {
-        ArgumentNullException.ThrowIfNull(keywords);
-        return Set(s => s.Keywords = [.. keywords]);
+        var words = Given.List(keywords, nameof(keywords));
+        return Set(s => s.Keywords = words);
     }
 
     /// <summary>

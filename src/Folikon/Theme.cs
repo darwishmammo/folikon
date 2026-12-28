@@ -5,10 +5,10 @@ namespace Folikon;
 public sealed record Theme
 {
     /// <summary>The font for all text.</summary>
-    public FontFamily Font { get; init; } = FontFamily.BuiltIn;
+    public FontFamily Font { get; init => field = Given.NotNull(value); } = FontFamily.BuiltIn;
 
     /// <summary>Fonts for characters that <see cref="Font"/> does not contain. The built-in font is always the last one.</summary>
-    public IReadOnlyList<FontFamily> Fallbacks { get; init; } = [];
+    public IReadOnlyList<FontFamily> Fallbacks { get; init => field = Given.List(value); } = [];
 
     /// <summary>The size of ordinary text in points. Headings and the space in tables follow it.</summary>
     public double TextSize { get; init => field = value is > 0 and <= 1000 ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The text size must be above 0 and at most 1000 points."); } = 10;

@@ -88,6 +88,10 @@ public class StackTests
     }
 
     [Fact]
+    public void A_line_that_is_thicker_than_a_page_is_an_error() =>
+        Assert.Contains("no room for a line", Assert.Throws<DocumentException>(() => PagesOf(new StackBlock([new FakeBlock("x", 20), new LineBlock(60, new(0, 0, 0))]), 50)).Message);
+
+    [Fact]
     public void A_nested_stack_behaves_like_its_blocks()
     {
         var nested = Stack(new FakeBlock("b", 20) { SpaceBefore = 6 }, new FakeBlock("c", 20, staysWithNext: true));

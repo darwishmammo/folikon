@@ -109,7 +109,8 @@ internal sealed class CultureFormat
         return Fill(pattern[..place], digits) + before + symbol + after + Fill(pattern[(place + 1)..], digits);
     }
 
-    private static void CheckCurrency(string currency)
+    /// <summary>Checks that something is a currency code.</summary>
+    internal static void CheckCurrency(string currency)
     {
         ArgumentNullException.ThrowIfNull(currency);
         if (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))
@@ -142,9 +143,15 @@ internal sealed class CultureFormat
         return (value / 1.0000000000000000000000000000m).Scale;
     }
 
-    private (bool IsNegative, string Digits) Digits(decimal value, int decimals, string group)
+    /// <summary>Checks that a number can have so many decimals.</summary>
+    internal static void CheckDecimals(int decimals)
     {
         if (decimals is < 0 or > MaxDecimals) throw new ArgumentOutOfRangeException(nameof(decimals), decimals, $"A number can have 0 to {MaxDecimals} decimals.");
+    }
+
+    private (bool IsNegative, string Digits) Digits(decimal value, int decimals, string group)
+    {
+        CheckDecimals(decimals);
         var rounded = Math.Round(value, decimals, MidpointRounding.AwayFromZero);
         var parts = Math.Abs(rounded).ToString("F" + decimals.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture).Split('.');
 

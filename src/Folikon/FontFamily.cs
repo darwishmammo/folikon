@@ -27,6 +27,7 @@ public sealed class FontFamily
     /// <exception cref="FontException">A file is not a font, is damaged, or may not be embedded.</exception>
     public static FontFamily FromFiles(string regular, string? bold = null, string? italic = null, string? boldItalic = null)
     {
+        ArgumentNullException.ThrowIfNull(regular);
         return new(new(Load(regular), LoadOptional(bold), LoadOptional(italic), LoadOptional(boldItalic)));
 
         static FontFace? LoadOptional(string? path) => path is null ? null : Load(path);

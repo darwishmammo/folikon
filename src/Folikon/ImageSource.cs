@@ -49,6 +49,7 @@ public sealed class ImageSource
     public static ImageSource FromBytes(byte[] data, string name = UnnamedImage)
     {
         ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(name);
         return new(data, name);
     }
 
@@ -59,6 +60,7 @@ public sealed class ImageSource
     public static ImageSource FromStream(Stream stream, string name = UnnamedImage)
     {
         ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(name);
         var data = new MemoryStream();
         stream.CopyTo(data);
         return new(data.ToArray(), name);

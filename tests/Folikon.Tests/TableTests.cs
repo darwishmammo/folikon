@@ -163,6 +163,23 @@ public class TableTests
         Assert.Equal("Monday x https://a.example/ 09:30", Rows(pdf)[1]);
     }
 
+    /// <summary>Not when the document is saved, far away from the mistake, and also if the table has no rows.</summary>
+    [Fact]
+    public void A_wrong_format_is_an_error_at_once() => Pdf.Create(doc => Start(doc).Table(Array.Empty<decimal>(), t =>
+    {
+        var column = t.Column("Amount", x => x);
+        Assert.All(new Action[] { () => column.AsMoney("EUR", -1), () => column.AsNumber(29), () => column.AsPercent(-1) }, wrong => Assert.Equal("decimals", Assert.Throws<ArgumentOutOfRangeException>(wrong).ParamName));
+        Assert.All(new Action[] { () => column.AsMoney("euro"), () => column.AsMoney("€", 2) }, wrong => Assert.Contains("ISO 4217", Assert.Throws<DocumentException>(wrong).Message));
+    }));
+
+    /// <summary>Without <c>Columns</c>, the first row says how many columns there are, and a table with a billion of them would fill the memory.</summary>
+    [Theory, InlineData(0), InlineData(1001), InlineData(int.MaxValue)]
+    public void A_cell_cannot_cover_any_number_of_columns(int columns) => Pdf.Create(doc => Start(doc).Table(t => t.Row(r =>
+    {
+        r.Cell("a").RowHeader();
+        Assert.Contains("1 to 1000 columns", Assert.Throws<ArgumentOutOfRangeException>(() => r.Cell("b").Span(columns)).Message);
+    })));
+
     [Fact]
     public void Reads_the_rows_once()
     {

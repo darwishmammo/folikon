@@ -1,3 +1,4 @@
+using System.Globalization;
 using Folikon.Core.Documents;
 
 namespace Folikon.Layout.Blocks;
@@ -35,7 +36,9 @@ internal sealed class LineBlock(double thickness, RgbColor color) : Block
     public override string Description => "a line";
 
     public override Placement Place(Space space, LayoutContext context) =>
-        space.HasRoomFor(thickness) || space.IsFresh ? new(new Line(space.Width, thickness, color), null) : new(null, this);
+        space.HasRoomFor(thickness) ? new(new Line(space.Width, thickness, color), null)
+        : !space.IsFresh ? new(null, this)
+        : throw new DocumentException(string.Create(CultureInfo.InvariantCulture, $"There is no room for a line. It is {thickness:0.#} points thick, but its place is only {space.Height:0.#} points high. Make it thinner."));
 
     public override WidthNeeds MeasureWidth(LayoutContext context) => default;
 

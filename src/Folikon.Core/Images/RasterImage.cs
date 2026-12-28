@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Folikon.Core.Drawing;
 
 namespace Folikon.Core.Images;
 
@@ -26,6 +27,22 @@ internal sealed class RasterImage : IPicture
     public PixelData? Pixels { get; private init; }
     public JpegData? Jpeg { get; private init; }
 
+    /// <summary>
+    /// Where the stored picture belongs. In PDF, an image is a square with sides of 1 and the origin at its bottom left. This
+    /// turns that square until the picture is upright, because photos can be stored turned or mirrored.
+    /// </summary>
+    public Matrix Placement => Jpeg?.Orientation switch
+    {
+        2 => new(-1, 0, 0, 1, 1, 0),
+        3 => new(-1, 0, 0, -1, 1, 1),
+        4 => new(1, 0, 0, -1, 0, 1),
+        5 => new(0, -1, -1, 0, 1, 1),
+        6 => new(0, -1, 1, 0, 0, 1),
+        7 => new(0, 1, 1, 0, 0, 0),
+        8 => new(0, 1, -1, 0, 1, 0),
+        _ => Matrix.Identity,
+    };
+
     /// <summary>A checked ICC profile, or null if the colours are sRGB.</summary>
     public byte[]? ColorProfile { get; private init; }
 
@@ -51,7 +68,7 @@ internal sealed class RasterImage : IPicture
             return new(file) { Width = width, Height = height, Jpeg = jpeg, ColorProfile = Images.ColorProfile.Check(profile, jpeg.Channels, report) };
         }
         throw new ImageException(FormatOf(data) is { } format
-            ? $"This is a {format} file, which Folikon cannot read. Convert it to PNG, JPEG or SVG."
+            ? $"This is a {format} file, which Folikon cannot read. Convert it to PNG or JPEG."
             : "This is not an image that Folikon can read. Use a PNG, JPEG or SVG file.");
     }
 

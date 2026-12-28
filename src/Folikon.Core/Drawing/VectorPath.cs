@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Folikon.Core.Drawing;
 
 /// <summary>A rectangle with the corners (Left, Top) and (Right, Bottom).</summary>
@@ -209,24 +211,57 @@ internal sealed class VectorPath
     /// </summary>
     public (VectorPath Lines, IReadOnlyList<Point> Dots) SeparateDots()
     {
-        var (lines, dots) = (new VectorPath(), new List<Point>());
+        var dots = new List<Point>();
+        var lines = Without((verbs, points) =>
+        {
+            if (verbs < 2 || points.ContainsAnyExcept(points[0])) return false;
+            dots.Add(points[0]);
+            return true;
+        });
+        return (lines, dots);
+    }
+
+    /// <summary>The path without parts that have no area, because all of their points are on one straight line.</summary>
+    public VectorPath WithoutLines() => Without((_, points) =>
+    {
+        var first = points[0];
+        // The point that is farthest away gives the direction.
+        var far = first;
+        foreach (var p in points)
+            if (Math.Abs(p.X - first.X) + Math.Abs(p.Y - first.Y) > Math.Abs(far.X - first.X) + Math.Abs(far.Y - first.Y)) far = p;
+        double dx = far.X - first.X, dy = far.Y - first.Y, length = Math.Abs(dx) + Math.Abs(dy);
+        foreach (var p in points)
+            if (Math.Abs((p.X - first.X) * dy - (p.Y - first.Y) * dx) > 1e-9 * length * length) return false;
+        return true;
+    });
+
+    private delegate bool PartFilter(int verbs, ReadOnlySpan<Point> points);
+
+    /// <summary>Leaves out some of the parts that begin with a move.</summary>
+    private VectorPath Without(PartFilter isLeftOut)
+    {
+        VectorPath? result = null;
         for (int verb = 0, point = 0; verb < _verbs.Count;)
         {
-            var (firstVerb, firstPoint, isDot) = (verb, point, true);
-            do
-            {
-                for (var i = _verbs[verb] switch { PathVerb.Close => 0, PathVerb.Curve => 3, _ => 1 }; i > 0; i--) isDot &= _points[point++] == _points[firstPoint];
-                verb++;
-            }
+            var (firstVerb, firstPoint) = (verb, point);
+            do point += _verbs[verb++] switch { PathVerb.Close => 0, PathVerb.Curve => 3, _ => 1 };
             while (verb < _verbs.Count && _verbs[verb] != PathVerb.Move);
-            if (isDot && verb > firstVerb + 1) dots.Add(_points[firstPoint]);
-            else
+            var points = CollectionsMarshal.AsSpan(_points)[firstPoint..point];
+            if (isLeftOut(verb - firstVerb, points))
             {
-                lines._verbs.AddRange(_verbs.GetRange(firstVerb, verb - firstVerb));
-                lines._points.AddRange(_points.GetRange(firstPoint, point - firstPoint));
+                if (result is not null) continue;
+                // Most paths stay as they are, so a copy is only made now.
+                result = new();
+                result._verbs.AddRange(_verbs.GetRange(0, firstVerb));
+                result._points.AddRange(_points.GetRange(0, firstPoint));
+            }
+            else if (result is not null)
+            {
+                result._verbs.AddRange(_verbs.GetRange(firstVerb, verb - firstVerb));
+                result._points.AddRange(points);
             }
         }
-        return dots.Count == 0 ? (this, dots) : (lines, dots);
+        return result ?? this;
     }
 
     /// <summary>The length of all lines and curves together.</summary>

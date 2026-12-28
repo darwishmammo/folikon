@@ -56,7 +56,7 @@ public class ImageErrorTests
 
     [Theory, InlineData("GIF89a......", "GIF"), InlineData("RIFF\0\0\0\0WEBPVP8 ", "WebP"), InlineData("BM..........", "BMP"), InlineData("II*\0........", "TIFF"),
         InlineData("MM\0*........", "TIFF"), InlineData("\0\0\0\u0018ftypheic....", "HEIC"), InlineData("\0\0\0\u0018ftypavif....", "AVIF"),
-        InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\"/>", "SVG"), InlineData("\u00EF\u00BB\u00BF<?xml version=\"1.0\"?>\n<!-- a -->\n<svg/>", "SVG"), InlineData("%PDF-1.7 ....", "PDF")]
+        InlineData("%PDF-1.7 ....", "PDF")]
     public void Names_the_format_it_was_given(string content, string format)
     {
         var message = Assert.Throws<ImageException>(() => RasterImage.Load(Encoding.Latin1.GetBytes(content))).Message;

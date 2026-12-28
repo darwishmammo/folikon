@@ -45,7 +45,7 @@ internal sealed class DocumentWriter
         _file = new PdfFileWriter(_output);
         _pageTree = _file.Reserve();
         _images = new EmbeddedImages(_file);
-        _pictures = new EmbeddedPictures(_file);
+        _pictures = new EmbeddedPictures(_file, _images);
         Root = StructureElement.NewDocument(properties.Language!);
     }
 

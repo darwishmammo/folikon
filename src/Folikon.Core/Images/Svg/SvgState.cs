@@ -54,6 +54,9 @@ internal sealed record SvgState
     public double FillOpacity { get; init; } = 1;
     public double StrokeOpacity { get; init; } = 1;
     public bool IsEvenOdd { get; init; }
+
+    /// <summary>The same for shapes in a clipping path.</summary>
+    public bool IsClipEvenOdd { get; init; }
     public Pen Pen { get; init; } = new(1, LineCap.Butt, LineJoin.Miter, 4, [], 0);
 
     /// <summary>True if the line is as wide on the page as the file says, however much the shape is enlarged.</summary>

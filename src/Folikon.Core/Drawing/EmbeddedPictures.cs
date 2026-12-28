@@ -1,4 +1,5 @@
 using Folikon.Core.Files;
+using Folikon.Core.Images;
 using Folikon.Core.Objects;
 
 namespace Folikon.Core.Drawing;
@@ -9,7 +10,7 @@ namespace Folikon.Core.Drawing;
 internal readonly record struct EmbeddedPicture(string Name, PdfReference Reference, bool HasTransparency);
 
 /// <summary>The vector pictures of a document. Each one is written when it is first used, and only once.</summary>
-internal sealed class EmbeddedPictures(PdfFileWriter file)
+internal sealed class EmbeddedPictures(PdfFileWriter file, EmbeddedImages images)
 {
     private readonly Dictionary<string, EmbeddedPicture> _pictures = new(StringComparer.Ordinal);
     private readonly Dictionary<(double, double), PdfReference> _opacities = [];
@@ -24,7 +25,14 @@ internal sealed class EmbeddedPictures(PdfFileWriter file)
         return _pictures[picture.ContentHash] = new($"Fm{_pictures.Count + 1}", reference, form.HasTransparency);
     }
 
+    /// <summary>A picture inside another one.</summary>
+    internal (PdfReference Reference, bool HasTransparency) Find(IPicture picture) => picture is VectorPicture vector
+        ? Find(vector) is var found ? (found.Reference, found.HasTransparency) : default
+        : (images.Find((RasterImage)picture).Reference, false);
+
     internal PdfReference Add(PdfDictionary dictionary, byte[] content) => file.AddCompressed(dictionary, content);
+
+    internal PdfReference Add(PdfDictionary dictionary) => file.Add(dictionary);
 
     /// <summary>The setting for an opacity of areas and one of lines.</summary>
     internal PdfReference OpacityOf(double fill, double stroke)

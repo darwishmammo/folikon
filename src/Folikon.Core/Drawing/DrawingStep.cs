@@ -1,14 +1,38 @@
 using Folikon.Core.Documents;
+using Folikon.Core.Images;
 
 namespace Folikon.Core.Drawing;
+
+/// <summary>One of the colours of a gradient.</summary>
+/// <param name="Offset">Where it is, from 0 to 1.</param>
+internal readonly record struct GradientStop(double Offset, RgbColor Color, double Opacity);
 
 /// <summary>What an area or line is filled with.</summary>
 internal abstract record Paint
 {
     private Paint() { }
 
+    /// <summary>The same paint, but more transparent.</summary>
+    public abstract Paint Fade(double opacity);
+
     /// <summary>One colour. An opacity of 1 hides what is behind it.</summary>
-    internal sealed record Solid(RgbColor Color, double Opacity) : Paint;
+    internal sealed record Solid(RgbColor Color, double Opacity) : Paint
+    {
+        public override Paint Fade(double opacity) => this with { Opacity = Opacity * opacity };
+    }
+
+    /// <summary>Colours that change from one point or circle to another. Before the first and after the last stop, the colour stays the same.</summary>
+    /// <param name="Stops">At least two, in the order of their offsets.</param>
+    /// <param name="Matrix">From the units of the gradient to those of the picture.</param>
+    internal abstract record Gradient(IReadOnlyList<GradientStop> Stops, Matrix Matrix) : Paint
+    {
+        public override Paint Fade(double opacity) => this with { Stops = [.. Stops.Select(s => s with { Opacity = s.Opacity * opacity })] };
+    }
+
+    internal sealed record Linear(double X1, double Y1, double X2, double Y2, IReadOnlyList<GradientStop> Stops, Matrix Matrix) : Gradient(Stops, Matrix);
+
+    /// <summary>From a small circle, which often is only a point, to a large one around it.</summary>
+    internal sealed record Radial(double FocusX, double FocusY, double FocusRadius, double X, double Y, double Radius, IReadOnlyList<GradientStop> Stops, Matrix Matrix) : Gradient(Stops, Matrix);
 }
 
 internal enum LineCap { Butt, Round, Square }
@@ -36,6 +60,12 @@ internal abstract record DrawingStep
     /// <summary>Shows only what is inside a path.</summary>
     internal sealed record Clip(VectorPath Path, bool EvenOdd, IReadOnlyList<DrawingStep> Content) : DrawingStep;
 
+    /// <summary>Shows only what is where other steps draw something. Their colours do not matter.</summary>
+    internal sealed record Mask(IReadOnlyList<DrawingStep> Shape, IReadOnlyList<DrawingStep> Content) : DrawingStep;
+
     /// <summary>Several steps that fade together, as if they were one.</summary>
     internal sealed record Group(IReadOnlyList<DrawingStep> Content, double Opacity) : DrawingStep;
+
+    /// <summary>A picture inside this one. The matrix places a square with sides of 1, whose top left corner is at 0, 0.</summary>
+    internal sealed record Image(IPicture Picture, Matrix Matrix, double Opacity) : DrawingStep;
 }

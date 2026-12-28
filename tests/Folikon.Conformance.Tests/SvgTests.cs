@@ -25,6 +25,13 @@ public class SvgTests
         ["painting/fill/icc-color"] = "the colour before a colour for printers counts",
         ["painting/fill/rgba-0-50percent-0-0.5"] = "browsers allow numbers together with percentages",
         ["painting/stroke-width/negative"] = "browsers ignore the wrong width and use the usual one",
+        ["painting/fill/valid-FuncIRI-with-a-fallback-ICC-color"] = "the gradient is there, so nothing else is needed",
+        ["paint-servers/linearGradient/gradientTransform=none-via-href"] = "'none' is a valid transformation",
+        ["paint-servers/linearGradient/invalid-gradientTransform"] = "makes everything infinitely small, which has no meaning",
+        ["paint-servers/radialGradient/invalid-gradientTransform"] = "makes everything infinitely small, which has no meaning",
+        ["paint-servers/radialGradient/focal-point-correction"] = "a focus outside of the circle is moved to its edge, as SVG 1.1 asks for",
+        ["paint-servers/radialGradient/fr=0.5"] = "a focus as large as the circle has no meaning",
+        ["paint-servers/radialGradient/fr=0.7"] = "a focus larger than the circle has no meaning",
         ["shapes/rect/q-values"] = "browsers know this unit",
         ["shapes/rect/rem-values"] = "browsers know this unit",
         ["shapes/rect/vi-and-vb-values"] = "browsers know this unit",
@@ -53,50 +60,48 @@ public class SvgTests
         ["structure/svg/no-size"] = "no size",
         ["structure/svg/zero-size"] = "no size",
 
+        ["paint-servers/linearGradient/color-interpolation=linearRGB"] = "gradients that are mixed in another way (linearRGB)",
+        ["paint-servers/linearGradient/color-interpolation=linearRGB-on-parent"] = "gradients that are mixed in another way (linearRGB)",
+        ["paint-servers/linearGradient/color-interpolation=linearRGB-with-stop-opacity"] = "gradients that are mixed in another way (linearRGB)",
+        ["paint-servers/linearGradient/attributes-via-xlink-href-from-radialGradient"] = "repeating gradients",
+        ["paint-servers/linearGradient/recursive-xlink-href-into-loop"] = "repeating gradients",
+        ["paint-servers/linearGradient/recursive-xlink-href-into-loop-long-chain"] = "repeating gradients",
+        ["paint-servers/linearGradient/spreadMethod=reflect"] = "repeating gradients",
+        ["paint-servers/linearGradient/spreadMethod=repeat"] = "repeating gradients",
+        ["paint-servers/radialGradient/attributes-via-xlink-href-complex-order"] = "repeating gradients",
+        ["paint-servers/radialGradient/attributes-via-xlink-href-from-linearGradient"] = "repeating gradients",
+        ["paint-servers/radialGradient/spreadMethod=reflect"] = "repeating gradients",
+        ["paint-servers/radialGradient/spreadMethod=repeat"] = "repeating gradients",
+        ["painting/fill-opacity/with-pattern"] = "pattern",
+        ["painting/stroke-opacity/with-pattern"] = "pattern",
+        ["structure/image/embedded-gif"] = "GIF images",
+        ["structure/image/embedded-webp"] = "WebP images",
+
         // Hardly visible.
         ["painting/stroke-dasharray/0-n-with-round-caps"] = "PDFium moves the dots by a pixel",
         ["painting/stroke-dasharray/path-length-zero-with-leading-zero-dash"] = "a path that claims to have no length",
 
         // Later tasks.
-        ["painting/display/bBox-impact"] = "later",
-        ["painting/display/none-on-clipPath"] = "later",
-        ["painting/display/none-on-defs"] = "later",
-        ["painting/display/none-on-linearGradient"] = "later",
+        ["masking/clipPath/clip-path-with-transform-on-text"] = "later",
+        ["masking/clipPath/clipping-with-complex-text-1"] = "later",
+        ["masking/clipPath/clipping-with-complex-text-2"] = "later",
+        ["masking/clipPath/clipping-with-complex-text-and-clip-rule"] = "later",
+        ["masking/clipPath/clipping-with-text"] = "later",
         ["painting/display/none-on-tspan-1"] = "later",
         ["painting/display/none-on-tspan-2"] = "later",
-        ["painting/fill/funcIRI-with-a-fallback-color"] = "later",
-        ["painting/fill/linear-gradient-on-shape"] = "later",
+        ["painting/fill-opacity/on-text"] = "later",
         ["painting/fill/linear-gradient-on-text"] = "later",
-        ["painting/fill/radial-gradient-on-shape"] = "later",
         ["painting/fill/radial-gradient-on-text"] = "later",
-        ["painting/fill/valid-FuncIRI-with-a-fallback-ICC-color"] = "later",
-        ["painting/stroke/gradient-with-objectBoundingBox-on-path-without-a-bbox-1"] = "later",
+        ["painting/stroke-opacity/on-text"] = "later",
         ["painting/stroke/linear-gradient-on-text"] = "later",
-        ["painting/stroke/linear-gradient"] = "later",
         ["painting/stroke/radial-gradient-on-text"] = "later",
-        ["painting/stroke/radial-gradient"] = "later",
-        ["painting/visibility/bbox-impact-1"] = "later",
-        ["painting/visibility/bbox-impact-2"] = "later",
         ["painting/visibility/bbox-impact-3"] = "later",
         ["painting/visibility/collapse-on-tspan"] = "later",
         ["painting/visibility/hidden-on-tspan"] = "later",
-        ["structure/defs/multiple-defs"] = "later",
-        ["structure/defs/nested-defs"] = "later",
-        ["structure/defs/out-of-order"] = "later",
-        ["structure/defs/simple-case"] = "later",
         ["structure/defs/style-inheritance-on-text"] = "later",
-        ["structure/svg/funcIRI-parsing"] = "later",
-        ["structure/svg/funcIRI-with-invalid-characters"] = "later",
-        ["structure/svg/funcIRI-with-quotes"] = "later",
+        ["structure/image/embedded-svg-with-text"] = "later",
         ["structure/svg/mixed-namespaces"] = "later",
-        ["structure/symbol/with-size-on-use-and-relative-units"] = "later",
-        ["structure/transform-origin/on-clippath-objectBoundingBox"] = "later",
-        ["structure/transform-origin/on-clippath"] = "later",
-        ["structure/transform-origin/on-gradient-object-bounding-box"] = "later",
-        ["structure/transform-origin/on-gradient-user-space-on-use"] = "later",
-        ["structure/transform-origin/on-image"] = "later",
         ["structure/transform-origin/on-text"] = "later",
-        ["structure/use/complex-style-resolving-order"] = "later",
     };
 
     private static readonly string[] Folders =
@@ -104,7 +109,8 @@ public class SvgTests
         "shapes/circle", "shapes/ellipse", "shapes/line", "shapes/path", "shapes/polygon", "shapes/polyline", "shapes/rect",
         "structure/defs", "structure/g", "structure/style", "structure/style-attribute", "structure/svg", "structure/switch", "structure/symbol", "structure/transform", "structure/transform-origin", "structure/use",
         "painting/color", "painting/display", "painting/fill", "painting/fill-rule", "painting/stroke", "painting/stroke-dasharray", "painting/stroke-dashoffset", "painting/stroke-linecap", "painting/stroke-linejoin",
-        "painting/stroke-miterlimit", "painting/stroke-width", "painting/visibility",
+        "painting/stroke-miterlimit", "painting/stroke-width", "painting/visibility", "painting/opacity", "painting/fill-opacity", "painting/stroke-opacity",
+        "paint-servers/linearGradient", "paint-servers/radialGradient", "paint-servers/stop", "paint-servers/stop-color", "paint-servers/stop-opacity", "masking/clipPath", "masking/clip-rule", "structure/image",
     ];
 
     [Fact]
@@ -122,7 +128,8 @@ public class SvgTests
             try
             {
                 using var actual = Render(file.Svg, expected.Width, expected.Height);
-                var share = DifferentPixels(expected, actual);
+                // Readers enlarge small images in their own ways, so only squares of several pixels are compared there.
+                var share = DifferentPixels(expected, actual, size: file.Name.Contains("image", StringComparison.Ordinal) ? 15 : 1);
                 if (share > MostDifferentPixels)
                 {
                     problem = $"{100 * share:0.0} % of the pixels are different";
@@ -152,6 +159,44 @@ public class SvgTests
         Assert.All([moved, stroked], other => Assert.True(DifferentPixels(usual, other) > MostDifferentPixels));
     }
 
+    /// <summary>Without a group, the place where the squares overlap would be darker.</summary>
+    [Fact]
+    public void Overlapping_shapes_in_a_group_fade_together()
+    {
+        using var page = Render(Svg("<g opacity='.5'><rect x='10' y='10' width='50' height='50' fill='red'/><rect x='40' y='40' width='50' height='50' fill='red'/></g>"), 100, 100);
+        Assert.All([(20, 20), (50, 50), (80, 80)], p => AssertColor(new(255, 127, 127), page.GetPixel(p.Item1, p.Item2)));
+        using var alone = Render(Svg("<g fill-opacity='.5'><rect x='10' y='10' width='50' height='50' fill='red'/><rect x='40' y='40' width='50' height='50' fill='red'/></g>"), 100, 100);
+        AssertColor(new(255, 64, 64), alone.GetPixel(50, 50));
+    }
+
+    [Fact]
+    public void Transparent_stops_show_what_is_behind_them()
+    {
+        const string gradient = "<linearGradient id='g'><stop offset='0' stop-color='red' stop-opacity='0'/><stop offset='1' stop-color='red'/></linearGradient>";
+        foreach (var shape in new[] { "<rect width='100' height='100' fill='url(#g)'/>", "<path d='M0 0h100v100H0z' stroke='url(#g)' stroke-width='60' fill='none'/>", "<g opacity='1'><g clip-path='url(#c)'><rect width='100' height='100' fill='url(#g)'/></g></g>" })
+        {
+            using var page = Render(Svg($"{gradient}<clipPath id='c'><circle cx='50' cy='50' r='90'/></clipPath><rect width='100' height='100' fill='#00C800'/>{shape}"), 100, 100);
+            Assert.All([5, 25, 75, 95], x => AssertColor(new((byte)(2.55 * (x + 0.5)), (byte)(200 - 2 * (x + 0.5)), 0), page.GetPixel(x, 10)));
+        }
+    }
+
+    /// <summary>What is visible through several overlapping shapes, some with holes.</summary>
+    [Fact]
+    public void Clipping_paths_of_several_shapes_are_united()
+    {
+        using var page = Render(Svg("""
+            <clipPath id="a"><rect x="10" y="10" width="40" height="40"/><path d="M30 30v40h40v-40z"/><path clip-rule="evenodd" d="M70 70h25v25h-25z M75 75h15v15h-15z"/></clipPath>
+            <rect width="100" height="100" fill="red" clip-path="url(#a)"/>
+            """), 100, 100);
+        Assert.All([(20, 20), (40, 40), (60, 60), (72, 72)], p => AssertColor(new(255, 0, 0), page.GetPixel(p.Item1, p.Item2)));
+        Assert.All([(5, 5), (60, 20), (82, 82), (98, 98)], p => AssertColor(new(255, 255, 255), page.GetPixel(p.Item1, p.Item2)));
+    }
+
+    private static byte[] Svg(string content) => Encoding.UTF8.GetBytes($"<svg viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'>{content}</svg>");
+
+    private static void AssertColor(SKColor expected, SKColor actual) => Assert.True(
+        Math.Abs(expected.Red - actual.Red) <= 3 && Math.Abs(expected.Green - actual.Green) <= 3 && Math.Abs(expected.Blue - actual.Blue) <= 3, $"Expected {expected} but found {actual}.");
+
     private static byte[] Read(ZipArchiveEntry entry)
     {
         lock (entry.Archive)
@@ -173,20 +218,26 @@ public class SvgTests
         lock (typeof(Conversion)) return Conversion.ToImage(pdf.ToArray(), page: 0, options: new RenderOptions(Dpi: 72));
     }
 
-    /// <summary>The share of pixels that are clearly different, on white.</summary>
-    private static double DifferentPixels(SKBitmap expected, SKBitmap actual)
+    /// <summary>The share of pixels that are clearly different, on white. With a size, squares of so many pixels count as one.</summary>
+    private static double DifferentPixels(SKBitmap expected, SKBitmap actual, int size = 1)
     {
         if ((expected.Width, expected.Height) != (actual.Width, actual.Height)) return 1;
-        var different = 0;
-        for (var y = 0; y < expected.Height; y++)
+        var (different, all) = (0, 0);
+        for (var y = 0; y + size <= expected.Height; y += size)
         {
-            for (var x = 0; x < expected.Width; x++)
+            for (var x = 0; x + size <= expected.Width; x += size)
             {
-                var (e, a) = (OnWhite(expected.GetPixel(x, y)), OnWhite(actual.GetPixel(x, y)));
-                if (Math.Abs(e.Red - a.Red) > MostDifference || Math.Abs(e.Green - a.Green) > MostDifference || Math.Abs(e.Blue - a.Blue) > MostDifference) different++;
+                var (red, green, blue) = (0, 0, 0);
+                for (var i = 0; i < size * size; i++)
+                {
+                    var (e, a) = (OnWhite(expected.GetPixel(x + i % size, y + i / size)), OnWhite(actual.GetPixel(x + i % size, y + i / size)));
+                    (red, green, blue) = (red + e.Red - a.Red, green + e.Green - a.Green, blue + e.Blue - a.Blue);
+                }
+                all++;
+                if (Math.Max(Math.Abs(red), Math.Max(Math.Abs(green), Math.Abs(blue))) > MostDifference * size * size) different++;
             }
         }
-        return (double)different / (expected.Width * expected.Height);
+        return (double)different / all;
 
         static (int Red, int Green, int Blue) OnWhite(SKColor c) => (Mix(c.Red, c.Alpha), Mix(c.Green, c.Alpha), Mix(c.Blue, c.Alpha));
         static int Mix(int value, int alpha) => (value * alpha + 255 * (255 - alpha)) / 255;

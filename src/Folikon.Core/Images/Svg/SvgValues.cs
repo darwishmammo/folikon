@@ -99,12 +99,26 @@ internal static class SvgValues
     }
 
     /// <summary>Reads a number or a percentage, such as an opacity or the place of a colour in a gradient.</summary>
-    public static double? Fraction(string? text) => Length(text) switch
+    public static double? Fraction(string? text) => text?.TrimEnd().EndsWith('%') == true ? Number(text.TrimEnd()[..^1]) / 100 : Number(text);
+
+    /// <summary>Reads a point such as "left 10px" or "center". Sides and the middle are percentages. Returns null if it is not one.</summary>
+    public static (SvgLength X, SvgLength Y)? Place(string? text)
     {
-        { Unit: SvgUnit.None } length => length.Value,
-        { Unit: SvgUnit.Percent } length => length.Value / 100,
-        _ => null,
-    };
+        var parts = (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return null;
+        // "top left" is the same as "left top", and a side alone leaves the other direction in the middle.
+        if (parts is ["top" or "bottom"]) parts = ["center", parts[0]];
+        else if (parts.Length > 1 && (parts[0] is "top" or "bottom" || parts[1] is "left" or "right")) (parts[0], parts[1]) = (parts[1], parts[0]);
+        return (Read(parts[0]), Read(parts.Length > 1 ? parts[1] : "center"));
+
+        static SvgLength Read(string part) => part switch
+        {
+            "left" or "top" => new(0, SvgUnit.Percent),
+            "center" => new(50, SvgUnit.Percent),
+            "right" or "bottom" => new(100, SvgUnit.Percent),
+            _ => Length(part) ?? new(0, SvgUnit.None),
+        };
+    }
 
     public static SvgLength? Length(string? text)
     {

@@ -22,6 +22,7 @@ internal static class SvgTest
     {
         DrawingStep.Group g => All(g.Content).Prepend(s),
         DrawingStep.Clip c => All(c.Content).Prepend(s),
+        DrawingStep.Mask m => All(m.Content).Prepend(s),
         _ => [s],
     });
 

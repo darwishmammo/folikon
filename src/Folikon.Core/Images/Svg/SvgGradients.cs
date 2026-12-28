@@ -1,0 +1,121 @@
+using Folikon.Core.Documents;
+using Folikon.Core.Drawing;
+
+namespace Folikon.Core.Images.Svg;
+
+/// <summary>Reads gradients. They can take their colours and places from each other.</summary>
+internal sealed class SvgGradients(SvgDocument document, SvgStyles styles, Func<SvgLength, SvgState, double, double> toPixels, Action<string> reportFeature)
+{
+    private const int LongestChain = 100;
+
+    /// <summary>The paint of a gradient for a shape.</summary>
+    /// <param name="gradient">The element.</param>
+    /// <param name="state">The units of the shape.</param>
+    /// <param name="bounds">The rectangle around the shape, in its own units.</param>
+    /// <returns>Null if it has no colours, or if it cannot be placed on this shape.</returns>
+    public Paint? Create(SvgElement gradient, SvgState state, Area? bounds)
+    {
+        var chain = ChainOf(gradient);
+        if (ReadStops(chain) is not { Count: > 0 } stops) return null;
+        var last = new Paint.Solid(stops[^1].Color, stops[^1].Opacity);
+        if (stops.Count == 1) return last;
+
+        var isBox = Find("gradientUnits")?.Trim() != "userSpaceOnUse";
+        var matrix = state.Matrix;
+        if (isBox)
+        {
+            // Lines have no area that the gradient could fill.
+            if (bounds is not { Width: > 0, Height: > 0 } box) return null;
+            matrix = new Matrix(box.Width, 0, 0, box.Height, box.Left, box.Top).Then(matrix);
+        }
+        if (SvgValues.Transform(Find("gradientTransform", t => SvgValues.Transform(t) is not null)) is { } own) matrix = TurnAround(own).Then(matrix);
+        if (!matrix.IsUsable) return null;
+        if (Find("spreadMethod")?.Trim() is "reflect" or "repeat") reportFeature("spreadMethod");
+        if (Find("color-interpolation")?.Trim() == "linearRGB") reportFeature("color-interpolation");
+
+        var isLinear = gradient.Name == "linearGradient";
+        if (isLinear)
+        {
+            var (x1, y1, x2, y2) = (Place("x1", 0, Direction.X), Place("y1", 0, Direction.Y), Place("x2", 100, Direction.X), Place("y2", 0, Direction.Y));
+            return x1 == x2 && y1 == y2 ? last : new Paint.Linear(x1, y1, x2, y2, stops, matrix);
+        }
+        var (x, y, radius) = (Place("cx", 50, Direction.X), Place("cy", 50, Direction.Y), Place("r", 50, Direction.None));
+        var (focusX, focusY, focusRadius) = (Find("fx") is null ? x : Place("fx", 50, Direction.X), Find("fy") is null ? y : Place("fy", 50, Direction.Y), Math.Max(0, Place("fr", 0, Direction.None)));
+        if (radius <= 0) return last;
+        // The small circle has to be inside of the large one. On its edge, readers show a cone, so it stays a bit away.
+        focusRadius = Math.Min(focusRadius, radius);
+        var (distance, most) = (Math.Sqrt((focusX - x) * (focusX - x) + (focusY - y) * (focusY - y)), 0.999 * (radius - focusRadius));
+        if (distance > most) (focusX, focusY) = (x + (focusX - x) * most / distance, y + (focusY - y) * most / distance);
+        return new Paint.Radial(focusX, focusY, focusRadius, x, y, radius, stops, matrix);
+
+        // An attribute comes from the first gradient that has a valid one. Those for places only from the same kind.
+        string? Find(string name, Func<string, bool>? isValid = null)
+        {
+            foreach (var element in chain)
+            {
+                if (element.Name is not ("linearGradient" or "radialGradient")) continue;
+                if (name is "x1" or "y1" or "x2" or "y2" or "cx" or "cy" or "r" or "fx" or "fy" or "fr" && element.Name != gradient.Name) continue;
+                if (styles.PropertiesOf(element).TryGetValue(name, out var value) && isValid?.Invoke(value) != false) return value;
+            }
+            return null;
+        }
+
+        double Place(string name, double usualPercent, Direction direction)
+        {
+            var length = SvgValues.Length(Find(name, v => SvgValues.Length(v) is not null)) ?? new(usualPercent, SvgUnit.Percent);
+            if (isBox) return toPixels(length, state, 1);
+            return toPixels(length, state, direction switch { Direction.X => state.View.Width, Direction.Y => state.View.Height, _ => state.ViewDiagonal });
+        }
+
+        Matrix TurnAround(Matrix own)
+        {
+            if (SvgValues.Place(Find("transform-origin")) is not var (placeX, placeY)) return own;
+            var (originX, originY) = isBox ? (toPixels(placeX, state, 1), toPixels(placeY, state, 1)) : (toPixels(placeX, state, state.View.Width), toPixels(placeY, state, state.View.Height));
+            return Matrix.Translate(-originX, -originY).Then(own).Then(Matrix.Translate(originX, originY));
+        }
+    }
+
+    private enum Direction { None, X, Y }
+
+    private List<SvgElement> ChainOf(SvgElement gradient)
+    {
+        var chain = new List<SvgElement> { gradient };
+        while (chain.Count < LongestChain && styles.PropertiesOf(chain[^1]).GetValueOrDefault("href")?.Trim() is ['#', .. var id]
+            && document.Find(id) is { Name: "linearGradient" or "radialGradient" } next && !chain.Contains(next)) chain.Add(next);
+        return chain;
+    }
+
+    /// <summary>The stops of the first gradient that has some.</summary>
+    private List<GradientStop> ReadStops(List<SvgElement> chain)
+    {
+        var stops = new List<GradientStop>();
+        var last = 0.0;
+        foreach (var stop in chain.Select(e => e.Children.FindAll(c => c.Name == "stop")).FirstOrDefault(s => s.Count > 0) ?? [])
+        {
+            // A stop cannot be before the one above it.
+            last = Math.Max(last, Math.Clamp(SvgValues.Fraction(styles.PropertiesOf(stop).GetValueOrDefault("offset")) ?? 0, 0, 1));
+            var (color, opacity) = ColorOf(stop);
+            stops.Add(new(last, color, opacity * Math.Clamp(SvgValues.Fraction(Find(stop, "stop-opacity", isInherited: false)) ?? 1, 0, 1)));
+        }
+        return stops;
+    }
+
+    private (RgbColor Color, double Opacity) ColorOf(SvgElement stop)
+    {
+        var text = Find(stop, "stop-color", isInherited: false)?.Trim();
+        if (text is not null && text.Equals("currentColor", StringComparison.OrdinalIgnoreCase)) text = Find(stop, "color", isInherited: true);
+        return SvgValues.Color(text) ?? (default, 1);
+    }
+
+    /// <summary>The value of a property, which can come from the elements around it.</summary>
+    private string? Find(SvgElement element, string name, bool isInherited)
+    {
+        for (SvgElement? current = element; current is not null; current = current.Parent)
+        {
+            var value = styles.PropertiesOf(current).GetValueOrDefault(name);
+            if (value?.Trim() == "inherit" || value is null && isInherited) continue;
+            return value;
+        }
+        return null;
+    }
+}

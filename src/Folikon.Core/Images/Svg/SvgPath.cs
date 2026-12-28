@@ -83,10 +83,16 @@ internal static class SvgPath
     /// <summary>Reads the points of a polygon. A coordinate without a partner is left out.</summary>
     public static VectorPath ReadPoints(string? points, bool isClosed)
     {
-        var (path, numbers) = (new VectorPath(), SvgValues.Numbers(points));
-        if (numbers.Count < 4) return path;
-        path.MoveTo(new(numbers[0], numbers[1]));
-        for (var i = 2; i + 1 < numbers.Count; i += 2) path.LineTo(new(numbers[i], numbers[i + 1]));
+        var path = new VectorPath();
+        var scanner = new SvgScanner(points);
+        for (scanner.SkipSpaces(); scanner.TryReadNumber(out var x) && scanner.SkipSeparator() && scanner.TryReadNumber(out var y);)
+        {
+            if (path.IsEmpty) path.MoveTo(new(x, y));
+            else path.LineTo(new(x, y));
+            CheckCount(path.Points.Count);
+            if (!scanner.SkipSeparator()) break;
+        }
+        if (path.Points.Count < 2) return new();
         if (isClosed) path.Close();
         return path;
     }

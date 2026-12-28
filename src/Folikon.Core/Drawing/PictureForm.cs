@@ -1,4 +1,4 @@
-using Folikon.Core.Documents;
+using Folikon.Core.Images;
 using Folikon.Core.Objects;
 
 namespace Folikon.Core.Drawing;
@@ -10,7 +10,9 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
     private const int MaxSaved = 20;
 
     private readonly PdfOutput _content = new();
-    private readonly SortedDictionary<string, PdfReference> _settings = new(StringComparer.Ordinal), _forms = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, PdfReference> _settings = new(StringComparer.Ordinal), _forms = new(StringComparer.Ordinal), _patterns = new(StringComparer.Ordinal);
+    private readonly Dictionary<Paint.Gradient, string> _patternOf = [];
+    private readonly Dictionary<string, (double Fill, double Stroke)> _opacityOf = new(StringComparer.Ordinal);
 
     // The operands that each operator was last given, so that long charts do not repeat them for every line.
     private readonly Stack<Dictionary<string, string>> _saved = [];
@@ -25,13 +27,17 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
             switch (step)
             {
                 case DrawingStep.Fill fill:
-                    if (!SetPaint(fill.Paint, isStroke: false)) break;
-                    WritePath(fill.Path);
-                    Operator(fill.EvenOdd ? "f*" : "f");
+                    DrawWith(fill.Paint, isStroke: false, () =>
+                    {
+                        WritePath(fill.Path);
+                        Operator(fill.EvenOdd ? "f*" : "f");
+                    });
                     break;
-                case DrawingStep.Stroke stroke: DrawStroke(stroke); break;
+                case DrawingStep.Stroke stroke: DrawWith(stroke.Paint, isStroke: true, () => DrawStroke(stroke)); break;
                 case DrawingStep.Clip clip: DrawClipped(clip); break;
+                case DrawingStep.Mask mask: DrawMasked(mask); break;
                 case DrawingStep.Group group: DrawGroup(group); break;
+                case DrawingStep.Image image: DrawImage(image); break;
             }
         }
     }
@@ -53,6 +59,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
         // Some readers refuse a form without this, even if it is empty.
         var resources = new PdfDictionary();
         Add("ExtGState", _settings);
+        Add("Pattern", _patterns);
         Add("XObject", _forms);
         dictionary["Resources"] = resources;
         var content = new MemoryStream();
@@ -72,7 +79,6 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
 
     private void DrawStroke(DrawingStep.Stroke stroke)
     {
-        if (!SetPaint(stroke.Paint, isStroke: true)) return;
         if (stroke.Matrix.KeepsShapes)
         {
             // A pen that stays round can be made wider instead, which needs no change of all units.
@@ -108,6 +114,31 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
         Restore();
     }
 
+    private void DrawMasked(DrawingStep.Mask mask)
+    {
+        var shape = new PictureForm(pictures, area);
+        shape.Draw(mask.Shape);
+        var content = new PictureForm(pictures, area);
+        content.Draw(mask.Content);
+        Save();
+        UseMask("Alpha", shape);
+        DrawForm(content, isGroup: true);
+        Restore();
+    }
+
+    private void DrawImage(DrawingStep.Image image)
+    {
+        var (reference, hasTransparency) = pictures.Find(image.Picture);
+        HasTransparency |= hasTransparency;
+        // Images have their origin at the bottom left, and y grows upwards in them.
+        var m = ((image.Picture as RasterImage)?.Placement ?? Matrix.Identity).Then(new(1, 0, 0, -1, 0, 1)).Then(image.Matrix);
+        Save();
+        SetOpacity(image.Opacity, null);
+        Operator("cm", new PdfPrecise(m.A), new PdfPrecise(m.B), new PdfPrecise(m.C), new PdfPrecise(m.D), new PdfReal(m.E), new PdfReal(m.F));
+        Operator("Do", new PdfName(NameOf(reference)));
+        Restore();
+    }
+
     private void DrawGroup(DrawingStep.Group group)
     {
         var form = new PictureForm(pictures, area);
@@ -118,24 +149,103 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
 
     private void DrawForm(PictureForm form, bool isGroup)
     {
-        HasTransparency |= form.HasTransparency;
-        var name = $"X{_forms.Count + 1}";
-        _forms[name] = form.Finish(Matrix.Identity, isGroup);
-        Operator("Do", new PdfName(name));
+        HasTransparency |= form.HasTransparency || isGroup;
+        Operator("Do", new PdfName(NameOf(form.Finish(Matrix.Identity, isGroup))));
     }
 
-    /// <summary>Returns false if there is nothing to see.</summary>
-    private bool SetPaint(Paint paint, bool isStroke)
+    private string NameOf(PdfReference form)
     {
+        foreach (var (known, reference) in _forms)
+            if (reference.Number == form.Number) return known;
+        var name = $"X{_forms.Count + 1}";
+        _forms[name] = form;
+        return name;
+    }
+
+    /// <summary>From now on, only what is under the mask is visible.</summary>
+    /// <param name="kind">Alpha if the opacity of the mask counts, or Luminosity if its brightness does.</param>
+    /// <param name="mask">The mask.</param>
+    private void UseMask(string kind, PictureForm mask)
+    {
+        HasTransparency = true;
+        var name = $"M{_settings.Count + 1}";
+        _settings[name] = pictures.Add(new PdfDictionary
+        {
+            ["Type"] = new PdfName("ExtGState"),
+            ["SMask"] = new PdfDictionary { ["Type"] = new PdfName("Mask"), ["S"] = new PdfName(kind), ["G"] = mask.Finish(Matrix.Identity, isGroup: true) },
+        });
+        Operator("gs", new PdfName(name));
+    }
+
+    /// <summary>Sets the colour or gradient and draws, unless nothing would be visible.</summary>
+    private void DrawWith(Paint paint, bool isStroke, Action draw)
+    {
+        // Lines and areas have their own operators.
+        var (rgb, space, pattern) = isStroke ? ("RG", "CS", "SCN") : ("rg", "cs", "scn");
         switch (paint)
         {
-            case Paint.Solid solid:
-                if (solid.Opacity <= 0) return false;
-                Set(isStroke ? "RG" : "rg", new PdfReal(solid.Color.R / 255.0), new PdfReal(solid.Color.G / 255.0), new PdfReal(solid.Color.B / 255.0));
+            case Paint.Solid { Opacity: > 0 } solid:
+                Set(rgb, new PdfReal(solid.Color.R / 255.0), new PdfReal(solid.Color.G / 255.0), new PdfReal(solid.Color.B / 255.0));
                 SetOpacity(isStroke ? null : solid.Opacity, isStroke ? solid.Opacity : null);
-                return true;
-            default: return false;
+                draw();
+                break;
+            case Paint.Gradient gradient when gradient.Stops.Any(s => s.Opacity > 0):
+                var opacity = gradient.Stops[0].Opacity;
+                var hasOneOpacity = gradient.Stops.All(s => s.Opacity == opacity);
+                if (!hasOneOpacity)
+                {
+                    // A gradient of colours cannot be transparent itself. A second one in grey is the mask for it.
+                    var mask = new PictureForm(pictures, area);
+                    mask.Fill(Shadings.Opacities(gradient), gradient.Matrix);
+                    Save();
+                    UseMask("Luminosity", mask);
+                    opacity = 1;
+                }
+                // Both are the same setting: the last one counts.
+                if (_current.GetValueOrDefault(rgb) != PatternName(gradient))
+                {
+                    Operator(space, new PdfName("Pattern"));
+                    Operator(pattern, new PdfName(PatternName(gradient)));
+                    _current[rgb] = PatternName(gradient);
+                }
+                SetOpacity(isStroke ? null : opacity, isStroke ? opacity : null);
+                draw();
+                if (!hasOneOpacity) Restore();
+                break;
         }
+    }
+
+    private string PatternName(Paint.Gradient gradient)
+    {
+        if (!_patternOf.TryGetValue(gradient, out var name))
+        {
+            _patternOf[gradient] = name = $"P{_patterns.Count + 1}";
+            var m = gradient.Matrix;
+            _patterns[name] = pictures.Add(new PdfDictionary
+            {
+                ["Type"] = new PdfName("Pattern"),
+                ["PatternType"] = new PdfInteger(2),
+                ["Shading"] = pictures.Add(Shadings.Colors(gradient)),
+                ["Matrix"] = new PdfArray(new PdfPrecise(m.A), new PdfPrecise(m.B), new PdfPrecise(m.C), new PdfPrecise(m.D), new PdfPrecise(m.E), new PdfPrecise(m.F)),
+            });
+        }
+        return name;
+    }
+
+    /// <summary>Fills the whole form with a gradient.</summary>
+    private void Fill(PdfDictionary shading, Matrix matrix)
+    {
+        _patterns["P1"] = pictures.Add(new PdfDictionary
+        {
+            ["Type"] = new PdfName("Pattern"),
+            ["PatternType"] = new PdfInteger(2),
+            ["Shading"] = pictures.Add(shading),
+            ["Matrix"] = new PdfArray(new PdfPrecise(matrix.A), new PdfPrecise(matrix.B), new PdfPrecise(matrix.C), new PdfPrecise(matrix.D), new PdfPrecise(matrix.E), new PdfPrecise(matrix.F)),
+        });
+        Operator("cs", new PdfName("Pattern"));
+        Operator("scn", new PdfName("P1"));
+        WritePath(VectorPath.Rectangle(area.Left, area.Top, area.Width, area.Height));
+        Operator("f");
     }
 
     /// <summary>Changes the opacity of areas, lines or both.</summary>
@@ -155,8 +265,6 @@ internal sealed class PictureForm(EmbeddedPictures pictures, Area area)
         _current["gs"] = name;
         Operator("gs", new PdfName(name));
     }
-
-    private readonly Dictionary<string, (double Fill, double Stroke)> _opacityOf = new(StringComparer.Ordinal);
 
     private void SetPen(Pen pen, double scale)
     {

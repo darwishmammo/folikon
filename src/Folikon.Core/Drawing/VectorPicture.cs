@@ -34,9 +34,10 @@ internal sealed class VectorPicture : IPicture
     /// <summary>Reads an SVG file.</summary>
     /// <param name="svg">The complete file, which can also be compressed.</param>
     /// <param name="report">Receives warnings about what cannot be drawn.</param>
-    public static VectorPicture Load(ReadOnlyMemory<byte> svg, Action<Diagnostic> report)
+    /// <param name="level">In how many other SVG files it is.</param>
+    public static VectorPicture Load(ReadOnlyMemory<byte> svg, Action<Diagnostic> report, int level = 0)
     {
-        var (width, height, steps) = SvgReader.Read(SvgDocument.Load(svg), report);
+        var (width, height, steps) = SvgReader.Read(SvgDocument.Load(svg), report, level);
         return new(width, height, steps, Convert.ToHexString(SHA256.HashData(svg.Span)));
     }
 }

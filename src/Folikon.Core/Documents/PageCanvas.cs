@@ -101,22 +101,10 @@ internal sealed class PageCanvas
             BeginContent(figure);
             figure.Bounds = (left, bottom, right, top);
         }
-        // An image is a square with sides of 1, which this maps to its place: where its bottom right, top left and
-        // bottom left corners go. Photos can be stored turned or mirrored.
-        ((double X, double Y) across, (double X, double Y) up, (double X, double Y) origin) = ((picture as RasterImage)?.Jpeg?.Orientation ?? 1) switch
-        {
-            2 => ((left, bottom), (right, top), (right, bottom)),
-            3 => ((left, top), (right, bottom), (right, top)),
-            4 => ((right, top), (left, bottom), (left, top)),
-            5 => ((right, bottom), (left, top), (right, top)),
-            6 => ((left, bottom), (right, top), (left, top)),
-            7 => ((left, top), (right, bottom), (left, bottom)),
-            8 => ((right, top), (left, bottom), (right, bottom)),
-            _ => ((right, bottom), (left, top), (left, bottom)),
-        };
+        // An image is a square with sides of 1, which this maps to its place.
+        var m = ((picture as RasterImage)?.Placement ?? Matrix.Identity).Then(new(width, 0, 0, height, left, bottom));
         Operator("q");
-        Operator("cm", new PdfReal(across.X - origin.X), new PdfReal(across.Y - origin.Y), new PdfReal(up.X - origin.X), new PdfReal(up.Y - origin.Y),
-            new PdfReal(origin.X), new PdfReal(origin.Y));
+        Operator("cm", new PdfReal(m.A), new PdfReal(m.B), new PdfReal(m.C), new PdfReal(m.D), new PdfReal(m.E), new PdfReal(m.F));
         Operator("Do", new PdfName(name));
         Operator("Q");
         Operator("EMC");

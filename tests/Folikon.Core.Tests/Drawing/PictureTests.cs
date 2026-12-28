@@ -51,6 +51,46 @@ public class PictureTests
         double[] Numbers(IToken token, string path) => [.. pdf.Get<ArrayToken>(token, path).Data.Select(n => ((NumericToken)n).Double)];
     }
 
+    private const string Fading = "<linearGradient id='g'><stop stop-color='red'/><stop offset='1' stop-color='red' stop-opacity='0'/></linearGradient><rect width='50' height='100' fill='url(#g)'/>",
+        ClippedByTwo = "<clipPath id='c'><circle r='50'/><circle cx='50' r='50'/></clipPath><rect width='90' height='90' clip-path='url(#c)'/>";
+
+    /// <summary>
+    /// macOS and iOS forget how a page has placed a picture as soon as it uses a mask, but not what the picture itself says. No
+    /// validator and no other program notices. Seen on 28 December 2026: colours did not fade, and clipped parts were missing.
+    /// </summary>
+    [Theory, InlineData(Fading), InlineData(ClippedByTwo), InlineData("<g opacity='.5'><path d='M0 0h9'/>" + Fading + "</g>")]
+    public void Pictures_with_masks_bring_their_place_with_them(string content)
+    {
+        using var pdf = Write(document =>
+        {
+            var page = document.BeginPage(200, 200);
+            page.DrawImage(null, Picture(content), 20, 30, 40, 40);
+            page.DrawImage(null, Picture(content), 100, 100, 50, 50);
+            document.BeginPage(200, 200).DrawImage(null, Picture(content), 20, 30, 40, 40);
+        });
+        Assert.DoesNotContain(" cm", PdfInspector.Text(pdf.Get<StreamToken>(pdf.Catalog, "Pages/Kids/0/Contents")));
+        var forms = pdf.Get<DictionaryToken>(pdf.Catalog, "Pages/Kids/0/Resources/XObject").Data;
+        Assert.Equal(["Fm1", "Fm2"], forms.Keys.Order());
+        Assert.Equal([0.4, 0, 0, -0.4, 20, 170], pdf.Get<ArrayToken>(pdf.Get(pdf.Catalog, "Pages/Kids/0/Resources/XObject/Fm1"), "Matrix").Data.Select(n => ((NumericToken)n).Double));
+        Assert.Equal([0.5, 0, 0, -0.5, 100, 100], pdf.Get<ArrayToken>(pdf.Get(pdf.Catalog, "Pages/Kids/0/Resources/XObject/Fm2"), "Matrix").Data.Select(n => ((NumericToken)n).Double));
+
+        // What is drawn is stored once, and has no matrix, which would be forgotten as well.
+        var inside = forms.Values.Select(f => pdf.Get<DictionaryToken>(f, "Resources/XObject").Data["X1"]).ToList();
+        Assert.Equal(inside[0], inside[1]);
+        Assert.False(pdf.Get<StreamToken>(pdf.Catalog, "Pages/Kids/0/Resources/XObject/Fm1/Resources/XObject/X1").StreamDictionary.ContainsKey(NameToken.Create("Matrix")));
+        Assert.Equal(forms["Fm1"], pdf.Get<DictionaryToken>(pdf.Catalog, "Pages/Kids/1/Resources/XObject").Data["Fm1"]);
+    }
+
+    [Fact]
+    public void Pictures_with_masks_can_be_inside_others()
+    {
+        var inner = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"<svg viewBox='0 0 100 100' width='100' height='100' xmlns='http://www.w3.org/2000/svg'>{Fading}</svg>"));
+        using var pdf = Write(document => document.BeginPage(200, 200).DrawImage(null, Picture($"<image x='10' y='20' width='50' height='50' href='data:image/svg+xml;base64,{inner}'/>"), 20, 30, 40, 40));
+        var outside = pdf.Get<StreamToken>(pdf.Catalog, "Pages/Kids/0/Resources/XObject/Fm1/Resources/XObject/X1");
+        Assert.Contains("0.5 0 0 0.5 10 20 cm", PdfInspector.Text(outside));
+        Assert.False(pdf.Get<StreamToken>(outside, "Resources/XObject/X1").StreamDictionary.ContainsKey(NameToken.Create("Matrix")));
+    }
+
     [Fact]
     public void Pages_with_transparent_pictures_say_how_to_mix_colours()
     {

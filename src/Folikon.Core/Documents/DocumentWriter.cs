@@ -116,7 +116,7 @@ internal sealed class DocumentWriter
 
     internal (string Name, PdfReference Reference) FindImage(RasterImage image) => _images.Find(image);
 
-    internal EmbeddedPicture FindPicture(VectorPicture picture, IPictureFonts fonts) => _pictures.Find(picture, fonts);
+    internal EmbeddedPicture FindPicture(VectorPicture picture, IPictureFonts fonts, Matrix place) => _pictures.Find(picture, fonts, place);
 
     internal void AddDestination(string name, int page, double y)
     {

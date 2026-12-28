@@ -26,6 +26,12 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
 
     public bool HasTransparency { get; private set; }
 
+    /// <summary>True if a part of it is only visible through a mask.</summary>
+    public bool HasMask { get; private set; }
+
+    /// <summary>Draws a picture that is already in the file, in the same units.</summary>
+    public void DrawPicture(PdfReference picture) => Operator("Do", new PdfName(NameOf(picture)));
+
     public void Draw(IReadOnlyList<DrawingStep> steps)
     {
         foreach (var step in steps)
@@ -134,10 +140,11 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
 
     private void DrawImage(DrawingStep.Image image)
     {
-        var (reference, hasTransparency) = pictures.FindInside(image.Picture, fonts);
+        var (reference, hasTransparency, hasMask, matrix) = pictures.FindInside(image.Picture, fonts);
         HasTransparency |= hasTransparency;
+        HasMask |= hasMask;
         // Images have their origin at the bottom left, and y grows upwards in them.
-        var m = ((image.Picture as RasterImage)?.Placement ?? Matrix.Identity).Then(new(1, 0, 0, -1, 0, 1)).Then(image.Matrix);
+        var m = ((image.Picture as RasterImage)?.Placement ?? (hasMask ? matrix : Matrix.Identity)).Then(new(1, 0, 0, -1, 0, 1)).Then(image.Matrix);
         Save();
         SetOpacity(image.Opacity, null);
         Operator("cm", new PdfPrecise(m.A), new PdfPrecise(m.B), new PdfPrecise(m.C), new PdfPrecise(m.D), new PdfReal(m.E), new PdfReal(m.F));
@@ -206,6 +213,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
     private void DrawForm(PictureForm form, bool isGroup)
     {
         HasTransparency |= form.HasTransparency || isGroup;
+        HasMask |= form.HasMask;
         Operator("Do", new PdfName(NameOf(form.Finish(Matrix.Identity, isGroup))));
     }
 
@@ -223,7 +231,7 @@ internal sealed class PictureForm(EmbeddedPictures pictures, IPictureFonts fonts
     /// <returns>The name of this setting, to use it again.</returns>
     private string UseMask(string kind, PictureForm mask)
     {
-        HasTransparency = true;
+        HasTransparency = HasMask = true;
         var name = $"M{_settings.Count + 1}";
         _settings[name] = pictures.Add(new PdfDictionary
         {

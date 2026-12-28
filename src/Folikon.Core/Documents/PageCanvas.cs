@@ -118,30 +118,34 @@ internal sealed class PageCanvas
         CheckPlace(x, y);
         CheckSize(width, nameof(width));
         CheckSize(height, nameof(height));
+        double left = x, bottom = _height - y - height, right = x + width, top = _height - y;
+        // An image is a square with sides of 1, which this maps to its place.
+        var m = ((picture as RasterImage)?.Placement ?? Matrix.Identity).Then(new(width, 0, 0, height, left, bottom));
         PdfReference reference;
         string name;
+        var hasPlace = false;
         if (picture is VectorPicture vector)
         {
-            (name, reference, var hasTransparency) = _document.FindPicture(vector, fonts ?? new BuiltInPictureFonts());
+            (name, reference, var hasTransparency, hasPlace) = _document.FindPicture(vector, fonts ?? new BuiltInPictureFonts(), m);
             HasTransparency |= hasTransparency;
         }
         else (name, reference) = _document.FindImage((RasterImage)picture);
         _images[name] = reference;
 
-        double left = x, bottom = _height - y - height, right = x + width, top = _height - y;
         if (figure is null || IsRepeated) BeginDecoration();
         else
         {
             BeginContent(figure);
             figure.Bounds = (left, bottom, right, top);
         }
-        // An image is a square with sides of 1, which this maps to its place.
-        var m = ((picture as RasterImage)?.Placement ?? Matrix.Identity).Then(new(width, 0, 0, height, left, bottom));
-        Operator("q"u8);
-        Operator("cm"u8, m.A, m.B, m.C, m.D, m.E, m.F);
+        if (!hasPlace)
+        {
+            Operator("q"u8);
+            Operator("cm"u8, m.A, m.B, m.C, m.D, m.E, m.F);
+        }
         _content.WriteName(name);
         Operator("Do"u8);
-        Operator("Q"u8);
+        if (!hasPlace) Operator("Q"u8);
         End();
     }
 

@@ -34,6 +34,17 @@ public class SvgReaderTests
         Assert.Contains($"'{feature}'", warning.Message);
     }
 
+    /// <summary>The engine of Apple does not know the direction of such curves, and gives thick ones strange ends.</summary>
+    [Theory]
+    [InlineData("M10 10 C10 10 40 20 40 20", "M10 10 L40 20")]
+    [InlineData("M10 10 c0 0 30 10 30 10 s0 0 5 5", "M10 10 L40 20 L45 25")]
+    [InlineData("M10 10 C10 10 40 20 40 20 C40 20 60 30 50 50 z", "M10 10 L40 20 C40 20 60 30 50 50 Z")]
+    public void A_curve_that_is_a_line_becomes_one(string data, string expected)
+    {
+        var fill = All(Picture($"<path d='{data}' stroke='red' stroke-width='9' fill='none'/>").Steps).OfType<DrawingStep.Stroke>().Single();
+        Assert.Equal(expected, Show(fill.Path));
+    }
+
     [Fact]
     public void Usual_files_give_no_warnings()
     {

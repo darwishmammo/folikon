@@ -57,6 +57,12 @@ internal sealed class VectorPath
     public void CurveTo(Point control1, Point control2, Point end)
     {
         StartAgain();
+        // Not every reader knows the direction of a curve whose control points are at its ends.
+        if ((control1 == Current || control1 == end) && (control2 == Current || control2 == end))
+        {
+            Add(PathVerb.Line, end);
+            return;
+        }
         _points.Add(control1);
         _points.Add(control2);
         Add(PathVerb.Curve, end);

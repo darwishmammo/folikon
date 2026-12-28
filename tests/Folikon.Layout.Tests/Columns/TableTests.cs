@@ -57,6 +57,33 @@ public class TableTests
         Assert.Equal(["a@0+0 b@30,0+0 c@30,0+50", "c@30,0+50"], PagesOf(new TableBlock([new ColumnWidth.Fixed(30), new ColumnWidth.Fixed(30)], [],
             new RowList([Row(H("a", 0) with { RowSpan = 2 }, C("b", 0)), Row(C("c", 100, step: 10))]), [], Plain), 50));
 
+    /// <summary>A long table in a cell was once laid out to its end for every page, so twice as many rows took four times as long.</summary>
+    [Theory, InlineData(1), InlineData(2)]
+    public void Long_content_in_a_cell_is_not_laid_out_again_for_every_page(int rowSpan)
+    {
+        const int rows = 400;
+        var inner = Fake([Row(H("h", 10))], [.. Enumerable.Range(1, rows).Select(i => Row(C($"r{i}", 10)))]);
+        List<TableRow> outer = [Row(new TableCell(inner, Header: HeaderScope.Row) { RowSpan = rowSpan }, C("a", 10))];
+        if (rowSpan == 2) outer.Add(Row(C("b", 10)));
+        var pages = new List<string>();
+
+        var placements = CountPlacements(() => pages = PagesOf(new TableBlock([Content, Content], [], new RowList(outer), [], Plain), 110));
+
+        // Rows that are connected are first divided between two of them, which takes another page.
+        Assert.Equal(39 + rowSpan, pages.Count);
+        Assert.Equal(Enumerable.Range(1, rows).Select(i => $"r{i}"), string.Join(" ", pages).Split(' ').Select(p => p.Split('@')[0]).Where(p => p[0] == 'r'));
+        Assert.InRange(placements, rows, 4 * rows);
+    }
+
+    /// <summary>Space is cut off at the end of a page. A row that only fits because of that still moves to the next page first.</summary>
+    [Fact]
+    public void A_row_with_more_space_than_a_page_moves_to_the_next_one()
+    {
+        var tall = new StackBlock([new FakeBlock("a", 10), new SpacerBlock(1000), new FakeBlock("b", 10)]);
+
+        Assert.Equal(["x@0+20", "a@0+10", "b@0+10"], PagesOf(new StackBlock([new FakeBlock("x", 20), new TableBlock([Content], [], new RowList([Row(new TableCell(tall, Header: HeaderScope.Row))]), [], Plain)]), 50));
+    }
+
     [Fact]
     public void Totals_stay_with_the_last_row()
     {

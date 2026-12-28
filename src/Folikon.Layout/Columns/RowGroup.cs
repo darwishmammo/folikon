@@ -135,10 +135,18 @@ internal sealed class RowGroup
     public void CloseStructure() => _origin.CloseStructure();
 
     /// <summary>Lays out all rows below each other, as high as they need to be.</summary>
-    public LaidOutRows LayOut(double[] widths, Edges padding, LayoutContext context)
+    /// <param name="widths">The widths of the columns.</param>
+    /// <param name="padding">The space around the content of each cell.</param>
+    /// <param name="context">What all blocks need.</param>
+    /// <param name="room">
+    /// The height that there is. If the rows need more, only this is certain: their height is more than the room, and the rows
+    /// that end within the room are as they should be. The rest of long content is not laid out, because that would take
+    /// longer and longer for each page.
+    /// </param>
+    public LaidOutRows LayOut(double[] widths, Edges padding, LayoutContext context, double room = Unlimited)
     {
-        if (_isSimple) return LayOutSimple(widths, padding, context);
-        var parts = _cells.Select(c => PlaceContent(c, Unlimited, isFresh: true, widths, padding, context).Part!).ToList();
+        if (_isSimple) return LayOutSimple(widths, padding, context, room);
+        var parts = _cells.Select(c => WholeContent(c.Cell, WidthOf(c, widths) - padding.Horizontal, room, context)).ToList();
         var heights = new double[_rowCount];
         foreach (var span in _cells.Select(c => c.Cell.RowSpan).Distinct().Order())
         {
@@ -152,12 +160,21 @@ internal sealed class RowGroup
         return Arrange(parts, heights, widths, padding);
     }
 
-    private LaidOutRows LayOutSimple(double[] widths, Edges padding, LayoutContext context)
+    /// <summary>The content of a cell, or something higher than the room if it is too high for it.</summary>
+    private static Fragment WholeContent(TableCell cell, double width, double room, LayoutContext context)
+    {
+        if (room >= Unlimited) return cell.Content.Place(new(width, Unlimited, IsFresh: true), context).Part!;
+        // The room is not fresh, so that nothing is divided or refused here. Space is cut off at the end, and that must not make it fit.
+        var limit = Math.Max(0, room) + 1;
+        return cell.Content.Place(new(width, limit, IsFresh: false), context) is { Part: { } whole, Rest: null } ? whole : new EmptyFragment(limit);
+    }
+
+    private LaidOutRows LayOutSimple(double[] widths, Edges padding, LayoutContext context, double room)
     {
         var (parts, height) = (new Fragment[_cells.Length], 0.0);
         for (var i = 0; i < parts.Length; i++)
         {
-            parts[i] = _cells[i].Cell.Content.Place(new(widths[i] - padding.Horizontal, Unlimited, IsFresh: true), context).Part!;
+            parts[i] = WholeContent(_cells[i].Cell, widths[i] - padding.Horizontal, room, context);
             var missing = parts[i].Height + padding.Vertical - height;
             if (missing > 0) height += missing;
         }
@@ -200,7 +217,7 @@ internal sealed class RowGroup
         {
             // Without this check, a page with only the padding of the row would be followed by the next one, and so on without end.
             throw new DocumentException(string.Create(CultureInfo.InvariantCulture,
-                $"There is no room for row {FirstRow + 1} of the table. It needs {whole.Height:0.#} points of height, but below the header there are only {height:0.#} points. Use a header with fewer lines, or make more room on the page."));
+                $"There is no room for row {FirstRow + 1} of the table. It needs {LayOut(widths, padding, context).Height:0.#} points of height, but below the header there are only {height:0.#} points. Use a header with fewer lines, or make more room on the page."));
         }
         double[] partHeights = rows > 0 ? heights[..rows] : [parts.Max(p => p.Height) + padding.Vertical];
         var first = new RowGroup([.. here], partHeights.Length, FirstRow, EndRow, _origin).Arrange(parts, partHeights, widths, padding);
@@ -208,7 +225,9 @@ internal sealed class RowGroup
     }
 
     private static Placement PlaceContent(PlacedCell placed, double height, bool isFresh, double[] widths, Edges padding, LayoutContext context) =>
-        placed.Cell.Content.Place(new(widths.AsSpan(placed.Column, placed.Cell.ColumnSpan).ToArray().Sum() - padding.Horizontal, Math.Max(0, height), isFresh), context);
+        placed.Cell.Content.Place(new(WidthOf(placed, widths) - padding.Horizontal, Math.Max(0, height), isFresh), context);
+
+    private static double WidthOf(PlacedCell placed, double[] widths) => widths.AsSpan(placed.Column, placed.Cell.ColumnSpan).ToArray().Sum();
 
     private LaidOutRows Arrange(List<Fragment> parts, double[] heights, double[] widths, Edges padding)
     {

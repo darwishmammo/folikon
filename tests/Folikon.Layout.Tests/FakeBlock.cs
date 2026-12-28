@@ -10,12 +10,24 @@ internal sealed class FakeBlock(string name, double height, double? step = null,
     [ThreadStatic]
     private static List<string>? s_drawn;
 
+    /// <summary>How often blocks of this kind were asked to place themselves in this thread.</summary>
+    [ThreadStatic]
+    private static int s_placements;
+
+    public static int CountPlacements(Action action)
+    {
+        s_placements = 0;
+        action();
+        return s_placements;
+    }
+
     public override bool StaysWithNext => staysWithNext;
     public override string Description => $"the fake '{name}'";
     public override WidthNeeds MeasureWidth(LayoutContext context) => new(width / 5, width / 2, width);
 
     public override Placement Place(Space space, LayoutContext context)
     {
+        s_placements++;
         if (space.HasRoomFor(height)) return new(new Fake(name, height), null);
         var placed = step is { } size ? Math.Floor((space.Height + Space.Tolerance) / size) * size : 0;
         if (placed > 0) return new(new Fake(name, placed), new FakeBlock(name, height - placed, step, staysWithNext, width) { SpaceAfter = SpaceAfter });

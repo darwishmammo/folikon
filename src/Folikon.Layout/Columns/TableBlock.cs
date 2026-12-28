@@ -44,7 +44,7 @@ internal sealed class TableBlock : Block
         while (group is not null || next < _shared.Body.Count)
         {
             group ??= _shared.ReadRows(next);
-            var rows = group.LayOut(widths, _shared.Style.CellPadding, context);
+            var rows = group.LayOut(widths, _shared.Style.CellPadding, context, space.Height - y);
             var isLast = group.EndRow == _shared.Body.Count;
             if (space.HasRoomFor(y + rows.Height + (isLast ? footer?.Height ?? 0 : 0)))
             {

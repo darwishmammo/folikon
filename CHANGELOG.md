@@ -2,6 +2,11 @@
 
 What changed in each version of Folikon and Folikon.EInvoice. [Versions](docs/versions.md) says what can change at all.
 
+## 1.0.0 (not published yet)
+
+**Correction.** A credit note or a paid invoice can be a copy that still has `Payment.EarlyPayments`. Together with `Payment.Terms`,
+this was an error, although nobody needs the discounts then, and the messages did not say how to solve it.
+
 ## 1.0.0-rc.2 (28 December 2026)
 
 The last corrections that would break a promise after 1.0, because they turn something into an error. The API has the same

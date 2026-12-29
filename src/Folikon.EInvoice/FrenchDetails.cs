@@ -55,7 +55,8 @@ public sealed record FrenchDetails
     internal static IReadOnlyList<InvoiceNote> AllNotes(Invoice invoice, PaymentDetails payment)
     {
         if (invoice.France is not { } france) return invoice.Notes;
-        var discount = invoice.Payment is { EarlyPayments.Count: > 0 } ? payment.Terms : null;
+        // Own terms are not about the discounts: they are only allowed together if nothing has to be paid.
+        var discount = invoice.Payment is { EarlyPayments.Count: > 0, Terms: null } ? payment.Terms : null;
         InvoiceNote[] legal = [new(france.LatePaymentPenalties, "PMD"), new(france.RecoveryCosts, "PMT"), new(france.EarlyPayment ?? discount ?? "Pas d’escompte pour paiement anticipé.", "AAB")];
         return [.. invoice.Notes, .. legal.Where(l => invoice.Notes.All(n => n.Subject != l.Subject))];
     }

@@ -39,6 +39,7 @@ internal sealed class InvoiceChecks
         checks.CheckVat();
         checks.CheckPayment();
         checks.CheckAmounts();
+        checks.CheckEarlyPayments();
         checks.LookForWarnings();
         foreach (var problem in FrenchChecks.Run(invoice, checks._totals)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
         return [.. checks._errors, .. checks._warnings];
@@ -190,7 +191,15 @@ internal sealed class InvoiceChecks
         }
         if (payment.Iban is null && (payment.Bic ?? payment.AccountName) is not null)
             Error("BR-50", "There are details of a bank account, but not its number. Set Payment.Iban.");
-        if (payment.EarlyPayments.Count == 0) return;
+    }
+
+    /// <summary>
+    /// Whether discounts for paying early would get lost. If nothing has to be paid, as with a copy that became a credit note, only
+    /// the terms are used, and nobody needs the discounts.
+    /// </summary>
+    private void CheckEarlyPayments()
+    {
+        if (_invoice.Kind == InvoiceKind.CreditNote || _totals?.Due <= 0 || _invoice.Payment is not { EarlyPayments.Count: > 0 } payment) return;
         if (payment.Terms is not null)
             Error("FOL104", "Payment.Terms replaces the text for Payment.EarlyPayments, so the discounts would be lost. Describe them in Terms, or leave Terms out.");
         else if (IsKnownCulture(_invoice.Culture, out _) && Labels.Get(_invoice.Culture) is null)

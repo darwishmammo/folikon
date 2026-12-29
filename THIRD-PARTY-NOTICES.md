@@ -23,6 +23,8 @@ Folikon itself is MIT-licensed. It includes the following material under its own
 ## Used only by the tests
 
 - **Mustang** 2.27.0 (https://github.com/ZUGFeRD/mustangproject), downloaded when it is needed. Apache License 2.0.
+- **KoSIT validator** 1.6.3 (https://github.com/itplr-kosit/validator) and its rules for XRechnung 3.0.2 of 31 August 2026
+  (https://github.com/itplr-kosit/validator-configuration-xrechnung), downloaded when they are needed. Apache License 2.0.
 
 - **Source Sans 3**, Copyright 2010-2024 Adobe. SIL Open Font License 1.1, see
   [SourceSans3-LICENSE.md](tests/assets/SourceSans3-LICENSE.md).

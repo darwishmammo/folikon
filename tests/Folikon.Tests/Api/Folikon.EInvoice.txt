@@ -70,6 +70,7 @@ sealed record Folikon.EInvoice.Invoice
     IReadOnlyList<InvoiceNote> Notes { get; init; }
     IReadOnlyList<InvoiceProblem> Check()
     IReadOnlyList<PrecedingInvoice> PrecedingInvoices { get; init; }
+    IReadOnlyList<SupportingDocument> SupportingDocuments { get; init; }
     InvoiceKind Kind { get; init; }
     InvoiceTotals GetTotals()
     Payment? Payment { get; init; }
@@ -192,6 +193,11 @@ sealed record Folikon.EInvoice.Seller : Party
     new()
     string? LegalInformation { get; init; }
     string? TaxNumber { get; init; }
+sealed class Folikon.EInvoice.SupportingDocument
+    new(string fileName, byte[] content, string? description = default)
+    static SupportingDocument FromFile(string path, string? description = default)
+    string FileName { get; }
+    string? Description { get; }
 sealed record Folikon.EInvoice.Unit
     static Unit CubicMetre { get; }
     static Unit Day { get; }

@@ -62,6 +62,9 @@ internal sealed class InvoiceChecks
             if (preceding.Number.Length == 0) Error("BR-55", $"PrecedingInvoices[{i}].Number is empty. Give the number of the earlier invoice.");
         foreach (var (i, note) in _invoice.Notes.Index())
             if (note.Text.Length == 0) Error("FOL108", $"Notes[{i}].Text is empty. Write a text, or leave the note out.");
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (i, document) in _invoice.SupportingDocuments.Index())
+            if (!names.Add(document.FileName)) Error("BR-DE-22", $"SupportingDocuments[{i}] has the name '{document.FileName}', which another one already has. Capital letters make no difference. Give it another name, because the buyer's software saves both in the same place.");
         foreach (var (name, party) in Parties())
         {
             if (party.CompanyId is { Value.Length: 0 }) Error("FOL108", $"{name}.CompanyId is empty. Give the number, or leave it null.");
@@ -409,6 +412,11 @@ internal sealed class InvoiceChecks
         yield return ("References.DeliveryNote", references.DeliveryNote);
         foreach (var (i, preceding) in _invoice.PrecedingInvoices.Index()) yield return ($"PrecedingInvoices[{i}].Number", preceding.Number);
         foreach (var (i, note) in _invoice.Notes.Index()) yield return ($"Notes[{i}].Text", note.Text);
+        foreach (var (i, document) in _invoice.SupportingDocuments.Index())
+        {
+            yield return ($"SupportingDocuments[{i}].FileName", document.FileName);
+            yield return ($"SupportingDocuments[{i}].Description", document.Description);
+        }
         yield return ("France.LatePaymentPenalties", _invoice.France?.LatePaymentPenalties);
         yield return ("France.RecoveryCosts", _invoice.France?.RecoveryCosts);
         yield return ("France.EarlyPayment", _invoice.France?.EarlyPayment);

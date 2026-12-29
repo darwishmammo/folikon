@@ -113,6 +113,9 @@ internal static class BrokenInvoices
         Other("FOL102", null, "PriceQuantity", good with { Lines = [.. Enumerable.Repeat(line with { UnitPrice = 1_000_000_000_000, Quantity = 1_000_000_000_000, PriceQuantity = 0.0001m }, 10)] }, "price quantity");
         Other("FOL102", null, "Discounts[0]", Line(line with { Discounts = [Adjustment.Fixed(2_000_000_000_000, "a")] }), "discount");
         Other("FOL103", null, "Lines[1].Description", Line(line with { Description = "a\u0002b" }));
+        Other("FOL103", null, "SupportingDocuments[0]", good with { SupportingDocuments = [new("a.pdf", [1], "a\u0001b")] }, "document");
+        // Mustang does not know this rule. Readers of the PDF could not tell the files apart either.
+        Other("BR-DE-22", null, "SupportingDocuments[1]", good with { SupportingDocuments = [new("a.pdf", [1]), new("A.PDF", [1])] });
         Other("FOL105", null, "Lines[1].Discounts[0]", Line(line with { Discounts = [Adjustment.Percent(0.1m, "a", Reduced)] }));
         Other("FOL107", null, "Culture", good with { Culture = "xx-YY" });
         Other("FOL108", null, "Notes[0].Text", good with { Notes = [new(" ")] }, "note");
@@ -163,6 +166,7 @@ internal static class BrokenInvoices
         Add("BR-FR-CO-05", "PrecedingInvoices", credit with { PrecedingInvoices = [new("2026-0300")] }, "no date");
         Add("BR-FR-CO-07", "Payment.DueDate", good with { Payment = payment with { DueDate = good.Date.AddDays(-1) } });
         Add("BR-FR-CO-12", "Currency", good with { Currency = "CHF" });
+        Add("FOL123", "SupportingDocuments", good with { SupportingDocuments = [new("a.pdf", [1], "Heures")] }, official: "BR-FR-17");
         // Platforms want to know when it was paid, and that it really was.
         Add("BR-FR-CO-09", "France.PaidOn", good with { Prepaid = good.GetTotals().Gross }, "no date");
         Add("BR-FR-CO-09", "Prepaid", good with { France = france with { Framework = "M2", PaidOn = good.Date } }, "not paid");

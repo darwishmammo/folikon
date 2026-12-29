@@ -113,9 +113,23 @@ internal sealed class CiiWriter
         WriteReference("ram:SellerOrderReferencedDocument", references.SalesOrder);
         WriteReference("ram:BuyerOrderReferencedDocument", references.Order);
         WriteReference("ram:ContractReferencedDocument", references.Contract);
+        foreach (var document in _invoice.SupportingDocuments) WriteDocument(document);
         // The schema requires a name as well as the number that the standard asks for.
         if (references.Project is not null) Part("ram:SpecifiedProcuringProject", () => { Text("ram:ID", references.Project); Text("ram:Name", references.Project); });
     }
+
+    private void WriteDocument(SupportingDocument document) => Part("ram:AdditionalReferencedDocument", () =>
+    {
+        Text("ram:IssuerAssignedID", document.FileName);
+        // UNTDID 1001: a document that belongs to the invoice.
+        Text("ram:TypeCode", "916");
+        Text("ram:Name", document.Description);
+        Start("ram:AttachmentBinaryObject");
+        _xml.WriteAttributeString("mimeCode", document.MediaType);
+        _xml.WriteAttributeString("filename", document.FileName);
+        _xml.WriteBase64(document.Content, 0, document.Content.Length);
+        _xml.WriteEndElement();
+    });
 
     private void WriteParty(Party party, string? legalInformation, string? taxNumber)
     {

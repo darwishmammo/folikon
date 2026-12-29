@@ -78,6 +78,9 @@ public sealed record Invoice
     /// <summary>Other texts for the buyer (BG-1).</summary>
     public IReadOnlyList<InvoiceNote> Notes { get; init => field = Given.List(value); } = [];
 
+    /// <summary>Files that prove what the invoice says, such as timesheets (BG-24). They become part of the data.</summary>
+    public IReadOnlyList<SupportingDocument> SupportingDocuments { get; init => field = Given.List(value); } = [];
+
     /// <summary>What an invoice between French companies needs in addition.</summary>
     public FrenchDetails? France { get; init; }
 

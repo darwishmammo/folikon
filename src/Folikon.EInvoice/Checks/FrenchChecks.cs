@@ -33,6 +33,8 @@ internal static class FrenchChecks
             yield break;
         }
 
+        if (invoice.SupportingDocuments.Count > 0)
+            yield return new("FOL123", "Folikon cannot put supporting documents into an invoice with French details yet. The French rules allow only fixed words as their description, and platforms refuse all others. Leave SupportingDocuments empty, and send the documents separately.");
         foreach (var (where, number) in invoice.PrecedingInvoices.Select((p, i) => ($"PrecedingInvoices[{i}].Number", p.Number)).Prepend(("Number", invoice.Number)))
         {
             if (number.Length > MaxNumberLength) yield return new("BR-FR-01", $"{where} has {number.Length} characters. In France, the number of an invoice can have at most {MaxNumberLength}.");

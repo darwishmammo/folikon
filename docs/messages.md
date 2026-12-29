@@ -142,3 +142,8 @@ document already has an invoice.
 
 **Warning: a credit note has a `Prepaid` amount,** so it says that this part was already paid back. Set it to 0 if the buyer still
 gets all of the money.
+
+## FOL123
+
+**An invoice between French companies has supporting documents.** The French rules allow only fixed words as their description, and
+Folikon does not know them yet. Leave `SupportingDocuments` empty, and send the documents separately.

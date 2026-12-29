@@ -32,6 +32,7 @@ internal sealed record Labels
         Contract = "Vertrag",
         Project = "Projekt",
         DeliveryNote = "Lieferschein",
+        SupportingDocuments = "Anlagen",
         PrecedingInvoice = "Zu Rechnung",
         SupplierNumber = "Lieferantennummer",
         NumberAndDate = "{0} vom {1}",
@@ -90,6 +91,7 @@ internal sealed record Labels
         Contract = "Contrat",
         Project = "Projet",
         DeliveryNote = "Bon de livraison",
+        SupportingDocuments = "Pièces jointes",
         PrecedingInvoice = "Facture d’origine",
         SupplierNumber = "Numéro fournisseur",
         NumberAndDate = "{0} du {1}",
@@ -148,6 +150,7 @@ internal sealed record Labels
         Contract = "Contract",
         Project = "Project",
         DeliveryNote = "Delivery note",
+        SupportingDocuments = "Attachments",
         PrecedingInvoice = "Original invoice",
         SupplierNumber = "Supplier number",
         NumberAndDate = "{0} of {1}",
@@ -206,6 +209,7 @@ internal sealed record Labels
     public required string Contract { get; init; }
     public required string Project { get; init; }
     public required string DeliveryNote { get; init; }
+    public required string SupportingDocuments { get; init; }
     public required string PrecedingInvoice { get; init; }
     public required string SupplierNumber { get; init; }
     public required string NumberAndDate { get; init; }

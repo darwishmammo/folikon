@@ -90,7 +90,7 @@ public class ExampleTests
             invoice with { Kind = InvoiceKind.CreditNote, Prepaid = 0, PrecedingInvoices = [new("1")], Payment = new() { Terms = "Wir überweisen den Betrag." } },
             // Without the number of the company, the invoice would break a rule.
             invoice with { Buyer = invoice.Buyer with { CompanyId = new("FN 445566x") }, Lines = [new("Beratung", 1, Unit.Hour, 90, Vat.ReverseCharge)], Prepaid = 0 },
-            invoice with { Notes = [new("Danke")] }, invoice with { DeliveryPlace = new(invoice.Buyer.Address) },
+            invoice with { Notes = [new("Danke")] }, invoice with { DeliveryPlace = new(invoice.Buyer.Address) }, invoice with { SupportingDocuments = [new("a.pdf", [1])] },
             invoice with { Discounts = [Adjustment.Fixed(10, "Treue", Vat.Standard(0.19m))] }, invoice with { Lines = [line with { PriceQuantity = 100 }] }, invoice with { Lines = [line with { Gtin = "4012345001235" }] },
             invoice with { Lines = [line with { Unit = Unit.Metre }] }, invoice with { References = new() { Contract = "V-1" } }, invoice with { Seller = invoice.Seller with { TaxNumber = "22/815/08154" } },
             invoice with { Buyer = invoice.Buyer with { ContactName = "Kim" } }, Folikon.Samples.EInvoiceSamples.Everything(),

@@ -265,6 +265,18 @@ public class DesignTests
         Assert.True(text.IndexOf("22/815/08154", StringComparison.Ordinal) > text.LastIndexOf("SEK", StringComparison.Ordinal));
     }
 
+    [Theory, InlineData("de-DE", "Anlagen"), InlineData("fr-FR", "Pièces jointes"), InlineData("en-GB", "Attachments")]
+    public void Supporting_documents_are_named(string culture, string label)
+    {
+        var invoice = EInvoiceSamples.German() with { Culture = culture, SupportingDocuments = [new("a.pdf", [1], "Stunden im Dezember"), new("b.png", [1])] };
+        var lines = Text(invoice).Split('\n');
+        Assert.Equal([label, "a.pdf: Stunden im Dezember", "b.png"], lines.Select(l => l.TrimEnd()).SkipWhile(l => l != label).Take(3));
+        // What is said about the sender follows once, as after notes.
+        using var pdf = new PdfInspector(invoice.ToPdf(Fixed).ToArray());
+        Assert.Equal(2, ReadAloud(pdf).Split("AmtsgerichtKöln").Length);
+        Assert.Contains("b.pngGeschäftsführung", ReadAloud(pdf));
+    }
+
     /// <summary>A last page with nothing but the small line about the sender would look like a mistake.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public void The_sender_is_never_alone_on_the_last_page(bool hasNotes)

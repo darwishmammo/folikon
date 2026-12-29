@@ -28,6 +28,7 @@ internal static class PageCheck
         ["AllowanceTotalAmount"] = "the sum of discounts that are on the page",
         ["ChargeTotalAmount"] = "the sum of charges that are on the page",
         ["TaxTotalAmount"] = "the sum of the VAT that is on the page for each rate",
+        ["AttachmentBinaryObject"] = "the file itself, which is attached to the PDF as well",
     };
 
     /// <summary>The values in the data that cannot be found on the pages.</summary>

@@ -22,6 +22,25 @@ public class AttachTests
         Assert.Equal(("INVOICE", "factur-x.xml", "1.0", "EN 16931"), Metadata(pdf));
     }
 
+    /// <summary>They are in the data already, but people cannot open them there.</summary>
+    [Fact]
+    public void Supporting_documents_are_attached_as_well()
+    {
+        var invoice = EInvoiceSamples.German() with { SupportingDocuments = [new("Stunden März.pdf", [1, 2, 3], "Stundenzettel"), new("b.PNG", [4])] };
+        using var pdf = Create(doc => doc.AttachInvoice(invoice));
+        // PDF wants them in alphabetical order. Programs find the invoice by its name.
+        var files = pdf.Get<ArrayToken>(pdf.Catalog, "AF").Data;
+        Assert.Equal(
+        [
+            ("b.PNG", "image/png", "Supplement", "b.PNG"),
+            ("factur-x.xml", "text/xml", "Alternative", "Factur-X invoice data"),
+            ("Stunden März.pdf", "application/pdf", "Supplement", "Stundenzettel"),
+        ], files.Select(f => (Text(f, "UF"), pdf.Name(f, "EF/F/Subtype"), pdf.Name(f, "AFRelationship"), Text(f, "Desc"))));
+        Assert.Equal([1, 2, 3], PdfInspector.Content(pdf.Get<StreamToken>(files[2], "EF/F")));
+
+        string Text(IToken file, string name) => pdf.Get(file, name) switch { HexToken hex => hex.Data, StringToken text => text.Data, var other => other.ToString()! };
+    }
+
     /// <summary>No validator notices a wrong value here: neither veraPDF nor Mustang. For German invoices, it is wrong in law.</summary>
     [Fact]
     public void The_relationship_is_always_the_intended_one()

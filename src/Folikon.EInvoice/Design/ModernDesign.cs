@@ -264,7 +264,7 @@ internal sealed partial class ModernDesign
             k.Space(Spacing);
             k.Paragraph(SignOf(reason) is { } sign ? $"{sign}{NoBreakSpace}{reason}" : reason);
         }
-        if (!Notes.Any()) AddSender(k, Spacing);
+        if (!Notes.Any() && _invoice.SupportingDocuments.Count == 0) AddSender(k, Spacing);
     });
 
     /// <summary>What connects a line with the reason why it has no VAT. With only one reason, nothing is needed.</summary>
@@ -355,6 +355,15 @@ internal sealed partial class ModernDesign
         {
             doc.Space(Spacing);
             last = doc.Paragraph(note.Text);
+        }
+        if (_invoice.SupportingDocuments.Count > 0)
+        {
+            doc.Space(Spacing);
+            last = doc.Paragraph(p =>
+            {
+                p.Text(_labels.SupportingDocuments).Bold();
+                foreach (var document in _invoice.SupportingDocuments) p.Text($"\n{document.FileName}{(document.Description is { } text ? ": " + text : "")}");
+            });
         }
         if (last is null) return;
         last.SpaceAfter(Spacing).KeepWithNext();

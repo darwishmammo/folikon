@@ -55,4 +55,23 @@ public class EInvoiceConformanceTests
         Assert.All(results.SelectMany(r => r.Warnings), w => Assert.Contains("PEPPOL-EN16931-R008", w));
         Assert.All(await vera, r => Assert.True(r.Compliant, $"{r.File} fails {r.Flavour}:\n{r.Details}"));
     }
+
+    /// <summary>
+    /// Two rules of the European standard report several documents as a mistake of one, which its authors know:
+    /// https://github.com/ConnectingEurope/eInvoicing-EN16931/issues/508. Mustang only warns about it.
+    /// </summary>
+    [Fact]
+    public async Task Supporting_documents_pass_Mustang()
+    {
+        var folder = TestDirectory.Create();
+        var sheet = Pdf.Create(doc => doc.Title("Stundenzettel").Culture("de-DE").Paragraph("4,5 Stunden")).ToArray();
+        (EInvoiceSamples.German() with { SupportingDocuments = [new("Stundenzettel März.pdf", sheet, "Montage"), new("Foto.png", File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "sample-logo.png")))] }).SavePdf(Path.Combine(folder, "documents.pdf"));
+
+        var (mustang, vera) = (Mustang.ValidateAsync(folder, Cancellation), VeraPdf.ValidateAsync(Directory.GetFiles(folder), Cancellation));
+
+        var result = Assert.Single(await mustang);
+        Assert.True(result.IsValid && result.Errors.Count == 0, string.Join("\n", result.Errors));
+        Assert.All(result.Warnings, w => Assert.Matches("CII-SR-47[56]", w));
+        Assert.All(await vera, r => Assert.True(r.Compliant, $"{r.File} fails {r.Flavour}:\n{r.Details}"));
+    }
 }

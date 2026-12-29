@@ -10,6 +10,7 @@ public static class InvoiceDocumentExtensions
     /// <summary>
     /// Attaches the data of an invoice, so that the document becomes a Factur-X / ZUGFeRD invoice. Folikon cannot check what
     /// your layout shows. By law, it has to show the same as the data; <see cref="Invoice.GetTotals"/> gives you the amounts.
+    /// The supporting documents of the invoice are attached as well.
     /// </summary>
     /// <param name="doc">The document.</param>
     /// <param name="invoice">The invoice.</param>
@@ -23,7 +24,11 @@ public static class InvoiceDocumentExtensions
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(invoice);
         foreach (var warning in invoice.Verify()) doc.Warn(warning.Code, warning.Message);
-        return Attach(doc, CiiWriter.Write(invoice), InvoiceProfile.En16931, relationship, invoice.Seller.Address.Country);
+        Attach(doc, CiiWriter.Write(invoice), InvoiceProfile.En16931, relationship, invoice.Seller.Address.Country);
+        // Software takes them from the data, which German rules demand. People can only open them here.
+        foreach (var document in invoice.SupportingDocuments)
+            doc.Attach(new Attachment(document.FileName, document.Content, document.MediaType, document.Description ?? document.FileName) { Relationship = AttachmentRelationship.Supplement });
+        return doc;
     }
 
     /// <summary>

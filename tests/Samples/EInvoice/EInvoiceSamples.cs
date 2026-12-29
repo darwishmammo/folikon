@@ -168,6 +168,7 @@ internal static class EInvoiceSamples
         References = new() { Buyer = "KST-4400", Order = "PO-31415", SalesOrder = "AB-27182", Contract = "RV-16180", Project = "Neubau West", DeliveryNote = "LS-14142" },
         PrecedingInvoices = [new("2026-871", new(2026, 10, 5)), new("2026-902")],
         Notes = [new("Bitte beachten Sie unsere neue Anschrift."), new("Es bestehen Rabattvereinbarungen.", "AAK")],
+        SupportingDocuments = [new("Stundennachweis.csv", "Datum;Stunden\n18.11.2026;1,75\n"u8.ToArray(), "Stunden im November")],
         Lines =
         [
             new("Unterlegscheibe M8", 1250, Unit.Piece, 2.9875m, Full)

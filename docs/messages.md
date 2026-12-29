@@ -2,15 +2,16 @@
 
 Every warning and every problem of an invoice has a code that stays the same. Programs can check for it; the text can get
 clearer with a new version. Codes that begin with `BR-` are not listed here: they are the
-[rules of EN 16931](https://docs.peppol.eu/poacc/billing/3.0/rules/ubl-tc434/), and those with `BR-FR-` are French ones.
+[rules of EN 16931](https://docs.peppol.eu/poacc/billing/3.0/rules/ubl-tc434/), those with `BR-FR-` are French, and those with
+`BR-DE-` are German. `PEPPOL-` stands for rules that XRechnung takes from Peppol.
 
 Errors without a code are exceptions. Their message always says what is wrong, where, and how to fix it.
 
 **While a document is created** you find warnings in `document.Warnings`:
 [FOL001](#fol001) · [FOL002](#fol002) · [FOL010](#fol010) · [FOL011](#fol011) · [FOL012](#fol012)
 
-**Problems of an invoice** are in `invoice.Check()` and in `InvoiceException.Problems`. Errors stop the invoice; warnings are also in
-`document.Warnings`.
+**Problems of an invoice** are in `invoice.Check()` or `invoice.CheckXRechnung()`, and in `InvoiceException.Problems`. Errors stop
+the invoice; warnings are also in `document.Warnings`.
 
 ## FOL001
 
@@ -147,3 +148,13 @@ gets all of the money.
 
 **An invoice between French companies has supporting documents.** The French rules allow only fixed words as their description, and
 Folikon does not know them yet. Leave `SupportingDocuments` empty, and send the documents separately.
+
+## FOL124
+
+**`Invoice.France` is set, but the invoice is written as XRechnung.** That is a German format, which cannot hold these details. Use a
+copy without them: `(invoice with { France = null }).SaveXRechnung(path)`.
+
+## FOL125
+
+**An XRechnung names several earlier invoices.** The form of XRechnung that Folikon writes (CII) has room for only one. Leave the most
+important one in `PrecedingInvoices`, and name the others in `Notes`.

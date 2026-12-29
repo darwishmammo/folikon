@@ -40,7 +40,8 @@ internal sealed class InvoiceChecks
         checks.CheckPayment();
         checks.CheckAmounts();
         checks.LookForWarnings();
-        foreach (var problem in FrenchChecks.Run(invoice, checks._totals)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
+        // What France asks for does not matter for an XRechnung, and would only confuse.
+        foreach (var problem in format == InvoiceFormat.XRechnung ? XRechnungChecks.Run(invoice, checks._totals) : FrenchChecks.Run(invoice, checks._totals)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
         return [.. checks._errors, .. checks._warnings];
     }
 

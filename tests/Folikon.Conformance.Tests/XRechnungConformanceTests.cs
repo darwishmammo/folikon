@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Folikon.EInvoice;
+using Folikon.EInvoice.Xml;
 using Folikon.Samples;
 
 namespace Folikon.Conformance.Tests;
@@ -61,6 +62,22 @@ public class XRechnungConformanceTests
         Assert.Equal(samples.Count, results.Count);
         var problems = results.Where(r => !r.IsAccepted || r.Codes.Except(KnownRemarks).Any()).Select(r => $"{r.File}: {string.Join("\n  ", r.Messages)}");
         Assert.True(!problems.Any(), string.Join("\n", problems));
+    }
+
+    /// <summary>This proves that our codes are the official ones, and that each mistake really is one.</summary>
+    [Fact]
+    public async Task The_validator_sees_the_same_mistakes()
+    {
+        var folder = TestDirectory.Create();
+        var cases = BrokenInvoices.XRechnung.Where(b => b.Official is not null).Index().ToDictionary(c => $"{c.Index}.xml", c => c.Item);
+        foreach (var (name, broken) in cases) File.WriteAllBytes(Path.Combine(folder, name), CiiWriter.Write(broken.Invoice, InvoiceFormat.XRechnung));
+
+        var results = (await Kosit.ValidateAsync(folder, Cancellation)).ToDictionary(r => r.File);
+
+        // Errors in the schema have codes that start with "cvc".
+        var wrong = cases.Where(c => results[c.Key] is var r && (r.IsAccepted || !r.Codes.Any(code => c.Value.Official == BrokenInvoice.Schema ? code.StartsWith("cvc", StringComparison.Ordinal) : code == c.Value.Official)))
+            .Select(c => $"{c.Value.Code} {c.Value.Name}: the validator reports {string.Join("\n    ", results[c.Key].Messages)}");
+        Assert.True(!wrong.Any(), string.Join("\n", wrong));
     }
 
     /// <summary>These two count the documents of an invoice wrongly: https://github.com/ConnectingEurope/eInvoicing-EN16931/issues/508. The validator only mentions them.</summary>

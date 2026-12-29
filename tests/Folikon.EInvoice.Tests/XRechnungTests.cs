@@ -10,6 +10,32 @@ public class XRechnungTests
 
     private static readonly Invoice Good = EInvoiceSamples.Authority();
 
+    public static IEnumerable<TheoryDataRow<int>> Mistakes => BrokenInvoices.XRechnung.Select((b, i) => new TheoryDataRow<int>(i) { TestDisplayName = $"XRechnung: {b.Code} {b.Name}".Trim() });
+
+    [Theory, MemberData(nameof(Mistakes))]
+    public void Each_mistake_is_reported_with_its_rule(int index)
+    {
+        var (code, hint, invoice, _, _) = BrokenInvoices.XRechnung[index];
+        var error = Assert.Single(invoice.CheckXRechnung(), p => !p.IsWarning);
+        Assert.Equal(code, error.Code);
+        Assert.Contains(hint, error.Message);
+        Assert.Equal([error], Assert.Throws<InvoiceException>(() => invoice.ToXRechnung()).Problems);
+        // Only an XRechnung needs it. French details need more, but that is another matter.
+        if (invoice.France is null) Assert.DoesNotContain(invoice.Check(), p => !p.IsWarning);
+    }
+
+    [Fact]
+    public void A_good_one_has_no_problems() => Assert.Empty(Good.CheckXRechnung());
+
+    /// <summary>The official rules then only say that there is no contact.</summary>
+    [Fact]
+    public void Everything_that_is_missing_is_named_at_once()
+    {
+        var invoice = EInvoiceSamples.German() with { Seller = EInvoiceSamples.German().Seller with { Phone = null, Email = null }, References = new() };
+        Assert.Equal(["BR-DE-15", "BR-DE-5", "BR-DE-6", "BR-DE-7", "PEPPOL-EN16931-R010", "PEPPOL-EN16931-R020"], invoice.CheckXRechnung().Select(p => p.Code).Order(StringComparer.Ordinal));
+        Assert.Empty(invoice.Check());
+    }
+
     [Fact]
     public void The_file_says_what_it_is()
     {
@@ -57,7 +83,7 @@ public class XRechnungTests
     {
         Invoice[] all =
         [
-            Good with { Prepaid = Good.GetTotals().Gross },
+            Good with { Prepaid = Good.GetTotals().Gross, Payment = Good.Payment! with { EarlyPayments = [new(Good.Date.AddDays(-5), 0.02m)] } },
             // The terms replace the discounts, so that these are not even allowed together.
             Good with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new("2026-100")], Payment = new() { Terms = "Wir überweisen den Betrag.", Iban = Good.Payment!.Iban } },
         ];

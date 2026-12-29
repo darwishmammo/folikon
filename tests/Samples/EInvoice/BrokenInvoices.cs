@@ -24,6 +24,48 @@ internal static class BrokenInvoices
     /// <summary>Mistakes against the rules for invoices between French companies.</summary>
     public static IReadOnlyList<BrokenInvoice> French { get; } = CreateFrench();
 
+    /// <summary>Mistakes in an XRechnung. As a ZUGFeRD invoice, each of them is right.</summary>
+    public static IReadOnlyList<BrokenInvoice> XRechnung { get; } = CreateXRechnung();
+
+    private static List<BrokenInvoice> CreateXRechnung()
+    {
+        var good = EInvoiceSamples.Authority();
+        var (seller, buyer, line, payment) = (good.Seller, good.Buyer, good.Lines[0], good.Payment!);
+        var place = new Address("Bauhof 1", "12345", "Beispielhausen", "DE");
+        var list = new List<BrokenInvoice>();
+
+        void Add(string code, string hint, Invoice invoice, string name = "", string? official = "same") => list.Add(new(code, hint, invoice, name, official == "same" ? code : official));
+        Invoice Line(InvoiceLine changed) => good with { Lines = [changed] };
+
+        Add("BR-DE-5", "Seller.ContactName", good with { Seller = seller with { ContactName = null } });
+        Add("BR-DE-6", "Seller.Phone", good with { Seller = seller with { Phone = null } });
+        Add("BR-DE-7", "Seller.Email", good with { Seller = seller with { Email = null } });
+        Add("BR-DE-3", "Seller.Address.City", good with { Seller = seller with { Address = seller.Address with { City = "" } } });
+        Add("BR-DE-4", "Seller.Address.PostalCode", good with { Seller = seller with { Address = seller.Address with { PostalCode = " " } } });
+        Add("BR-DE-8", "Buyer.Address.City", good with { Buyer = buyer with { Address = buyer.Address with { City = "" } } });
+        Add("BR-DE-9", "Buyer.Address.PostalCode", good with { Buyer = buyer with { Address = buyer.Address with { PostalCode = "" } } });
+        Add("BR-DE-10", "DeliveryPlace.Address.City", good with { DeliveryPlace = new(place with { City = "" }) });
+        Add("BR-DE-11", "DeliveryPlace.Address.PostalCode", good with { DeliveryPlace = new(place with { PostalCode = "" }) });
+        Add("BR-DE-15", "References.Buyer", good with { References = new() });
+        Add("PEPPOL-EN16931-R020", "Seller.ElectronicAddress", good with { Seller = seller with { ElectronicAddress = null } });
+        Add("PEPPOL-EN16931-R010", "Buyer.ElectronicAddress", good with { Buyer = buyer with { ElectronicAddress = null } });
+        Add("BR-DE-18", "Payment.Terms", good with { Payment = new() { Terms = "#12 beachten", Iban = payment.Iban } }, "other line");
+        Add("BR-DE-18", "Payment.Terms", good with { Payment = new() { Terms = "Sofort.\n#SKONTO#TAGE=7#PROZENT=3#", Iban = payment.Iban } }, "without decimals");
+        // The specification forbids the sign in all other texts, but the validator does not look for it there.
+        Add("BR-DE-18", "Payment.Terms", good with { Payment = new() { Terms = "Zu Bestellung #12", Iban = payment.Iban } }, "inside a line", official: null);
+        Add("BR-DE-18", "Payment.EarlyPayments[0]", good with { Payment = payment with { EarlyPayments = [new(good.Date.AddDays(-1), 0.02m)] } }, "past");
+        // Rounding would make it another discount, which nobody would notice.
+        Add("BR-DE-18", "Payment.EarlyPayments[0]", good with { Payment = payment with { EarlyPayments = [new(good.Date.AddDays(7), 0.01255m)] } }, "decimals", official: null);
+        var december = new Period(new(2026, 12, 1), new(2026, 12, 31));
+        Add("PEPPOL-EN16931-R110", "Lines[0].Period", Line(line with { Period = new(new(2026, 11, 30), new(2026, 12, 4)) }) with { Period = december });
+        Add("PEPPOL-EN16931-R111", "Lines[0].Period", Line(line with { Period = new(new(2026, 12, 4), new(2027, 1, 1)) }) with { Period = december });
+        Add("PEPPOL-EN16931-R040", "Lines[0].Discounts[0]", Line(line with { Quantity = 1, UnitPrice = 333, Discounts = [Adjustment.Percent(0.1m, "Rabatt")] }) with { Currency = "JPY" }, "line");
+        Add("PEPPOL-EN16931-R040", "Charges[0]", Line(line with { Quantity = 1, UnitPrice = 333 }) with { Currency = "JPY", Charges = [Adjustment.Percent(0.1m, "Versand")] }, "invoice");
+        Add("FOL124", "France", good with { France = new() { Sale = FrenchSale.Goods, LatePaymentPenalties = "Pénalités de retard : 10 %." } }, official: null);
+        Add("FOL125", "PrecedingInvoices", good with { PrecedingInvoices = [new("1"), new("2")] }, official: BrokenInvoice.Schema);
+        return list;
+    }
+
     private static List<BrokenInvoice> Create()
     {
         var good = EInvoiceSamples.German();

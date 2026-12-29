@@ -88,6 +88,25 @@ internal static class RandomInvoice
         };
     }
 
+    /// <summary>To a German authority. What every XRechnung needs is there, and everything else is as wild as usual.</summary>
+    public static Invoice CreateXRechnung(int seed)
+    {
+        var random = new Random(~seed);
+        var invoice = Create(seed);
+        var address = invoice.Buyer.Address;
+        SupportingDocument[] documents = [new("Stunden.csv", "Tag;Stunden\n1;8\n"u8.ToArray(), "Größe & Dauer"), new("«Foto» & Plan.PDF", [1, 2, 3])];
+        return invoice with
+        {
+            // Rounded to whole yen, percentages are too far off for the official rules.
+            Currency = invoice.Currency == "JPY" ? "EUR" : invoice.Currency,
+            Seller = invoice.Seller with { ContactName = invoice.Seller.ContactName ?? "Buchhaltung", Phone = invoice.Seller.Phone ?? "0221 555", Email = invoice.Seller.Email ?? "a@b.example", ElectronicAddress = ElectronicAddress.Email("a@b.example") },
+            Buyer = invoice.Buyer with { ElectronicAddress = ElectronicAddress.LeitwegId("991-01484-64"), Address = address.PostalCode.Length > 0 ? address : address with { PostalCode = "1010" } },
+            References = invoice.References with { Buyer = invoice.References.Buyer ?? "991-01484-64" },
+            Payment = invoice.Payment! with { EarlyPayments = [.. invoice.Payment.EarlyPayments.Select(e => e with { Until = invoice.Date.AddDays(random.Next(31)), Discount = random.Next(1, 1000) / 10_000m })] },
+            SupportingDocuments = documents[..random.Next(3)],
+        };
+    }
+
     /// <summary>Between French companies: invoices, credit notes, and invoices that are already paid.</summary>
     public static Invoice CreateFrench(int seed)
     {

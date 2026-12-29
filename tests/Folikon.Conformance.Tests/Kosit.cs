@@ -18,6 +18,12 @@ internal static class Kosit
         Rules = "https://github.com/itplr-kosit/validator-configuration-xrechnung/releases/download/v2026-08-31/xrechnung-3.0.2-validator-configuration-2026-08-31.zip",
         RulesSha256 = "2530cd107c414511c5d0462ec10f886910395abfca820db82e83d70bf01221a8";
 
+    /// <summary>
+    /// These two rules count the documents of an invoice wrongly, and the validator only mentions them:
+    /// https://github.com/ConnectingEurope/eInvoicing-EN16931/issues/508.
+    /// </summary>
+    public static readonly string[] KnownRemarks = ["CII-SR-475", "CII-SR-476"];
+
     private static readonly XNamespace Report = "http://www.xoev.de/de/validator/varl/1";
 
     private static readonly Lazy<Task<string[]>> Files = new(() => Task.WhenAll(JavaTool.DownloadAsync(Program, ProgramSha256), JavaTool.DownloadAsync(Rules, RulesSha256)));

@@ -60,7 +60,7 @@ public class XRechnungConformanceTests
         var results = await Kosit.ValidateAsync(folder, Cancellation);
 
         Assert.Equal(samples.Count, results.Count);
-        var problems = results.Where(r => !r.IsAccepted || r.Codes.Except(KnownRemarks).Any()).Select(r => $"{r.File}: {string.Join("\n  ", r.Messages)}");
+        var problems = results.Where(r => !r.IsAccepted || r.Codes.Except(Kosit.KnownRemarks).Any()).Select(r => $"{r.File}: {string.Join("\n  ", r.Messages)}");
         Assert.True(!problems.Any(), string.Join("\n", problems));
     }
 
@@ -79,7 +79,4 @@ public class XRechnungConformanceTests
             .Select(c => $"{c.Value.Code} {c.Value.Name}: the validator reports {string.Join("\n    ", results[c.Key].Messages)}");
         Assert.True(!wrong.Any(), string.Join("\n", wrong));
     }
-
-    /// <summary>These two count the documents of an invoice wrongly: https://github.com/ConnectingEurope/eInvoicing-EN16931/issues/508. The validator only mentions them.</summary>
-    private static readonly string[] KnownRemarks = ["CII-SR-475", "CII-SR-476"];
 }

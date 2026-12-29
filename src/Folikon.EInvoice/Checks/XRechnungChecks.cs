@@ -1,18 +1,23 @@
+using System.Text.RegularExpressions;
+
 namespace Folikon.EInvoice.Checks;
 
 /// <summary>
 /// Finds what an XRechnung needs in addition to the European standard. The codes are those of XRechnung 3.0.2 (BR-DE) and of
 /// Peppol, from which XRechnung takes some rules.
 /// </summary>
-internal static class XRechnungChecks
+internal static partial class XRechnungChecks
 {
     /// <summary>How much an amount can differ from its percentage because of rounding.</summary>
     private const decimal Tolerance = 0.02m;
 
+    /// <summary>The federal portal for invoices takes files of up to 15 MB, with everything in them.</summary>
+    private const long LargestFile = 15_000_000;
+
     /// <param name="invoice">The invoice.</param>
     /// <param name="totals">Its amounts, or null if they cannot be calculated.</param>
     public static IEnumerable<InvoiceProblem> Run(Invoice invoice, InvoiceTotals? totals) =>
-        [.. FindMissing(invoice), .. CheckTerms(invoice, isPaid: totals?.Due <= 0), .. CheckPeriods(invoice), .. totals is null ? [] : CheckPercentages(invoice, totals), .. CheckLimits(invoice)];
+        [.. FindMissing(invoice), .. CheckTerms(invoice, isPaid: totals?.Due <= 0), .. CheckPeriods(invoice), .. totals is null ? [] : CheckPercentages(invoice, totals), .. CheckLimits(invoice), .. LookForWarnings(invoice, totals)];
 
     private static IEnumerable<InvoiceProblem> FindMissing(Invoice invoice)
     {
@@ -86,4 +91,30 @@ internal static class XRechnungChecks
         if (invoice.PrecedingInvoices.Count > 1)
             yield return new("FOL125", "An XRechnung in the form that Folikon writes can name only one earlier invoice. Leave the most important one in PrecedingInvoices, and name the others in Notes.");
     }
+
+    private static IEnumerable<InvoiceProblem> LookForWarnings(Invoice invoice, InvoiceTotals? totals)
+    {
+        if (invoice.Seller.Phone is { } phone && phone.Count(char.IsAsciiDigit) < 3) yield return Warning("BR-DE-27", $"Seller.Phone is '{phone}', which has fewer than three digits, so it cannot be a phone number.");
+        if (invoice.Seller.Email is { } email && !MailAddress().IsMatch(email)) yield return Warning("BR-DE-28", $"Seller.Email is '{email}', which does not look like an e-mail address.");
+
+        const string mistake = "but its last two digits do not fit, so it probably has a typing mistake, and the invoice would not reach the authority. Compare it with the number that you were given.";
+        if (invoice.References.Buyer is { } reference && LeitwegId.LooksLikeOne(reference) && !LeitwegId.IsValid(reference))
+            yield return Warning("FOL126", $"References.Buyer is '{reference}'. It looks like a Leitweg-ID, {mistake}");
+        if (invoice.Buyer.ElectronicAddress is { Scheme: ElectronicAddress.LeitwegScheme, Value: { Length: > 0 } address } && !LeitwegId.IsValid(address))
+            yield return Warning("FOL126", $"Buyer.ElectronicAddress is '{address}'. It is given as a Leitweg-ID, {mistake}");
+
+        if (invoice.Kind == InvoiceKind.Invoice && totals?.Due > 0 && invoice.Payment is not { Iban: not null } and not { Terms: not null })
+            yield return Warning("FOL127", "The invoice does not say to which account the buyer should pay. Set Payment.Iban, or describe the way of paying in Payment.Terms.");
+
+        // Four characters of the file stand for three bytes of a document. All the rest is small.
+        var size = invoice.SupportingDocuments.Sum(d => (d.Content.LongLength + 2) / 3 * 4);
+        if (size > LargestFile)
+            yield return Warning("FOL128", $"The supporting documents make the file about {size / 1_000_000} MB large, but the invoice portal of the German federation takes only 15 MB. Make them smaller, for example by scanning in black and white, or ask the authority how to send them.");
+
+        static InvoiceProblem Warning(string code, string message) => new(code, message, isWarning: true);
+    }
+
+    /// <summary>The pattern of the official rule. It is not a complete check.</summary>
+    [GeneratedRegex(@"^[^@\s]+@([^@.\s]+\.)+[^@.\s]+\z", RegexOptions.CultureInvariant)]
+    private static partial Regex MailAddress();
 }

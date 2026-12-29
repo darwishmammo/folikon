@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Folikon.EInvoice.Checks;
 using Folikon.Samples;
 
 namespace Folikon.EInvoice.Tests;
@@ -34,6 +35,42 @@ public class XRechnungTests
         var invoice = EInvoiceSamples.German() with { Seller = EInvoiceSamples.German().Seller with { Phone = null, Email = null }, References = new() };
         Assert.Equal(["BR-DE-15", "BR-DE-5", "BR-DE-6", "BR-DE-7", "PEPPOL-EN16931-R010", "PEPPOL-EN16931-R020"], invoice.CheckXRechnung().Select(p => p.Code).Order(StringComparer.Ordinal));
         Assert.Empty(invoice.Check());
+    }
+
+    /// <summary>The first is the example of the specification, the others are from real life and from the official test files.</summary>
+    [Theory, InlineData("04011000-1234512345-06"), InlineData("991-01484-64"), InlineData("90000000-03083-72"), InlineData("04011000-abc1-68")]
+    public void Right_check_digits(string id) => Assert.True(LeitwegId.IsValid(id));
+
+    [Theory, InlineData("04011000-1234512345-07"), InlineData("04011000-1234512354-06"), InlineData("0401100-1234512345-06"), InlineData("04011000"), InlineData("04011000-1234512345-06\n"), InlineData("")]
+    public void Wrong_ones(string id) => Assert.False(LeitwegId.IsValid(id));
+
+    /// <summary>Companies and authorities can use numbers of their own.</summary>
+    [Theory, InlineData("2026-117-12"), InlineData("KST 4400"), InlineData("K-10482"), InlineData("4500012345"), InlineData("04011000-abc1-68")]
+    public void Other_references_are_left_alone(string reference) => Assert.Empty((Good with { References = new() { Buyer = reference } }).CheckXRechnung());
+
+    [Fact]
+    public void Things_to_look_at_do_not_stop_the_invoice()
+    {
+        AssertWarning("BR-DE-27", "Seller.Phone", Good with { Seller = Good.Seller with { Phone = "siehe Website" } });
+        AssertWarning("BR-DE-28", "Seller.Email", Good with { Seller = Good.Seller with { Email = "rechnung@muster" } });
+        AssertWarning("FOL126", "References.Buyer", Good with { References = new() { Buyer = "04011000-1234512345-60" } });
+        AssertWarning("FOL126", "Buyer.ElectronicAddress", Good with { Buyer = Good.Buyer with { ElectronicAddress = ElectronicAddress.LeitwegId("04011000-1234512345-60") } });
+        AssertWarning("FOL127", "Payment.Iban", Good with { Payment = new() { DueDate = new(2027, 1, 27) } });
+        AssertWarning("FOL128", "15 MB", Good with { SupportingDocuments = [new("a.pdf", new byte[7_000_000]), new("b.pdf", new byte[5_000_000])] });
+
+        // In the file, four characters stand for three bytes.
+        Assert.Empty((Good with { SupportingDocuments = [new("a.pdf", new byte[10_000_000])] }).CheckXRechnung());
+        // Nothing has to be paid, so nobody needs an account.
+        Assert.Empty((Good with { Prepaid = Good.GetTotals().Gross, Payment = null }).CheckXRechnung());
+
+        static void AssertWarning(string code, string hint, Invoice invoice)
+        {
+            var warning = Assert.Single(invoice.CheckXRechnung());
+            Assert.Equal((code, true), (warning.Code, warning.IsWarning));
+            Assert.Contains(hint, warning.Message);
+            Assert.NotEmpty(invoice.ToXRechnung());
+            Assert.Empty(invoice.Check());
+        }
     }
 
     [Fact]

@@ -158,3 +158,19 @@ copy without them: `(invoice with { France = null }).SaveXRechnung(path)`.
 
 **An XRechnung names several earlier invoices.** The form of XRechnung that Folikon writes (CII) has room for only one. Leave the most
 important one in `PrecedingInvoices`, and name the others in `Notes`.
+
+## FOL126
+
+**Warning: a "Leitweg-ID" has wrong check digits.** The last two digits follow from all others, so one of them was probably typed
+wrongly. The authority would not receive the invoice. Compare the number with the one in the order. If the buyer uses numbers of
+another kind that only look similar, you can ignore this.
+
+## FOL127
+
+**Warning: an XRechnung does not say where to pay.** Set `Payment.Iban`, or describe the way of paying in `Payment.Terms`.
+
+## FOL128
+
+**Warning: an XRechnung is larger than 15 MB** because of its supporting documents. The invoice portal of the German federation refuses
+larger files. In the XML, a document needs a third more than its own size. Make the documents smaller, or ask the authority for another
+way.

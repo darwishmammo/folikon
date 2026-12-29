@@ -325,13 +325,7 @@ internal sealed class InvoiceChecks
     private static bool IsIban(string iban)
     {
         if (iban.Length is < 15 or > 34 || !iban.All(char.IsAsciiLetterOrDigit) || !iban[..2].All(char.IsAsciiLetter) || !iban[2..4].All(char.IsAsciiDigit)) return false;
-        var rest = 0;
-        foreach (var c in iban[4..] + iban[..4])
-        {
-            var value = char.IsAsciiDigit(c) ? c - '0' : c - 'A' + 10;
-            rest = (rest * (value > 9 ? 100 : 10) + value) % 97;
-        }
-        return rest == 1;
+        return CheckDigits.Mod97(iban[4..] + iban[..4]) == 1;
     }
 
     private void CheckDates()

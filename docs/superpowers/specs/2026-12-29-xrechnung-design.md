@@ -1,7 +1,7 @@
 # XRechnung: design
 
 Date: 29 December 2026
-Status: waiting for the owner's approval.
+Status: approved by the owner on 29 December 2026.
 
 ## What we are building, and why
 

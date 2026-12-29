@@ -98,6 +98,34 @@ public sealed record Invoice
     }
 
     /// <summary>
+    /// Writes an XRechnung 3.0, the form in which German authorities want their invoices: one XML file without a page, with the
+    /// supporting documents inside.
+    /// </summary>
+    /// <returns>An XML file in UTF-8.</returns>
+    /// <exception cref="InvoiceException">Something is missing or wrong. The message lists all of it.</exception>
+    public byte[] ToXRechnung()
+    {
+        Verify(InvoiceFormat.XRechnung);
+        return CiiWriter.Write(this, InvoiceFormat.XRechnung);
+    }
+
+    /// <summary>Saves an XRechnung 3.0, the form in which German authorities want their invoices. An existing file is replaced, but only if there is no error.</summary>
+    /// <param name="path">The file, such as "invoice.xml".</param>
+    /// <exception cref="InvoiceException">Something is missing or wrong. The message lists all of it.</exception>
+    public void SaveXRechnung(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        File.WriteAllBytes(path, ToXRechnung());
+    }
+
+    /// <summary>
+    /// Looks for everything that is missing or wrong in an XRechnung: what <see cref="Check"/> finds, and what German authorities
+    /// ask for in addition. Writing the XRechnung does this as well, and stops if there are errors.
+    /// </summary>
+    /// <returns>The errors first, and then warnings, which do not stop the invoice.</returns>
+    public IReadOnlyList<InvoiceProblem> CheckXRechnung() => InvoiceChecks.Run(this, InvoiceFormat.XRechnung);
+
+    /// <summary>
     /// Looks for everything that is missing or wrong by the rules of EN 16931. Writing the invoice does this as well, and
     /// stops if there are errors. That an invoice passes does not mean that its taxes are right, or that a font has all of its
     /// characters, which only shows when a document is saved.
@@ -135,9 +163,9 @@ public sealed record Invoice
     public Task SavePdfAsync(Stream stream, InvoiceDesign? design = null, CancellationToken cancellationToken = default) => ToPdf(design).SaveAsync(stream, cancellationToken);
 
     /// <summary>Stops if there are errors, and returns the warnings.</summary>
-    internal IReadOnlyList<InvoiceProblem> Verify()
+    internal IReadOnlyList<InvoiceProblem> Verify(InvoiceFormat format = InvoiceFormat.FacturX)
     {
-        var problems = Check();
+        var problems = InvoiceChecks.Run(this, format);
         return problems.Any(p => !p.IsWarning) ? throw new InvoiceException([.. problems.Where(p => !p.IsWarning)]) : problems;
     }
 }

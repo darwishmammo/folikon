@@ -12,6 +12,9 @@ namespace Folikon.EInvoice;
 /// <param name="PaidOn">When it was paid. In France, this takes the place of the due date (BT-9).</param>
 internal sealed record PaymentDetails(string? Terms, DateOnly? DueDate = null, string? Iban = null, string? Bic = null, string? AccountName = null, string? Reference = null, DateOnly? PaidOn = null)
 {
+    /// <summary>Discounts for paying early, which the terms describe in words. There are none if nothing has to be paid.</summary>
+    public IReadOnlyList<EarlyPayment> EarlyPayments { get; private init; } = [];
+
     public static PaymentDetails Of(Invoice invoice, InvoiceTotals totals)
     {
         var payment = invoice.Payment ?? new Payment();
@@ -19,7 +22,7 @@ internal sealed record PaymentDetails(string? Terms, DateOnly? DueDate = null, s
         if (invoice.Kind == InvoiceKind.CreditNote || totals.Due <= 0)
             return new(payment.Terms, PaidOn: invoice.France is { } france && france.IsPaid(invoice, totals) ? france.PaidOn : null);
         return new(payment.Terms ?? Describe(invoice, payment, totals.Due), payment.DueDate, payment.Iban, payment.Bic, payment.AccountName,
-            payment.Reference ?? (payment.Iban is null ? null : invoice.Number));
+            payment.Reference ?? (payment.Iban is null ? null : invoice.Number)) { EarlyPayments = payment.EarlyPayments };
     }
 
     /// <summary>The due date and the discounts for paying earlier in words, or null if there are none, or no texts in this language.</summary>

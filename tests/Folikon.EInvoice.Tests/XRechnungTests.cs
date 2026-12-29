@@ -1,0 +1,113 @@
+using System.Xml.Linq;
+using Folikon.Samples;
+
+namespace Folikon.EInvoice.Tests;
+
+/// <summary>What is different in an XRechnung. The official rules run in the conformance tests.</summary>
+public class XRechnungTests
+{
+    private static readonly XNamespace Ram = "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100";
+
+    private static readonly Invoice Good = EInvoiceSamples.Authority();
+
+    [Fact]
+    public void The_file_says_what_it_is()
+    {
+        var context = Parse(Good.ToXRechnung()).Root!.Elements().First();
+        Assert.Equal(
+        [
+            ("BusinessProcessSpecifiedDocumentContextParameter", "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"),
+            ("GuidelineSpecifiedDocumentContextParameter", "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0"),
+        ], context.Elements().Select(e => (e.Name.LocalName, e.Element(Ram + "ID")!.Value)));
+    }
+
+    /// <summary>After the days and the percentage, German programs expect the sign # and a line break, also at the end.</summary>
+    [Fact]
+    public void Discounts_for_paying_early_have_lines_for_programs()
+    {
+        var sentence = Terms(Good.ToXml());
+        Assert.Contains("07.01.2027", sentence);
+        Assert.Equal(sentence + "\n#SKONTO#TAGE=10#PROZENT=2.00#\n", Terms(Good.ToXRechnung()));
+
+        var two = Good with { Payment = Good.Payment! with { EarlyPayments = [new(Good.Date, 0.0325m), new(new(2027, 1, 7), 0.02m)] } };
+        Assert.EndsWith(".\n#SKONTO#TAGE=0#PROZENT=3.25#\n#SKONTO#TAGE=10#PROZENT=2.00#\n", Terms(two.ToXRechnung()), StringComparison.Ordinal);
+
+        var none = Good with { Payment = Good.Payment! with { EarlyPayments = [] } };
+        Assert.Equal(Terms(none.ToXml()), Terms(none.ToXRechnung()));
+    }
+
+    /// <summary>For example for a discount on a part of the invoice, which only the buyer's program has to understand.</summary>
+    [Theory]
+    [InlineData("Zahlbar sofort.\r\n#SKONTO#TAGE=7#PROZENT=3.00#BASISBETRAG=100.00#\r\n", "Zahlbar sofort.\n#SKONTO#TAGE=7#PROZENT=3.00#BASISBETRAG=100.00#\n")]
+    [InlineData("#SKONTO#TAGE=7#PROZENT=3.00#\nDanach ohne Abzug.", "#SKONTO#TAGE=7#PROZENT=3.00#\nDanach ohne Abzug.")]
+    [InlineData("Zahlbar sofort.", "Zahlbar sofort.")]
+    public void Own_terms_can_have_such_lines(string terms, string expected) =>
+        Assert.Equal(expected, Terms((Good with { Payment = new() { Terms = terms, Iban = Good.Payment!.Iban } }).ToXRechnung()));
+
+    [Fact]
+    public void It_always_says_how_to_pay()
+    {
+        Assert.Equal(["TypeCode=58", "PayeePartyCreditorFinancialAccount=DE89370400440532013000"], Means(Good));
+        Assert.Equal(["TypeCode=1"], Means(Good with { Payment = new() { Terms = "Auf unser Konto bei der Bank of Example, Nr. 123." } }));
+    }
+
+    /// <summary>Copies of an invoice often still have its details of payment.</summary>
+    [Fact]
+    public void Nobody_is_asked_to_pay_by_mistake()
+    {
+        Invoice[] all =
+        [
+            Good with { Prepaid = Good.GetTotals().Gross },
+            // The terms replace the discounts, so that these are not even allowed together.
+            Good with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new("2026-100")], Payment = new() { Terms = "Wir überweisen den Betrag.", Iban = Good.Payment!.Iban } },
+        ];
+        Assert.All(all, invoice =>
+        {
+            Assert.Equal(["TypeCode=1"], Means(invoice));
+            Assert.DoesNotContain("#SKONTO#", Terms(invoice.ToXRechnung()) ?? "");
+        });
+    }
+
+    [Fact]
+    public void Without_vat_the_sum_has_the_rate_zero()
+    {
+        var invoice = Good with { Seller = Good.Seller with { VatId = null, TaxNumber = "22/815/08154", Number = "L-1" }, Lines = [new("Mitgliedsbeitrag", 1, Unit.Piece, 50, Vat.OutsideScope("Nicht steuerbar"))] };
+        var taxes = Parse(invoice.ToXRechnung()).Descendants(Ram + "ApplicableTradeTax").ToDictionary(e => e.Parent!.Name.LocalName, e => e.Element(Ram + "RateApplicablePercent")?.Value);
+        Assert.Equal(new() { ["SpecifiedLineTradeSettlement"] = null, ["ApplicableHeaderTradeSettlement"] = "0.00" }, taxes);
+        Assert.Empty(Parse(invoice.ToXml()).Descendants(Ram + "RateApplicablePercent"));
+    }
+
+    /// <summary>It has no page, so it needs no texts from Folikon.</summary>
+    [Fact]
+    public void Every_language_is_possible()
+    {
+        var invoice = Good with { Culture = "nl-NL", Payment = Good.Payment! with { EarlyPayments = [] } };
+        Assert.Null(Terms(invoice.ToXRechnung()));
+    }
+
+    [Fact]
+    public void Supporting_documents_are_inside() =>
+        Assert.Equal(["Stundenzettel.csv", "Foto.png"], Parse(Good.ToXRechnung()).Descendants(Ram + "AttachmentBinaryObject").Select(e => e.Attribute("filename")!.Value));
+
+    [Fact]
+    public void Nothing_is_written_if_something_is_missing()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "old");
+            Assert.Equal("BR-02", Assert.Single(Assert.Throws<InvoiceException>(() => (Good with { Number = "" }).SaveXRechnung(path)).Problems).Code);
+            Assert.Equal("old", File.ReadAllText(path));
+            Good.SaveXRechnung(path);
+            Assert.Equal(Good.ToXRechnung(), File.ReadAllBytes(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static XDocument Parse(byte[] xml) => XDocument.Load(new MemoryStream(xml));
+
+    private static string? Terms(byte[] xml) => Parse(xml).Descendants(Ram + "SpecifiedTradePaymentTerms").Elements(Ram + "Description").SingleOrDefault()?.Value;
+
+    private static List<string> Means(Invoice invoice) =>
+        [.. Parse(invoice.ToXRechnung()).Descendants(Ram + "SpecifiedTradeSettlementPaymentMeans").Single().Elements().Select(e => $"{e.Name.LocalName}={e.Value}")];
+}

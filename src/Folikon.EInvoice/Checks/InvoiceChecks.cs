@@ -26,7 +26,7 @@ internal sealed class InvoiceChecks
 
     private InvoiceChecks(Invoice invoice) => _invoice = invoice;
 
-    public static IReadOnlyList<InvoiceProblem> Run(Invoice invoice)
+    public static IReadOnlyList<InvoiceProblem> Run(Invoice invoice, InvoiceFormat format = InvoiceFormat.FacturX)
     {
         var checks = new InvoiceChecks(invoice);
         checks.CheckTexts();

@@ -55,6 +55,38 @@ internal static class EInvoiceSamples
         },
     };
 
+    /// <summary>To a German authority: with everything that an XRechnung needs, one discount for paying early, and two supporting documents.</summary>
+    public static Invoice Authority() => new()
+    {
+        Number = "2026-118",
+        Date = new(2026, 12, 28),
+        Culture = "de-DE",
+        Seller = new()
+        {
+            Name = "Muster Werkzeug GmbH",
+            Address = new("Industriestraße 12", "50667", "Köln", "DE"),
+            VatId = "DE123456789",
+            ContactName = "Anna Muster",
+            Phone = "+49 221 555 010",
+            Email = "rechnung@muster.example",
+            ElectronicAddress = ElectronicAddress.Email("rechnung@muster.example"),
+        },
+        Buyer = new()
+        {
+            Name = "Stadt Beispielhausen",
+            Address = new("Rathausplatz 1", "12345", "Beispielhausen", "DE"),
+            ElectronicAddress = ElectronicAddress.LeitwegId("04011000-1234512345-06"),
+        },
+        References = new() { Buyer = "04011000-1234512345-06" },
+        DeliveryDate = new(2026, 12, 21),
+        Lines = [new("Beratung vor Ort", 12, Unit.Hour, 80.00m, Full), new("Fachbuch „Moderne Werkstätten“", 1, Unit.Piece, 34.90m, Reduced)],
+        Payment = new() { DueDate = new(2027, 1, 27), EarlyPayments = [new(new(2027, 1, 7), 0.02m)], Iban = "DE89 3704 0044 0532 0130 00" },
+        SupportingDocuments = [new("Stundenzettel.csv", "Datum;Stunden\n21.12.2026;12\n"u8.ToArray(), "Stunden im Dezember"), new("Foto.png", OnePixel)],
+    };
+
+    /// <summary>The smallest picture that every program can read.</summary>
+    private static readonly byte[] OnePixel = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+
     /// <summary>Several pages, four rates, a discount and a charge on everything, and a deposit.</summary>
     public static Invoice French(int lines = 300)
     {

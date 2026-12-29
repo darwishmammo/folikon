@@ -43,6 +43,7 @@ sealed record Folikon.EInvoice.ElectronicAddress
     new(string Value, string Scheme)
     static ElectronicAddress Email(string address)
     static ElectronicAddress French(string address)
+    static ElectronicAddress LeitwegId(string id)
     string Scheme { get; init; }
     string Value { get; init; }
     void Deconstruct(out string Value, out string Scheme)
@@ -69,6 +70,7 @@ sealed record Folikon.EInvoice.Invoice
     IReadOnlyList<InvoiceLine> Lines { get; required init; }
     IReadOnlyList<InvoiceNote> Notes { get; init; }
     IReadOnlyList<InvoiceProblem> Check()
+    IReadOnlyList<InvoiceProblem> CheckXRechnung()
     IReadOnlyList<PrecedingInvoice> PrecedingInvoices { get; init; }
     IReadOnlyList<SupportingDocument> SupportingDocuments { get; init; }
     InvoiceKind Kind { get; init; }
@@ -80,6 +82,7 @@ sealed record Folikon.EInvoice.Invoice
     Seller Seller { get; required init; }
     Task SavePdfAsync(Stream stream, InvoiceDesign? design = default, CancellationToken cancellationToken = default)
     Task SavePdfAsync(string path, InvoiceDesign? design = default, CancellationToken cancellationToken = default)
+    byte[] ToXRechnung()
     byte[] ToXml()
     decimal Prepaid { get; init; }
     new()
@@ -88,6 +91,7 @@ sealed record Folikon.EInvoice.Invoice
     string Number { get; required init; }
     void SavePdf(Stream stream, InvoiceDesign? design = default)
     void SavePdf(string path, InvoiceDesign? design = default)
+    void SaveXRechnung(string path)
 sealed record Folikon.EInvoice.InvoiceDesign
     AttachmentRelationship Relationship { get; init; }
     Color Accent { get; init; }

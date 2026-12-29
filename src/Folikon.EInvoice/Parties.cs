@@ -98,7 +98,7 @@ public sealed record CompanyId(string Value, string? Scheme = null)
 /// <param name="Scheme">What kind of address it is, as a code from the list of Electronic Address Schemes.</param>
 public sealed record ElectronicAddress(string Value, string Scheme)
 {
-    internal const string FrenchScheme = "0225";
+    internal const string FrenchScheme = "0225", LeitwegScheme = "0204";
 
     /// <summary>The address.</summary>
     public string Value { get; init => field = Given.Text(value); } = Given.Text(Value);
@@ -109,6 +109,10 @@ public sealed record ElectronicAddress(string Value, string Scheme)
     /// <summary>An e-mail address.</summary>
     /// <param name="address">The address.</param>
     public static ElectronicAddress Email(string address) => new(Given.Text(address, nameof(address)), "EM");
+
+    /// <summary>A "Leitweg-ID", the number under which a German authority receives invoices.</summary>
+    /// <param name="id">The number that the authority gave you, such as "04011000-1234512345-06".</param>
+    public static ElectronicAddress LeitwegId(string id) => new(Given.Text(id, nameof(id)), LeitwegScheme);
 
     /// <summary>An address in the French directory of companies.</summary>
     /// <param name="address">The SIREN, or a longer address that starts with it.</param>

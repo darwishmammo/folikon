@@ -39,4 +39,30 @@ public class XRechnungConformanceTests
         Assert.False(results["schema.xml"].IsAccepted);
         Assert.Contains(":Unknown}", string.Concat(results["schema.xml"].Messages));
     }
+
+    [Fact]
+    public async Task All_samples_are_accepted()
+    {
+        var (folder, good, everything) = (TestDirectory.Create(), EInvoiceSamples.Authority(), EInvoiceSamples.Everything());
+        var samples = new Dictionary<string, Invoice>
+        {
+            ["authority"] = good,
+            ["credit"] = good with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new("2026-100", new(2026, 12, 1))], Payment = new() { Terms = "Wir überweisen den Betrag." } },
+            ["paid"] = good with { Prepaid = good.GetTotals().Gross },
+            ["without-account"] = good with { Payment = new() { DueDate = new(2027, 1, 27) } },
+            ["own-terms"] = good with { Payment = good.Payment! with { EarlyPayments = [], Terms = "Zahlbar sofort.\r\n#SKONTO#TAGE=7#PROZENT=3.00#BASISBETRAG=100.00#\r\n" } },
+            ["outside-vat"] = good with { Seller = good.Seller with { VatId = null, TaxNumber = "22/815/08154", Number = "L-1" }, Lines = [new("Mitgliedsbeitrag", 1, Unit.Piece, 50, Vat.OutsideScope("Nicht steuerbar"))] },
+            ["everything"] = everything with { PrecedingInvoices = [everything.PrecedingInvoices[0]] },
+        };
+        foreach (var (name, invoice) in samples) invoice.SaveXRechnung(Path.Combine(folder, name + ".xml"));
+
+        var results = await Kosit.ValidateAsync(folder, Cancellation);
+
+        Assert.Equal(samples.Count, results.Count);
+        var problems = results.Where(r => !r.IsAccepted || r.Codes.Except(KnownRemarks).Any()).Select(r => $"{r.File}: {string.Join("\n  ", r.Messages)}");
+        Assert.True(!problems.Any(), string.Join("\n", problems));
+    }
+
+    /// <summary>These two count the documents of an invoice wrongly: https://github.com/ConnectingEurope/eInvoicing-EN16931/issues/508. The validator only mentions them.</summary>
+    private static readonly string[] KnownRemarks = ["CII-SR-475", "CII-SR-476"];
 }

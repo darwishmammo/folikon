@@ -12,10 +12,12 @@ about a Leitweg-ID with a typing mistake, for example. The tests use the same va
 **Supporting documents.** `Invoice.SupportingDocuments` takes timesheets and other proof as PDF, picture or table. They are in the
 data of an XRechnung and of a ZUGFeRD invoice, and also attached to the PDF, where people can open them.
 
-**Correction.** A credit note or a paid invoice can be a copy that still has `Payment.EarlyPayments`. This was an error, although
-nobody needs the discounts then, and the messages did not say how to solve it.
+Existing invoices stay the same.
 
-Everything else about existing invoices stays the same.
+## 1.0.0 (not published yet)
+
+**Correction.** A credit note or a paid invoice can be a copy that still has `Payment.EarlyPayments`. Together with `Payment.Terms`,
+this was an error, although nobody needs the discounts then, and the messages did not say how to solve it.
 
 ## 1.0.0-rc.2 (28 December 2026)
 

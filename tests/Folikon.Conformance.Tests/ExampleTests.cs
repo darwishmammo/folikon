@@ -36,6 +36,26 @@ public class ExampleTests
         Assert.All(await mustang, r => Assert.True(r.IsValid && r.Errors.Count == 0, $"{r.File}: {string.Join("\n", r.Errors)}"));
     }
 
+    /// <summary>The file for the authority, and the page for the own records.</summary>
+    [Fact]
+    public async Task The_invoice_to_an_authority_is_accepted()
+    {
+        var (folder, xml) = (TestDirectory.Create(), TestDirectory.Create());
+        AuthorityInvoiceExample.Create(folder);
+        Assert.Equal(["authority-invoice.pdf", "authority-invoice.xml"], Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        File.Move(Path.Combine(folder, "authority-invoice.xml"), Path.Combine(xml, "authority-invoice.xml"));
+
+        var (kosit, mustang, vera) = (Kosit.ValidateAsync(xml, Cancellation), Mustang.ValidateAsync(folder, Cancellation), VeraPdf.ValidateAsync(Directory.GetFiles(folder), Cancellation));
+
+        var accepted = Assert.Single(await kosit);
+        Assert.True(accepted.IsAccepted && accepted.Codes.Count == 0, string.Join("\n", accepted.Messages));
+        var valid = Assert.Single(await mustang);
+        Assert.True(valid.IsValid && valid.Errors.Count == 0, string.Join("\n", valid.Errors));
+        // It has a period instead of a date of delivery; see EInvoiceConformanceTests.
+        Assert.All(valid.Warnings, w => Assert.Contains("PEPPOL-EN16931-R008", w));
+        Assert.All(await vera, r => Assert.True(r.Compliant, $"{r.File} fails {r.Flavour}:\n{r.Details}"));
+    }
+
     [Fact]
     public void The_own_design_shows_every_amount()
     {

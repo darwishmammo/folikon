@@ -74,6 +74,28 @@ internal static class EInvoiceSample
         return document;
     }
 
+    public static PdfDocument Authority(string folder)
+    {
+        var invoice = Invoice;
+        Pdf.Create(doc => doc.Title("Stundenzettel").Culture("de-DE").Paragraph("1,5 Stunden")).Save(Path.Combine(folder, "stundenzettel.pdf"));
+
+        var withProof = invoice with { SupportingDocuments = [SupportingDocument.FromFile(Path.Combine(folder, "stundenzettel.pdf"), "Stunden im Dezember")] };
+
+        var forAuthority = invoice with
+        {
+            Seller = invoice.Seller with { ContactName = "Anna Muster", Phone = "+49 221 555 010", Email = "rechnung@muster.example" },
+            Buyer = new()
+            {
+                Name = "Stadt Beispielhausen",
+                Address = new("Rathausplatz 1", "12345", "Beispielhausen", "DE"),
+                ElectronicAddress = ElectronicAddress.LeitwegId("04011000-1234512345-06"),
+            },
+            References = new() { Buyer = "04011000-1234512345-06" },
+        };
+        forAuthority.SaveXRechnung(Path.Combine(folder, "rechnung.xml"));
+        return withProof.ToPdf();
+    }
+
     public static void Check()
     {
         var invoice = Invoice;

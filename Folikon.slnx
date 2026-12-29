@@ -5,6 +5,7 @@
     <Project Path="eng/UnicodeTables/UnicodeTables.csproj" />
   </Folder>
   <Folder Name="/examples/">
+    <Project Path="examples/AuthorityInvoice/AuthorityInvoice.csproj" />
     <Project Path="examples/Invoice/Invoice.csproj" />
     <Project Path="examples/OwnInvoiceDesign/OwnInvoiceDesign.csproj" />
     <Project Path="examples/Report/Report.csproj" />

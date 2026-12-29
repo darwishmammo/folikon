@@ -33,6 +33,9 @@ version, before the new format is required. The package always creates the curre
 says that a date is approaching. It works with every `Folikon` of the same main version that is at least as new as the one
 it was built with.
 
+XRechnung changes less often, and an old and a new version can be valid at the same time. `ToXRechnung` and `SaveXRechnung` write
+version 3.0, which is valid until at least 31 July 2027. Version 4.0 will get methods of its own, so that you decide when to change.
+
 ## Corrections
 
 The latest 1.x gets corrections. When version 2 appears, 1.x gets corrections for security and for wrong documents for at

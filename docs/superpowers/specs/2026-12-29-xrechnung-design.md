@@ -1,7 +1,7 @@
 # XRechnung: design
 
 Date: 29 December 2026
-Status: approved by the owner on 29 December 2026.
+Status: approved by the owner on 29 December 2026, and built on the same day. It waits on the branch `feature/xrechnung` for version 1.1.0. [What the review changed](#what-the-review-changed) is at the end.
 
 ## What we are building, and why
 
@@ -181,3 +181,14 @@ twice, as XRechnung for the authority and as PDF for one's own records, and a pr
 2. **They are also attached to the PDF,** although that doubles their size, because otherwise people could not open them.
 3. **`ToXRechnung()` writes one version of the standard:** 3.0 now.
 4. **Release as 1.1.0 after 1.0.0,** not as part of 1.0.
+
+## What the review changed
+
+A fresh reviewer compared 1,052 unusual invoices with the official validator. This differs from the design above:
+
+- **Discounts for paying early** are possible in every language and beside own terms, because their lines need no words. In a PDF, both
+  stay errors. Copies that became a credit note, or that are paid, can keep their discounts: nobody needs them then.
+- **Codes that the validator does not know yet** get a warning (FOL129), such as the country South Sudan. The lists of the European
+  standard are newer than its rules. A test compares both, so an update of the validator shows which warnings can go.
+- **The limits of the federal portal** also count the lines of the invoice, and more than 200 supporting documents.
+- **An old file stays** until the new one is complete, as with a PDF.

@@ -9,6 +9,9 @@ public sealed class SupportingDocument
     /// <summary>Characters that some operating system does not allow in file names. A PDF refuses the same ones.</summary>
     private const string Forbidden = "/\\:*?\"<>|";
 
+    /// <summary>Windows, macOS and Linux all have this limit.</summary>
+    private const int LongestName = 255;
+
     /// <summary>The types that the standard allows, by the usual endings of their files.</summary>
     private static readonly Dictionary<string, string> MediaTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -28,6 +31,7 @@ public sealed class SupportingDocument
             throw new ArgumentException($"'{string.Concat(FileName.Select(c => char.IsControl(c) ? ' ' : c))}' cannot be the name of a supporting document. Use a file name without a folder, such as \"timesheet.pdf\", and without these characters: {Forbidden}", nameof(fileName));
         if (Path.GetFileNameWithoutExtension(FileName).Length == 0 || !MediaTypes.TryGetValue(Path.GetExtension(FileName), out var type))
             throw new ArgumentException($"'{FileName}' cannot be a supporting document. The standard allows PDF, PNG, JPEG, CSV, XLSX and ODS, and the ending of the name says which one it is. Save it as PDF, for example.", nameof(fileName));
+        if (FileName.Length > LongestName) throw new ArgumentException($"The name of the supporting document '{FileName[..20]}…' has {FileName.Length} characters. No system can save a file with more than {LongestName}. Use a shorter name, and the description for the rest.", nameof(fileName));
         if (content.Length == 0) throw new ArgumentException($"The supporting document '{FileName}' is empty.", nameof(content));
         (MediaType, Content, Description) = (type, [.. content], Given.Optional(description));
     }

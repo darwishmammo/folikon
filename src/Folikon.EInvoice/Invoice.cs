@@ -99,7 +99,7 @@ public sealed record Invoice
 
     /// <summary>
     /// Writes an XRechnung 3.0, the form in which German authorities want their invoices: one XML file without a page, with the
-    /// supporting documents inside.
+    /// supporting documents inside. <see cref="CheckXRechnung"/> also tells you what is allowed, but probably wrong.
     /// </summary>
     /// <returns>An XML file in UTF-8.</returns>
     /// <exception cref="InvoiceException">Something is missing or wrong. The message lists all of it.</exception>
@@ -109,13 +109,17 @@ public sealed record Invoice
         return CiiWriter.Write(this, InvoiceFormat.XRechnung);
     }
 
-    /// <summary>Saves an XRechnung 3.0, the form in which German authorities want their invoices. An existing file is replaced, but only if there is no error.</summary>
+    /// <summary>
+    /// Saves an XRechnung 3.0, the form in which German authorities want their invoices. An existing file is replaced, but only if
+    /// there is no error. <see cref="CheckXRechnung"/> also tells you what is allowed, but probably wrong.
+    /// </summary>
     /// <param name="path">The file, such as "invoice.xml".</param>
     /// <exception cref="InvoiceException">Something is missing or wrong. The message lists all of it.</exception>
     public void SaveXRechnung(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        File.WriteAllBytes(path, ToXRechnung());
+        var xml = ToXRechnung();
+        SafeFile.Write(path, file => file.Write(xml));
     }
 
     /// <summary>

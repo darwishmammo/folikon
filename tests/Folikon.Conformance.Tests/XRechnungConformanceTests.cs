@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Folikon.EInvoice;
+using Folikon.EInvoice.Checks;
 using Folikon.EInvoice.Xml;
 using Folikon.Samples;
 
@@ -41,6 +42,29 @@ public class XRechnungConformanceTests
         Assert.Contains(":Unknown}", string.Concat(results["schema.xml"].Messages));
     }
 
+    /// <summary>
+    /// Our lists are newer than those of the validator. Whoever uses one of these codes gets a warning. If this fails after an
+    /// update of the validator, it has learned some of them, and they can be removed from the warning.
+    /// </summary>
+    [Fact]
+    public async Task Codes_that_the_validator_does_not_know_are_the_expected_ones()
+    {
+        (string Rule, IReadOnlySet<string> Ours, IReadOnlySet<string> Unknown)[] lists =
+        [
+            ("BR-CL-04", CodeLists.Currencies, UnknownCodes.Currencies), ("BR-CL-08", CodeLists.NoteSubjects, new HashSet<string>()), ("BR-CL-11", CodeLists.CompanySchemes, UnknownCodes.CompanySchemes),
+            ("BR-CL-14", CodeLists.Countries, UnknownCodes.Countries), ("BR-CL-22", CodeLists.Exemptions, UnknownCodes.Exemptions), ("BR-CL-23", CodeLists.Units, new HashSet<string>()), ("BR-CL-25", CodeLists.AddressSchemes, UnknownCodes.AddressSchemes),
+        ];
+        var (expected, actual) = (new List<string>(), new List<string>());
+        foreach (var (rule, ours, unknown) in lists)
+        {
+            var theirs = await Kosit.GetCodesAsync(rule, Cancellation);
+            Assert.True(theirs.Count > 30, $"{rule}: only {theirs.Count} codes were found.");
+            expected.Add($"{rule}: {string.Join(' ', unknown.Order(StringComparer.Ordinal))}");
+            actual.Add($"{rule}: {string.Join(' ', ours.Except(theirs).Order(StringComparer.Ordinal))}");
+        }
+        Assert.Equal(string.Join("\n", expected), string.Join("\n", actual));
+    }
+
     [Fact]
     public async Task All_samples_are_accepted()
     {
@@ -52,6 +76,9 @@ public class XRechnungConformanceTests
             ["paid"] = good with { Prepaid = good.GetTotals().Gross },
             ["without-account"] = good with { Payment = new() { DueDate = new(2027, 1, 27) } },
             ["own-terms"] = good with { Payment = good.Payment! with { EarlyPayments = [], Terms = "Zahlbar sofort.\r\n#SKONTO#TAGE=7#PROZENT=3.00#BASISBETRAG=100.00#\r\n" } },
+            ["own-words-and-discount"] = good with { Payment = good.Payment with { Terms = "Bitte pünktlich." } },
+            ["dutch"] = good with { Culture = "nl-NL" },
+            ["copy"] = good with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new(good.Number)], Payment = good.Payment with { Terms = "Wir überweisen den Betrag." } },
             ["outside-vat"] = good with { Seller = good.Seller with { VatId = null, TaxNumber = "22/815/08154", Number = "L-1" }, Lines = [new("Mitgliedsbeitrag", 1, Unit.Piece, 50, Vat.OutsideScope("Nicht steuerbar"))] },
             ["everything"] = everything with { PrecedingInvoices = [everything.PrecedingInvoices[0]] },
         };

@@ -9,10 +9,13 @@ namespace Folikon.EInvoice.Checks;
 internal static partial class LeitwegId
 {
     /// <summary>Whether it begins with the number of a German state or of the federation, so that it is probably meant as one.</summary>
-    public static bool LooksLikeOne(string text) => Form().IsMatch(text) && Beginning().IsMatch(text);
+    public static bool LooksLikeOne(string text) => HasForm(text) && Beginning().IsMatch(text);
+
+    /// <summary>Whether it has the right form, but perhaps wrong check digits.</summary>
+    public static bool HasForm(string text) => Form().IsMatch(text);
 
     /// <summary>Whether it has the right form and the right check digits.</summary>
-    public static bool IsValid(string text) => Form().IsMatch(text) && CheckDigits.Mod97(text.Replace("-", "", StringComparison.Ordinal).ToUpperInvariant()) == 1;
+    public static bool IsValid(string text) => HasForm(text) && CheckDigits.Mod97(text.Replace("-", "", StringComparison.Ordinal).ToUpperInvariant()) == 1;
 
     [GeneratedRegex(@"^([0-9]{2}|[0-9]{3}|[0-9]{5}|[0-9]{8}|[0-9]{9}|[0-9]{12})(-[A-Za-z0-9]{1,30})?-[0-9]{2}\z", RegexOptions.CultureInvariant)]
     private static partial Regex Form();

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Folikon.EInvoice.Checks;
@@ -13,6 +14,12 @@ internal static partial class XRechnungChecks
 
     /// <summary>The federal portal for invoices takes files of up to 15 MB, with everything in them.</summary>
     private const long LargestFile = 15_000_000;
+
+    /// <summary>How many documents the same portal takes.</summary>
+    private const int MostDocuments = 200;
+
+    /// <summary>About how many characters a line of the invoice needs in the file.</summary>
+    private const long LineSize = 1400;
 
     /// <param name="invoice">The invoice.</param>
     /// <param name="totals">Its amounts, or null if they cannot be calculated.</param>
@@ -97,21 +104,43 @@ internal static partial class XRechnungChecks
         if (invoice.Seller.Phone is { } phone && phone.Count(char.IsAsciiDigit) < 3) yield return Warning("BR-DE-27", $"Seller.Phone is '{phone}', which has fewer than three digits, so it cannot be a phone number.");
         if (invoice.Seller.Email is { } email && !MailAddress().IsMatch(email)) yield return Warning("BR-DE-28", $"Seller.Email is '{email}', which does not look like an e-mail address.");
 
-        const string mistake = "but its last two digits do not fit, so it probably has a typing mistake, and the invoice would not reach the authority. Compare it with the number that you were given.";
+        const string mistake = "but its last two digits do not fit, so it probably has a typing mistake, and the invoice would not reach the authority. Compare it with the number that you were given.",
+            wrongForm = "but does not have its form: 2 to 12 digits for the place, a part that the authority chooses, and two check digits, joined by hyphens, such as 04011000-1234512345-06. Compare it with the number that you were given. For an e-mail address, use ElectronicAddress.Email.";
         if (invoice.References.Buyer is { } reference && LeitwegId.LooksLikeOne(reference) && !LeitwegId.IsValid(reference))
             yield return Warning("FOL126", $"References.Buyer is '{reference}'. It looks like a Leitweg-ID, {mistake}");
         if (invoice.Buyer.ElectronicAddress is { Scheme: ElectronicAddress.LeitwegScheme, Value: { Length: > 0 } address } && !LeitwegId.IsValid(address))
-            yield return Warning("FOL126", $"Buyer.ElectronicAddress is '{address}'. It is given as a Leitweg-ID, {mistake}");
+            yield return Warning("FOL126", $"Buyer.ElectronicAddress is '{address}'. It is given as a Leitweg-ID, {(LeitwegId.HasForm(address) ? mistake : wrongForm)}");
 
         if (invoice.Kind == InvoiceKind.Invoice && totals?.Due > 0 && invoice.Payment is not { Iban: not null } and not { Terms: not null })
             yield return Warning("FOL127", "The invoice does not say to which account the buyer should pay. Set Payment.Iban, or describe the way of paying in Payment.Terms.");
 
-        // Four characters of the file stand for three bytes of a document. All the rest is small.
-        var size = invoice.SupportingDocuments.Sum(d => (d.Content.LongLength + 2) / 3 * 4);
+        const string ask = "or ask the authority how to send them.";
+        // Four characters of the file stand for three bytes of a document.
+        var size = invoice.SupportingDocuments.Sum(d => (d.Content.LongLength + 2) / 3 * 4) + invoice.Lines.Count * LineSize;
         if (size > LargestFile)
-            yield return Warning("FOL128", $"The supporting documents make the file about {size / 1_000_000} MB large, but the invoice portal of the German federation takes only 15 MB. Make them smaller, for example by scanning in black and white, or ask the authority how to send them.");
+            yield return Warning("FOL128", string.Create(CultureInfo.InvariantCulture, $"The file will have about {Math.Ceiling(size / 1e5) / 10:0.0} MB, but the invoice portal of the German federation takes at most 15 MB. Make the supporting documents smaller, for example by scanning in black and white, {ask}"));
+        if (invoice.SupportingDocuments.Count > MostDocuments)
+            yield return Warning("FOL128", $"The invoice has {invoice.SupportingDocuments.Count} supporting documents, but the invoice portal of the German federation takes at most {MostDocuments}. Put several into one PDF, {ask}");
+
+        foreach (var (where, code) in FindUnknownCodes(invoice))
+            yield return Warning("FOL129", $"{where} uses the code '{code}'. The European standard allows it, but the validator that German authorities use does not know it yet (as of 31 August 2026), so they will probably refuse the invoice. Use another code if one fits, or ask the authority.");
 
         static InvoiceProblem Warning(string code, string message) => new(code, message, isWarning: true);
+    }
+
+    private static IEnumerable<(string Where, string Code)> FindUnknownCodes(Invoice invoice)
+    {
+        if (UnknownCodes.Currencies.Contains(invoice.Currency)) yield return ("Currency", invoice.Currency);
+        foreach (var (name, party) in new (string, Party)[] { ("Seller", invoice.Seller), ("Buyer", invoice.Buyer) })
+        {
+            if (UnknownCodes.Countries.Contains(party.Address.Country)) yield return ($"{name}.Address.Country", party.Address.Country);
+            if (party.VatId is { Length: > 2 } vatId && UnknownCodes.Countries.Contains(vatId[..2])) yield return ($"{name}.VatId", vatId[..2]);
+            if (party.CompanyId?.Scheme is { } company && UnknownCodes.CompanySchemes.Contains(company)) yield return ($"{name}.CompanyId", company);
+            if (party.ElectronicAddress?.Scheme is { } address && UnknownCodes.AddressSchemes.Contains(address)) yield return ($"{name}.ElectronicAddress", address);
+        }
+        if (invoice.DeliveryPlace is { } place && UnknownCodes.Countries.Contains(place.Address.Country)) yield return ("DeliveryPlace.Address.Country", place.Address.Country);
+        foreach (var code in invoice.Lines.Select(l => l.Vat).Concat(invoice.Discounts.Concat(invoice.Charges).Select(a => a.Vat)).Select(v => v?.ReasonCode).OfType<string>().Distinct().Where(UnknownCodes.Exemptions.Contains))
+            yield return ("Vat.Exempt or Vat.OutsideScope", code);
     }
 
     /// <summary>The pattern of the official rule. It is not a complete check.</summary>

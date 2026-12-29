@@ -27,13 +27,24 @@ public static class InvoiceDocumentExtensions
         Attach(doc, CiiWriter.Write(invoice), InvoiceProfile.En16931, relationship, invoice.Seller.Address.Country);
         // Software takes them from the data, which German rules demand. People can only open them here.
         foreach (var document in invoice.SupportingDocuments)
-            doc.Attach(new Attachment(document.FileName, document.Content, document.MediaType, document.Description ?? document.FileName) { Relationship = AttachmentRelationship.Supplement });
+            doc.Attach(new Attachment(document.FileName, document.Content, document.MediaType, Describe(document)) { Relationship = AttachmentRelationship.Supplement });
         return doc;
+    }
+
+    /// <summary>The list of attachments in a PDF allows neither line breaks nor very long texts, which the data can have.</summary>
+    private static string Describe(SupportingDocument document)
+    {
+        const int longest = 1000;
+        var text = string.Concat((document.Description ?? "").Select(c => char.IsControl(c) ? ' ' : c));
+        if (string.IsNullOrWhiteSpace(text)) return document.FileName;
+        // Some characters, such as emoji, are pairs that must not be divided.
+        return text.Length <= longest ? text : text[..(char.IsHighSurrogate(text[longest - 2]) ? longest - 2 : longest - 1)] + "…";
     }
 
     /// <summary>
     /// Attaches the data of an invoice that another program has written. They are only read as far as it is necessary to
-    /// label them; whether they are right, and whether your layout shows the same, is not checked.
+    /// label them; whether they are right, and whether your layout shows the same, is not checked. Supporting documents stay inside
+    /// the data. Attach them with <see cref="DocumentBuilder.Attach"/> as well if people should be able to open them.
     /// </summary>
     /// <param name="doc">The document.</param>
     /// <param name="xml">The data as UN/CEFACT Cross Industry Invoice, in one of the profiles of Factur-X or as XRechnung.</param>

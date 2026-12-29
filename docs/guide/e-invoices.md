@@ -120,15 +120,16 @@ forAuthority.SaveXRechnung("rechnung.xml");
 
 The authority tells you its **Leitweg-ID**, usually with the order. It belongs in `References.Buyer`, and leads the invoice to the
 right office. `Buyer.ElectronicAddress` says where the invoice is sent: that can be the same number, or an e-mail address. If
-something is missing, `SaveXRechnung` names all of it at once and writes nothing. `CheckXRechnung()` does the same without writing,
-and also finds a Leitweg-ID with a typing mistake.
+something is missing, `SaveXRechnung` names all of it at once and writes nothing. Call `CheckXRechnung()` first: it also warns about
+things that are allowed but probably wrong, such as a Leitweg-ID with a typing mistake. Federal authorities also want their order
+number (`References.Order`) and the supplier number that they gave you (`Seller.Number`), if there are any.
 
 Folikon creates the file, and you send it. Three things go wrong easily, by the
 [terms of the federal portal](https://xrechnung-bdr.de/edi/assets/ozg/de/Nutzungsbedingungen-OZG-RE.pdf):
 
 - It takes only the XML file. A ZUGFeRD invoice, which is a PDF, is refused.
 - An e-mail may have only this one attachment. With a PDF beside it, the portal deletes the e-mail.
-- The file can have at most 15 MB, with the supporting documents inside.
+- The file can have at most 15 MB, with the supporting documents inside, and at most 200 of them.
 
 States and cities have portals and rules of their own. For your own records, save the same invoice as PDF with `SavePdf`. The program in
 [examples/AuthorityInvoice](../../examples/AuthorityInvoice) does both, with a timesheet that Folikon makes as well.

@@ -49,6 +49,27 @@ public class CheckTests
         Assert.NotEmpty(credit.ToXml());
     }
 
+    /// <summary>
+    /// A credit note is often made as a copy of its invoice, and a paid invoice as well. Only the terms are used then, so nothing
+    /// else about paying can be wrong.
+    /// </summary>
+    [Fact]
+    public void Copies_can_keep_discounts_that_nobody_needs()
+    {
+        var good = EInvoiceSamples.German();
+        var paid = good with { Prepaid = good.GetTotals().Gross };
+        var credit = good with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new(good.Number)] };
+        Assert.NotEmpty(good.Payment!.EarlyPayments);
+
+        Assert.Equal("BR-CO-25", Assert.Single(credit.Check()).Code);
+        Assert.Empty((credit with { Payment = good.Payment with { Terms = "Wir überweisen den Betrag." } }).Check());
+        Assert.Empty(paid.Check());
+        Assert.Empty((paid with { Payment = good.Payment with { Terms = "Bereits bezahlt." } }).Check());
+        Assert.Empty((paid with { Culture = "nl-NL" }).Check());
+        // Something is still due, so the discounts would be lost without a word.
+        Assert.Equal("FOL104", Assert.Single((good with { Payment = good.Payment with { Terms = "Bald." } }).Check()).Code);
+    }
+
     /// <summary>The page would then say the opposite of the amounts, or make no sense.</summary>
     [Fact]
     public void Contradictions_are_pointed_out()

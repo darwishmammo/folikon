@@ -15,14 +15,16 @@ internal static partial class Skonto
     /// <param name="earlyPayments">The discounts.</param>
     public static string? AddTo(string? terms, DateOnly invoiceDate, IReadOnlyList<EarlyPayment> earlyPayments)
     {
-        IEnumerable<string> lines = [.. terms?.Split('\n') ?? [], .. earlyPayments.Select(e => string.Create(CultureInfo.InvariantCulture, $"#SKONTO#TAGE={e.Until.DayNumber - invoiceDate.DayNumber}#PROZENT={e.Discount * 100:0.00}#"))];
+        IEnumerable<string> lines = [.. terms?.Split('\n').Select(Tidy) ?? [], .. earlyPayments.Select(e => string.Create(CultureInfo.InvariantCulture, $"#SKONTO#TAGE={e.Until.DayNumber - invoiceDate.DayNumber}#PROZENT={e.Discount * 100:0.00}#"))];
         var all = string.Join('\n', lines);
         // Every such line has to end with a line break, also the last one.
         return all.Length == 0 ? null : IsLine(lines.Last()) ? all + "\n" : all;
     }
 
-    /// <summary>Whether a line has exactly the form that programs expect.</summary>
-    public static bool IsLine(string line) => Line().IsMatch(line);
+    /// <summary>Whether a line has exactly the form that programs expect. Spaces at its end are removed before it is written.</summary>
+    public static bool IsLine(string line) => Line().IsMatch(line.TrimEnd());
+
+    private static string Tidy(string line) => IsLine(line) ? line.TrimEnd() : line;
 
     [GeneratedRegex(@"^#SKONTO#TAGE=[0-9]+#PROZENT=[0-9]+\.[0-9]{2}#(BASISBETRAG=-?[0-9]+\.[0-9]{2}#)?\z", RegexOptions.CultureInvariant)]
     private static partial Regex Line();

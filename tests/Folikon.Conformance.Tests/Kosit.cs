@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace Folikon.Conformance.Tests;
@@ -24,9 +25,21 @@ internal static class Kosit
     /// </summary>
     public static readonly string[] KnownRemarks = ["CII-SR-475", "CII-SR-476"];
 
-    private static readonly XNamespace Report = "http://www.xoev.de/de/validator/varl/1";
+    private static readonly XNamespace Report = "http://www.xoev.de/de/validator/varl/1", Svrl = "http://purl.oclc.org/dsdl/svrl";
 
     private static readonly Lazy<Task<string[]>> Files = new(() => Task.WhenAll(JavaTool.DownloadAsync(Program, ProgramSha256), JavaTool.DownloadAsync(Rules, RulesSha256)));
+
+    /// <summary>The codes that a rule of the European standard allows in this validator.</summary>
+    /// <param name="rule">The rule, such as "BR-CL-14" for countries.</param>
+    /// <param name="ct">Stops waiting.</param>
+    public static async Task<IReadOnlySet<string>> GetCodesAsync(string rule, CancellationToken ct)
+    {
+        using var rules = await ZipFile.OpenReadAsync((await Files.Value.WaitAsync(ct))[1], ct);
+        await using var file = await rules.GetEntry("resources/cii/16b/xsl/EN16931-CII-validation.xsl")!.OpenAsync(ct);
+        var test = XDocument.Load(file).Descendants(Svrl + "failed-assert").First(e => e.Attribute("id")?.Value == rule).Elements().First(e => e.Attribute("name")?.Value == "test").Value;
+        // The longest text is the list. Others in the same rule are only separators.
+        return Regex.Matches(test, "'([^']*)'").Select(m => m.Groups[1].Value).MaxBy(t => t.Length)!.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+    }
 
     /// <summary>Checks all XML files of a folder in one run, because starting takes longer than checking a file.</summary>
     public static async Task<IReadOnlyList<KositResult>> ValidateAsync(string folder, CancellationToken ct)

@@ -55,8 +55,20 @@ public class XRechnungTests
         AssertWarning("BR-DE-28", "Seller.Email", Good with { Seller = Good.Seller with { Email = "rechnung@muster" } });
         AssertWarning("FOL126", "References.Buyer", Good with { References = new() { Buyer = "04011000-1234512345-60" } });
         AssertWarning("FOL126", "Buyer.ElectronicAddress", Good with { Buyer = Good.Buyer with { ElectronicAddress = ElectronicAddress.LeitwegId("04011000-1234512345-60") } });
+        AssertWarning("FOL126", "2 to 12 digits", Good with { Buyer = Good.Buyer with { ElectronicAddress = ElectronicAddress.LeitwegId("4011000-1234512345-06") } });
         AssertWarning("FOL127", "Payment.Iban", Good with { Payment = new() { DueDate = new(2027, 1, 27) } });
-        AssertWarning("FOL128", "15 MB", Good with { SupportingDocuments = [new("a.pdf", new byte[7_000_000]), new("b.pdf", new byte[5_000_000])] });
+        AssertWarning("FOL128", "about 16.1 MB", Good with { SupportingDocuments = [new("a.pdf", new byte[7_000_000]), new("b.pdf", new byte[5_000_000])] });
+        // Long invoices need room as well: about 1,400 characters for each line.
+        AssertWarning("FOL128", "about 18", Good with { Lines = [.. Enumerable.Repeat(Good.Lines[0], 12_000)], SupportingDocuments = [new("a.pdf", new byte[1_000_000])] });
+        AssertWarning("FOL128", "201 supporting documents", Good with { SupportingDocuments = [.. Enumerable.Range(1, 201).Select(i => new SupportingDocument($"{i}.pdf", [1]))] });
+        // Codes that the validator of the authorities does not know yet.
+        AssertWarning("FOL129", "Buyer.Address.Country", Good with { Buyer = Good.Buyer with { Address = Good.Buyer.Address with { Country = "SS" } } });
+        AssertWarning("FOL129", "DeliveryPlace.Address.Country", Good with { DeliveryPlace = new(new("Road 1", "1", "Juba", "SS")) });
+        AssertWarning("FOL129", "Buyer.VatId", Good with { Buyer = Good.Buyer with { VatId = "SS123" } });
+        AssertWarning("FOL129", "Currency", Good with { Currency = "STN" });
+        AssertWarning("FOL129", "Seller.CompanyId", Good with { Seller = Good.Seller with { CompanyId = new("1", "0249") } });
+        AssertWarning("FOL129", "Buyer.ElectronicAddress", Good with { Buyer = Good.Buyer with { ElectronicAddress = new("1", "9960") } });
+        AssertWarning("FOL129", "VATEX-ES-N1", Good with { Lines = [new("a", 1, Unit.Piece, 10, Vat.Exempt("b", "VATEX-ES-N1"))] });
 
         // In the file, four characters stand for three bytes.
         Assert.Empty((Good with { SupportingDocuments = [new("a.pdf", new byte[10_000_000])] }).CheckXRechnung());
@@ -99,8 +111,19 @@ public class XRechnungTests
         Assert.Equal(Terms(none.ToXml()), Terms(none.ToXRechnung()));
     }
 
+    /// <summary>The lines for programs need no language, and stand beside own words. A PDF has no such lines, so there it is a mistake.</summary>
+    [Fact]
+    public void Discounts_are_possible_in_every_language_and_with_own_terms()
+    {
+        Assert.Equal("#SKONTO#TAGE=10#PROZENT=2.00#\n", Terms((Good with { Culture = "nl-NL" }).ToXRechnung()));
+        Assert.Equal("Bitte pünktlich.\n#SKONTO#TAGE=10#PROZENT=2.00#\n", Terms((Good with { Payment = Good.Payment! with { Terms = "Bitte pünktlich." } }).ToXRechnung()));
+        Assert.Equal("FOL106", Assert.Single((Good with { Culture = "nl-NL" }).Check()).Code);
+        Assert.Equal("FOL104", Assert.Single((Good with { Payment = Good.Payment! with { Terms = "Bitte pünktlich." } }).Check()).Code);
+    }
+
     /// <summary>For example for a discount on a part of the invoice, which only the buyer's program has to understand.</summary>
     [Theory]
+    [InlineData("A\n#SKONTO#TAGE=14#PROZENT=2.00# \t\nB", "A\n#SKONTO#TAGE=14#PROZENT=2.00#\nB")]
     [InlineData("Zahlbar sofort.\r\n#SKONTO#TAGE=7#PROZENT=3.00#BASISBETRAG=100.00#\r\n", "Zahlbar sofort.\n#SKONTO#TAGE=7#PROZENT=3.00#BASISBETRAG=100.00#\n")]
     [InlineData("#SKONTO#TAGE=7#PROZENT=3.00#\nDanach ohne Abzug.", "#SKONTO#TAGE=7#PROZENT=3.00#\nDanach ohne Abzug.")]
     [InlineData("Zahlbar sofort.", "Zahlbar sofort.")]
@@ -121,8 +144,7 @@ public class XRechnungTests
         Invoice[] all =
         [
             Good with { Prepaid = Good.GetTotals().Gross, Payment = Good.Payment! with { EarlyPayments = [new(Good.Date.AddDays(-5), 0.02m)] } },
-            // The terms replace the discounts, so that these are not even allowed together.
-            Good with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new("2026-100")], Payment = new() { Terms = "Wir überweisen den Betrag.", Iban = Good.Payment!.Iban } },
+            Good with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new("2026-100")], Payment = Good.Payment! with { Terms = "Wir überweisen den Betrag." } },
         ];
         Assert.All(all, invoice =>
         {
@@ -165,6 +187,28 @@ public class XRechnungTests
             Assert.Equal(Good.ToXRechnung(), File.ReadAllBytes(path));
         }
         finally { File.Delete(path); }
+    }
+
+    /// <summary>As with a PDF: a full disk must not cost the old invoice, and nobody can read half of the new one.</summary>
+    [Fact]
+    public void The_old_file_stays_until_the_new_one_is_complete()
+    {
+        var folder = Directory.CreateTempSubdirectory("folikon").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "invoice.xml");
+            File.WriteAllText(path, "old");
+            Assert.Throws<IOException>(() => SafeFile.Write(path, stream =>
+            {
+                stream.WriteByte(1);
+                throw new IOException("The disk is full.");
+            }));
+            Assert.Equal("old", File.ReadAllText(path));
+            Assert.Equal(["invoice.xml"], Directory.GetFiles(folder).Select(Path.GetFileName));
+            // This message comes from the same place, so XRechnungen are saved in this way.
+            Assert.Contains("does not exist", Assert.Throws<DirectoryNotFoundException>(() => Good.SaveXRechnung(Path.Combine(folder, "a", "b.xml"))).Message);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
     }
 
     private static XDocument Parse(byte[] xml) => XDocument.Load(new MemoryStream(xml));

@@ -5,14 +5,17 @@ What changed in each version of Folikon and Folikon.EInvoice. [Versions](docs/ve
 ## 1.1.0 (not published yet)
 
 **XRechnung, the form in which German authorities want their invoices.** `invoice.SaveXRechnung("invoice.xml")` writes version 3.0 as
-an XML file, from the same `Invoice` as the PDF. It names everything that is missing at once, and warns about a Leitweg-ID with a
-typing mistake. The tests check it with the validator that the federal portal also uses. See
+an XML file, from the same `Invoice` as the PDF. It names everything that is missing at once. `invoice.CheckXRechnung()` also warns
+about a Leitweg-ID with a typing mistake, for example. The tests use the same validator as the federal portal. See
 [Authorities in Germany](docs/guide/e-invoices.md#authorities-in-germany).
 
 **Supporting documents.** `Invoice.SupportingDocuments` takes timesheets and other proof as PDF, picture or table. They are in the
 data of an XRechnung and of a ZUGFeRD invoice, and also attached to the PDF, where people can open them.
 
-Existing invoices do not change.
+**Correction.** A credit note or a paid invoice can be a copy that still has `Payment.EarlyPayments`. This was an error, although
+nobody needs the discounts then, and the messages did not say how to solve it.
+
+Everything else about existing invoices stays the same.
 
 ## 1.0.0-rc.2 (28 December 2026)
 

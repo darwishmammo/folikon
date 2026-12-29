@@ -1,5 +1,7 @@
 using System.Xml.Linq;
+using Folikon.Core.Tests;
 using Folikon.Samples;
+using UglyToad.PdfPig.Tokens;
 
 namespace Folikon.EInvoice.Tests;
 
@@ -37,6 +39,32 @@ public class SupportingDocumentTests
             Assert.Equal([1, 2], document.Content);
         }
         finally { File.Delete(path); }
+    }
+
+    /// <summary>The data can hold a line break, but the list of attachments in a PDF cannot. This must not show only when saving.</summary>
+    [Fact]
+    public void Every_description_can_be_saved()
+    {
+        string[] descriptions = ["Stunden im Dezember\nMontage", "a\tb\u007Fc\u0085d", new('a', 50_000), new string('a', 999) + "😀 b"];
+        var invoice = EInvoiceSamples.German() with { SupportingDocuments = [.. descriptions.Select((d, i) => new SupportingDocument($"{i}.pdf", [1], d))] };
+        Assert.Empty(invoice.Check());
+        using var pdf = new PdfInspector(Pdf.Create(doc => doc.Title("a").Culture("de-DE").AttachInvoice(invoice).Paragraph("a")).ToArray());
+        var files = pdf.Get<ArrayToken>(pdf.Catalog, "AF").Data.ToDictionary(f => pdf.Get<StringToken>(f, "UF").Data);
+        Assert.Equal("Stunden im Dezember Montage", pdf.Get<StringToken>(files["0.pdf"], "Desc").Data);
+        Assert.Equal("a b c d", pdf.Get<StringToken>(files["1.pdf"], "Desc").Data);
+        // Nobody reads more in a list of files, and the archiving standard has a limit.
+        Assert.Equal(new string('a', 999) + "…", ((HexToken)pdf.Get(files["2.pdf"], "Desc")).Data);
+        Assert.Equal(new string('a', 999) + "…", ((HexToken)pdf.Get(files["3.pdf"], "Desc")).Data);
+        // The ready-made design shows them with their line breaks.
+        Assert.NotEmpty((invoice with { SupportingDocuments = [new("a.pdf", [1], descriptions[0]), new("b.pdf", [1], "a\tb")] }).ToPdf().ToArray());
+    }
+
+    /// <summary>No system can save a longer name.</summary>
+    [Fact]
+    public void Names_have_at_most_255_characters()
+    {
+        Assert.Equal(255, new SupportingDocument(new string('a', 251) + ".pdf", [1]).FileName.Length);
+        Assert.Contains("255", Assert.Throws<ArgumentException>(() => new SupportingDocument(new string('a', 252) + ".pdf", [1])).Message);
     }
 
     [Fact]

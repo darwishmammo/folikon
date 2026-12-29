@@ -11,7 +11,7 @@ Errors without a code are exceptions. Their message always says what is wrong, w
 [FOL001](#fol001) · [FOL002](#fol002) · [FOL010](#fol010) · [FOL011](#fol011) · [FOL012](#fol012)
 
 **Problems of an invoice** are in `invoice.Check()` or `invoice.CheckXRechnung()`, and in `InvoiceException.Problems`. Errors stop
-the invoice; warnings are also in `document.Warnings`.
+the invoice. The warnings of a PDF are also in `document.Warnings`; those of an XRechnung are only in `CheckXRechnung()`.
 
 ## FOL001
 
@@ -161,9 +161,9 @@ important one in `PrecedingInvoices`, and name the others in `Notes`.
 
 ## FOL126
 
-**Warning: a "Leitweg-ID" has wrong check digits.** The last two digits follow from all others, so one of them was probably typed
-wrongly. The authority would not receive the invoice. Compare the number with the one in the order. If the buyer uses numbers of
-another kind that only look similar, you can ignore this.
+**Warning: a "Leitweg-ID" has wrong check digits or another form.** The last two digits follow from all others, so one of them was
+probably typed wrongly. The authority would not receive the invoice. Compare the number with the one in the order. If the buyer uses
+numbers of another kind that only look similar, you can ignore this.
 
 ## FOL127
 
@@ -171,6 +171,12 @@ another kind that only look similar, you can ignore this.
 
 ## FOL128
 
-**Warning: an XRechnung is larger than 15 MB** because of its supporting documents. The invoice portal of the German federation refuses
-larger files. In the XML, a document needs a third more than its own size. Make the documents smaller, or ask the authority for another
-way.
+**Warning: an XRechnung is larger than 15 MB, or has more than 200 supporting documents.** The invoice portal of the German federation
+refuses it then. In the XML, a document needs a third more than its own size. Make the documents smaller, put several into one PDF, or
+ask the authority for another way.
+
+## FOL129
+
+**Warning: a code is newer than the validator of the authorities.** The European standard allows it, but the validator for XRechnung of
+31 August 2026 does not know it and refuses the invoice. This concerns the country `SS` (South Sudan), the currency `STN`, the registers
+`0249` to `0251`, the address scheme `9960` and the Spanish reasons `VATEX-ES-…`. Use another code if one fits, or ask the authority.

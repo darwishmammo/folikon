@@ -39,6 +39,7 @@ internal sealed class InvoiceChecks
         checks.CheckVat();
         checks.CheckPayment();
         checks.CheckAmounts();
+        checks.CheckEarlyPayments(format);
         checks.LookForWarnings();
         // What France asks for does not matter for an XRechnung, and would only confuse.
         foreach (var problem in format == InvoiceFormat.XRechnung ? XRechnungChecks.Run(invoice, checks._totals) : FrenchChecks.Run(invoice, checks._totals)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
@@ -194,7 +195,15 @@ internal sealed class InvoiceChecks
         }
         if (payment.Iban is null && (payment.Bic ?? payment.AccountName) is not null)
             Error("BR-50", "There are details of a bank account, but not its number. Set Payment.Iban.");
-        if (payment.EarlyPayments.Count == 0) return;
+    }
+
+    /// <summary>
+    /// Whether discounts for paying early would get lost. An XRechnung has lines for them that need no language. If nothing has to be
+    /// paid, as with a copy that became a credit note, only the terms are used, and nobody needs the discounts.
+    /// </summary>
+    private void CheckEarlyPayments(InvoiceFormat format)
+    {
+        if (format == InvoiceFormat.XRechnung || _invoice.Kind == InvoiceKind.CreditNote || _totals?.Due <= 0 || _invoice.Payment is not { EarlyPayments.Count: > 0 } payment) return;
         if (payment.Terms is not null)
             Error("FOL104", "Payment.Terms replaces the text for Payment.EarlyPayments, so the discounts would be lost. Describe them in Terms, or leave Terms out.");
         else if (IsKnownCulture(_invoice.Culture, out _) && Labels.Get(_invoice.Culture) is null)

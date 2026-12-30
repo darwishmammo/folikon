@@ -6,12 +6,14 @@ using Folikon.EInvoice.Design;
 namespace Folikon.EInvoice.Xml;
 
 /// <summary>
-/// Writes an invoice as UN/CEFACT Cross Industry Invoice, version D25A-1, in the EN 16931 profile. The order of the
-/// elements is fixed by the schema.
+/// Writes an invoice as UN/CEFACT Cross Industry Invoice: version D25A-1 in the EN 16931 profile of Factur-X, or version D16B as
+/// XRechnung. The order of the elements is fixed by the schema, and the same in both.
 /// </summary>
 internal sealed class CiiWriter
 {
     public const string Profile = "urn:cen.eu:en16931:2017";
+
+    private const string XRechnungProfile = Profile + "#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0", XRechnungProcess = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0";
 
     private const string Rsm = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
         Ram = "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
@@ -25,18 +27,20 @@ internal sealed class CiiWriter
     private readonly InvoiceTotals _totals;
     private readonly PaymentDetails _payment;
     private readonly Labels? _labels;
+    private readonly bool _isXRechnung;
 
-    private CiiWriter(XmlWriter xml, Invoice invoice)
+    private CiiWriter(XmlWriter xml, Invoice invoice, InvoiceFormat format)
     {
-        (_xml, _invoice, _totals, _labels) = (xml, invoice, invoice.GetTotals(), Labels.Get(invoice.Culture));
+        (_xml, _invoice, _totals, _labels, _isXRechnung) = (xml, invoice, invoice.GetTotals(), Labels.Get(invoice.Culture), format == InvoiceFormat.XRechnung);
         _payment = PaymentDetails.Of(invoice, _totals);
+        if (_isXRechnung) _payment = _payment with { Terms = Skonto.AddTo(_payment.Terms, invoice.Date, _payment.EarlyPayments) };
     }
 
-    public static byte[] Write(Invoice invoice)
+    public static byte[] Write(Invoice invoice, InvoiceFormat format = InvoiceFormat.FacturX)
     {
         var stream = new MemoryStream();
         using (var xml = XmlWriter.Create(stream, new() { Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), Indent = true, IndentChars = "  ", NewLineChars = "\n" }))
-            new CiiWriter(xml, invoice).WriteInvoice();
+            new CiiWriter(xml, invoice, format).WriteInvoice();
         return stream.ToArray();
     }
 
@@ -47,8 +51,8 @@ internal sealed class CiiWriter
         foreach (var (prefix, uri) in new[] { ("rsm", Rsm), ("ram", Ram), ("qdt", Qdt), ("udt", Udt) }) _xml.WriteAttributeString("xmlns", prefix, null, uri);
         Part("rsm:ExchangedDocumentContext", () =>
         {
-            if (_invoice.France is { } france) Part("ram:BusinessProcessSpecifiedDocumentContextParameter", () => Text("ram:ID", france.CodeFor(_invoice, _totals)));
-            Part("ram:GuidelineSpecifiedDocumentContextParameter", () => Text("ram:ID", Profile));
+            if ((_isXRechnung ? XRechnungProcess : _invoice.France?.CodeFor(_invoice, _totals)) is { } process) Part("ram:BusinessProcessSpecifiedDocumentContextParameter", () => Text("ram:ID", process));
+            Part("ram:GuidelineSpecifiedDocumentContextParameter", () => Text("ram:ID", _isXRechnung ? XRechnungProfile : Profile));
         });
         Part("rsm:ExchangedDocument", () =>
         {
@@ -113,9 +117,23 @@ internal sealed class CiiWriter
         WriteReference("ram:SellerOrderReferencedDocument", references.SalesOrder);
         WriteReference("ram:BuyerOrderReferencedDocument", references.Order);
         WriteReference("ram:ContractReferencedDocument", references.Contract);
+        foreach (var document in _invoice.SupportingDocuments) WriteDocument(document);
         // The schema requires a name as well as the number that the standard asks for.
         if (references.Project is not null) Part("ram:SpecifiedProcuringProject", () => { Text("ram:ID", references.Project); Text("ram:Name", references.Project); });
     }
+
+    private void WriteDocument(SupportingDocument document) => Part("ram:AdditionalReferencedDocument", () =>
+    {
+        Text("ram:IssuerAssignedID", document.FileName);
+        // UNTDID 1001: a document that belongs to the invoice.
+        Text("ram:TypeCode", "916");
+        Text("ram:Name", document.Description);
+        Start("ram:AttachmentBinaryObject");
+        _xml.WriteAttributeString("mimeCode", document.MediaType);
+        _xml.WriteAttributeString("filename", document.FileName);
+        _xml.WriteBase64(document.Content, 0, document.Content.Length);
+        _xml.WriteEndElement();
+    });
 
     private void WriteParty(Party party, string? legalInformation, string? taxNumber)
     {
@@ -158,18 +176,24 @@ internal sealed class CiiWriter
 
     private void WriteSettlement()
     {
+        Text("ram:CreditorReferenceID", _payment.DirectDebit?.CreditorId);
         Text("ram:PaymentReference", _payment.Reference);
         Text("ram:InvoiceCurrencyCode", _invoice.Currency);
-        if (_payment.Iban is not null)
+        if (_payment is not { Iban: null, DirectDebit: null, Card: null })
         {
             Part("ram:SpecifiedTradeSettlementPaymentMeans", () =>
             {
-                // UNTDID 4461: a SEPA transfer, which is only possible in euros, or any other transfer.
-                Text("ram:TypeCode", _invoice.Currency == "EUR" ? "58" : "30");
-                Part("ram:PayeePartyCreditorFinancialAccount", () => { Text("ram:IBANID", _payment.Iban); Text("ram:AccountName", _payment.AccountName); });
+                // UNTDID 4461: a direct debit, a card or a transfer. SEPA has codes of its own, and is only possible in euros.
+                var isEuro = _invoice.Currency == "EUR";
+                Text("ram:TypeCode", _payment.DirectDebit is not null ? (isEuro ? "59" : "49") : _payment.Card is not null ? "48" : isEuro ? "58" : "30");
+                if (_payment.Card is { } card) Part("ram:ApplicableTradeSettlementFinancialCard", () => { Text("ram:ID", card.LastDigits); Text("ram:CardholderName", card.Holder); });
+                if (_payment.DirectDebit?.Iban is { } debited) Part("ram:PayerPartyDebtorFinancialAccount", () => Text("ram:IBANID", debited));
+                if (_payment.Iban is not null) Part("ram:PayeePartyCreditorFinancialAccount", () => { Text("ram:IBANID", _payment.Iban); Text("ram:AccountName", _payment.AccountName); });
                 if (_payment.Bic is not null) Part("ram:PayeeSpecifiedCreditorFinancialInstitution", () => Text("ram:BICID", _payment.Bic));
             });
         }
+        // UNTDID 4461: not defined. An XRechnung always has to say something about paying, also if there is nothing to pay.
+        else if (_isXRechnung) Part("ram:SpecifiedTradeSettlementPaymentMeans", () => Text("ram:TypeCode", "1"));
         foreach (var vat in _totals.VatAmounts)
         {
             Part("ram:ApplicableTradeTax", () =>
@@ -182,12 +206,13 @@ internal sealed class CiiWriter
         foreach (var discount in _totals.Discounts) WriteAdjustment(discount, isCharge: false, hasVat: true);
         foreach (var charge in _totals.Charges) WriteAdjustment(charge, isCharge: true, hasVat: true);
         var payday = _payment.DueDate ?? _payment.PaidOn;
-        if (_payment.Terms is not null || payday is not null)
+        if (_payment.Terms is not null || payday is not null || _payment.DirectDebit is not null)
         {
             Part("ram:SpecifiedTradePaymentTerms", () =>
             {
                 Text("ram:Description", _payment.Terms);
                 if (payday is { } date) Date("ram:DueDateDateTime", date);
+                Text("ram:DirectDebitMandateID", _payment.DirectDebit?.MandateReference);
             });
         }
         Part("ram:SpecifiedTradeSettlementHeaderMonetarySummation", () =>
@@ -222,8 +247,8 @@ internal sealed class CiiWriter
         }
         Text("ram:CategoryCode", vat.Category);
         if (basis is not null) Text("ram:ExemptionReasonCode", vat.ReasonCode);
-        // Something that VAT does not cover has no rate, not even 0 (BR-O-05).
-        if (vat.Category != "O") Text("ram:RateApplicablePercent", Percent(vat.Rate));
+        // Something that VAT does not cover has no rate, not even 0 (BR-O-05). But XRechnung wants one for the sum (BR-DE-14).
+        if (vat.Category != "O" || (_isXRechnung && basis is not null)) Text("ram:RateApplicablePercent", Percent(vat.Rate));
     }
 
     private void WriteAdjustment(AdjustmentAmount adjustment, bool isCharge, bool hasVat) => Part("ram:SpecifiedTradeAllowanceCharge", () =>

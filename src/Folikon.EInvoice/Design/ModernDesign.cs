@@ -53,7 +53,16 @@ internal sealed partial class ModernDesign
     /// <summary>True if the buyer has paid too much, or gave back more than they bought.</summary>
     private bool IsOverpaid => !_isCredit && _totals.Due < 0;
 
-    private string DueLabel => _isCredit ? _labels.AmountCredited : IsOverpaid ? _labels.CreditBalance : _labels.AmountDue;
+    /// <summary>True if the seller charges the buyer's card, and has not done it yet.</summary>
+    private bool IsCharged => _payment is { Card: not null, IsPaidByCard: false };
+
+    private string DueLabel => _isCredit ? _labels.AmountCredited : IsOverpaid ? _labels.CreditBalance : _payment.DirectDebit is not null ? _labels.AmountDebited : IsCharged ? _labels.AmountCharged : _labels.AmountDue;
+
+    private string DayLabel => _payment.DirectDebit is not null ? _labels.DebitedOn : IsCharged ? _labels.ChargedOn : _labels.PayBy;
+
+    /// <summary>How the invoice is paid, or null if it only has terms in the seller's own words.</summary>
+    private string? PaymentHeading => _payment.DirectDebit is not null ? _labels.ByDirectDebit : IsCharged ? _labels.ByCard : _payment.IsPaidByCard ? _labels.PaidByCard
+        : _payment is { DueDate: null, Iban: null, Reference: null } ? null : _labels.HowToPay;
 
     private decimal DueAmount => IsOverpaid ? -_totals.Due : _totals.Due;
 
@@ -120,7 +129,7 @@ internal sealed partial class ModernDesign
         {
             r.Gap(Spacing);
             Card(DueLabel, Money(DueAmount), isStrong: true);
-            if (_payment.DueDate is { } due) Card(_labels.PayBy, _formats.Date(due));
+            if (_payment.DueDate is { } due) Card(DayLabel, _formats.Date(due));
             if (_payment.PaidOn is { } paid) Card(_labels.PaidOn, _formats.Date(paid));
             Card(_isCredit ? _labels.Date : _labels.InvoiceDate, _formats.Date(_invoice.Date));
 
@@ -264,7 +273,7 @@ internal sealed partial class ModernDesign
             k.Space(Spacing);
             k.Paragraph(SignOf(reason) is { } sign ? $"{sign}{NoBreakSpace}{reason}" : reason);
         }
-        if (!Notes.Any()) AddSender(k, Spacing);
+        if (!Notes.Any() && _invoice.SupportingDocuments.Count == 0) AddSender(k, Spacing);
     });
 
     /// <summary>What connects a line with the reason why it has no VAT. With only one reason, nothing is needed.</summary>
@@ -272,16 +281,20 @@ internal sealed partial class ModernDesign
 
     private void AddPayment(ContainerBuilder place)
     {
-        if (_payment is { Terms: null, Iban: null, Reference: null }) return;
-        var asksForMoney = _payment.DueDate is not null || _payment.Iban is not null || _payment.Reference is not null;
+        if (_payment is { Terms: null, Iban: null, Reference: null, DirectDebit: null, Card: null }) return;
         place.Box(b =>
         {
-            if (asksForMoney) b.Paragraph(_labels.HowToPay).Bold().Color(_accentText).SpaceAfter(3);
+            if (PaymentHeading is { } heading) b.Paragraph(heading).Bold().Color(_accentText).SpaceAfter(3);
             if (_payment.Terms is not null) b.Paragraph(_payment.Terms).Size(PaymentSize);
             (string Label, string? Value, bool IsBold)[] account =
             [
+                (_labels.BuyerAccount, Grouped(_payment.DirectDebit?.Iban), false),
+                (_labels.MandateReference, _payment.DirectDebit?.MandateReference, false),
+                (_labels.CreditorId, _payment.DirectDebit?.CreditorId, false),
+                (_labels.Card, _payment.Card is { } card ? $"…{NoBreakSpace}{card.LastDigits}" : null, false),
+                (_labels.CardHolder, _payment.Card?.Holder, false),
                 (_labels.AccountHolder, _payment.AccountName, false),
-                ("IBAN", _payment.Iban is null ? null : string.Join(NoBreakSpace, _payment.Iban.Chunk(4).Select(g => new string(g))), true),
+                ("IBAN", Grouped(_payment.Iban), true),
                 ("BIC", _payment.Bic, false),
                 (_labels.PaymentReference, _payment.Reference, true),
             ];
@@ -298,6 +311,9 @@ internal sealed partial class ModernDesign
                 }
             }).Size(PaymentSize);
         }).Background(_pale).Padding(10);
+
+        // As people read and compare these long numbers.
+        static string? Grouped(string? iban) => iban is null ? null : string.Join(NoBreakSpace, iban.Chunk(4).Select(g => new string(g)));
     }
 
     private void AddAmounts(ContainerBuilder place)
@@ -319,7 +335,8 @@ internal sealed partial class ModernDesign
         }
         var (label, amount) = _totals.Prepaid == 0 ? (_labels.Total, _totals.Gross) : (DueLabel, DueAmount);
         var text = Money(amount);
-        var size = SizeFor(TotalSize, room: 24, label, text);
+        // The words for collecting are longer than "Zu zahlen", but belong on one line as well.
+        var size = SizeFor(TotalSize, room: 24, _payment.DirectDebit is not null || IsCharged ? Joined(label) : label, text);
         place.Box(b => b.Row(r =>
         {
             r.Item(c => c.Paragraph(label).Bold().Color(_onAccent).Size(size));
@@ -355,6 +372,15 @@ internal sealed partial class ModernDesign
         {
             doc.Space(Spacing);
             last = doc.Paragraph(note.Text);
+        }
+        if (_invoice.SupportingDocuments.Count > 0)
+        {
+            doc.Space(Spacing);
+            last = doc.Paragraph(p =>
+            {
+                p.Text(_labels.SupportingDocuments).Bold();
+                foreach (var document in _invoice.SupportingDocuments) p.Text($"\n{document.FileName}{(document.Description is { } text ? ": " + text : "")}");
+            });
         }
         if (last is null) return;
         last.SpaceAfter(Spacing).KeepWithNext();

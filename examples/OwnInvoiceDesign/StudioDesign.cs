@@ -160,7 +160,9 @@ public static class StudioDesign
     /// </summary>
     private static Invoice OnlyWhatIsShown(Invoice i) => new()
     {
-        Number = i.Number, Date = i.Date, Culture = i.Culture, Currency = i.Currency, DeliveryDate = i.DeliveryDate, Period = i.Period, Prepaid = i.Prepaid, Payment = i.Payment,
+        Number = i.Number, Date = i.Date, Culture = i.Culture, Currency = i.Currency, DeliveryDate = i.DeliveryDate, Period = i.Period, Prepaid = i.Prepaid,
+        // The page asks for a transfer. If the money is collected instead, the buyer would pay twice.
+        Payment = i.Payment is { } payment ? payment with { DirectDebit = null, Card = null } : null,
         // The electronic address says where to send the file, which readers of the page do not need.
         Seller = new() { Name = i.Seller.Name, Address = OnlyWhatIsShown(i.Seller.Address), VatId = i.Seller.VatId, Email = i.Seller.Email, ElectronicAddress = i.Seller.ElectronicAddress },
         Buyer = new() { Name = i.Buyer.Name, Address = OnlyWhatIsShown(i.Buyer.Address), VatId = i.Buyer.VatId, ElectronicAddress = i.Buyer.ElectronicAddress },

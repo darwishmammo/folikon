@@ -12,14 +12,29 @@ namespace Folikon.EInvoice;
 /// <param name="PaidOn">When it was paid. In France, this takes the place of the due date (BT-9).</param>
 internal sealed record PaymentDetails(string? Terms, DateOnly? DueDate = null, string? Iban = null, string? Bic = null, string? AccountName = null, string? Reference = null, DateOnly? PaidOn = null)
 {
+    /// <summary>Discounts for paying early, which the terms describe in words. There are none if nothing has to be paid.</summary>
+    public IReadOnlyList<EarlyPayment> EarlyPayments { get; private init; } = [];
+
+    /// <summary>The direct debit (BG-19), or null if no money is collected in this way.</summary>
+    public DirectDebit? DirectDebit { get; private init; }
+
+    /// <summary>The card (BG-18) that is charged or, with <see cref="IsPaidByCard"/>, was charged already.</summary>
+    public PaymentCard? Card { get; private init; }
+
+    /// <summary>True if nothing is due any more, because everything was paid with <see cref="Card"/>.</summary>
+    public bool IsPaidByCard { get; private init; }
+
     public static PaymentDetails Of(Invoice invoice, InvoiceTotals totals)
     {
         var payment = invoice.Payment ?? new Payment();
         // Nobody should be asked to pay by mistake.
         if (invoice.Kind == InvoiceKind.CreditNote || totals.Due <= 0)
-            return new(payment.Terms, PaidOn: invoice.France is { } france && france.IsPaid(invoice, totals) ? france.PaidOn : null);
+        {
+            var isPaidByCard = payment.Card is not null && invoice.Kind == InvoiceKind.Invoice && totals is { Due: 0, Prepaid: > 0 };
+            return new(payment.Terms, PaidOn: invoice.France is { } france && france.IsPaid(invoice, totals) ? france.PaidOn : null) { Card = isPaidByCard ? payment.Card : null, IsPaidByCard = isPaidByCard };
+        }
         return new(payment.Terms ?? Describe(invoice, payment, totals.Due), payment.DueDate, payment.Iban, payment.Bic, payment.AccountName,
-            payment.Reference ?? (payment.Iban is null ? null : invoice.Number));
+            payment.Reference ?? (payment.Iban is null ? null : invoice.Number)) { EarlyPayments = payment.EarlyPayments, DirectDebit = payment.DirectDebit, Card = payment.Card };
     }
 
     /// <summary>The due date and the discounts for paying earlier in words, or null if there are none, or no texts in this language.</summary>
@@ -28,7 +43,8 @@ internal sealed record PaymentDetails(string? Terms, DateOnly? DueDate = null, s
         if (Labels.Get(invoice.Culture) is not { } labels) return null;
         var formats = Formats.For(invoice.Culture);
         var sentences = new List<string>();
-        if (payment.DueDate is { } date) sentences.Add(Labels.Fill(labels.TermsDue, formats.Date(date)));
+        var collected = payment.DirectDebit is not null ? labels.TermsDirectDebit : payment.Card is not null ? labels.TermsCard : null;
+        if (payment.DueDate is { } date) sentences.Add(collected is null ? Labels.Fill(labels.TermsDue, formats.Date(date)) : Labels.Fill(collected, formats.Money(due, invoice.Currency), formats.Date(date)));
         foreach (var early in payment.EarlyPayments)
             sentences.Add(Labels.Fill(labels.TermsEarly, formats.Date(early.Until), formats.Percent(early.Discount), formats.Money(due * (1 - early.Discount), invoice.Currency)));
         return sentences.Count > 0 ? string.Join(' ', sentences) : null;

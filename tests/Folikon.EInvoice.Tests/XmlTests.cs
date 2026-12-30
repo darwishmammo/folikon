@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Xml.Linq;
 using Folikon.Samples;
@@ -16,6 +17,15 @@ public class XmlTests
         var invoice = name == "invoice-de" ? EInvoiceSamples.German() : EInvoiceSamples.EnglishCreditNote();
         var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "expected", name + ".xml")).ReplaceLineEndings("\n");
         Assert.Equal(expected, Encoding.UTF8.GetString(invoice.ToXml()));
+    }
+
+    /// <summary>Whoever uses nothing new gets the same data as before. A change on purpose changes this value.</summary>
+    [Fact]
+    public void The_data_do_not_change_by_accident()
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        for (var seed = 0; seed < 2000; seed++) hash.AppendData(RandomInvoice.Create(seed).ToXml());
+        Assert.Equal("E42E5549AF101C9E5A19B439DF5B11007201BC89FC86F5DDEC3BFECA93EF5809", Convert.ToHexString(hash.GetHashAndReset()));
     }
 
     [Fact]

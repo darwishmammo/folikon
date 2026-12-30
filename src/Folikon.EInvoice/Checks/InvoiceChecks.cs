@@ -20,13 +20,18 @@ internal sealed class InvoiceChecks
 
     private const string Greece = "EL", LineBreaks = "\n\r\u0085\u2028\u2029";
 
+    /// <summary>What a mandate reference can have in SEPA, besides letters and digits.</summary>
+    private const string SepaSigns = " +?/-:().,'";
+
+    private const int LongestMandate = 35;
+
     private readonly Invoice _invoice;
     private readonly List<InvoiceProblem> _errors = [], _warnings = [];
     private InvoiceTotals? _totals;
 
     private InvoiceChecks(Invoice invoice) => _invoice = invoice;
 
-    public static IReadOnlyList<InvoiceProblem> Run(Invoice invoice)
+    public static IReadOnlyList<InvoiceProblem> Run(Invoice invoice, InvoiceFormat format = InvoiceFormat.FacturX)
     {
         var checks = new InvoiceChecks(invoice);
         checks.CheckTexts();
@@ -39,9 +44,11 @@ internal sealed class InvoiceChecks
         checks.CheckVat();
         checks.CheckPayment();
         checks.CheckAmounts();
-        checks.CheckEarlyPayments();
+        checks.CheckEarlyPayments(format);
+        checks.CheckCollection(format);
         checks.LookForWarnings();
-        foreach (var problem in FrenchChecks.Run(invoice, checks._totals)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
+        // What France asks for does not matter for an XRechnung, and would only confuse.
+        foreach (var problem in format == InvoiceFormat.XRechnung ? XRechnungChecks.Run(invoice, checks._totals) : FrenchChecks.Run(invoice, checks._totals)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
         return [.. checks._errors, .. checks._warnings];
     }
 
@@ -63,6 +70,9 @@ internal sealed class InvoiceChecks
             if (preceding.Number.Length == 0) Error("BR-55", $"PrecedingInvoices[{i}].Number is empty. Give the number of the earlier invoice.");
         foreach (var (i, note) in _invoice.Notes.Index())
             if (note.Text.Length == 0) Error("FOL108", $"Notes[{i}].Text is empty. Write a text, or leave the note out.");
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (i, document) in _invoice.SupportingDocuments.Index())
+            if (!names.Add(document.FileName)) Error("BR-DE-22", $"SupportingDocuments[{i}] has the name '{document.FileName}', which another one already has. Capital letters make no difference. Give it another name, because the buyer's software saves both in the same place.");
         foreach (var (name, party) in Parties())
         {
             if (party.CompanyId is { Value.Length: 0 }) Error("FOL108", $"{name}.CompanyId is empty. Give the number, or leave it null.");
@@ -190,16 +200,54 @@ internal sealed class InvoiceChecks
                 : $"Payment.Iban is '{iban}', which is not an IBAN. Folikon can only write accounts with an IBAN into the data. Leave Payment.Iban out, and describe the account in Payment.Terms.");
         }
         if (payment.Iban is null && (payment.Bic ?? payment.AccountName) is not null)
-            Error("BR-50", "There are details of a bank account, but not its number. Set Payment.Iban.");
+        {
+            Error("BR-50", payment.IsCollected
+                ? "Payment.Bic and Payment.AccountName belong to an account that the buyer pays into, but you collect the money. Leave them out."
+                : "There are details of a bank account, but not its number. Set Payment.Iban.");
+        }
     }
 
     /// <summary>
-    /// Whether discounts for paying early would get lost. If nothing has to be paid, as with a copy that became a credit note, only
-    /// the terms are used, and nobody needs the discounts.
+    /// Whether the seller can collect the money, and nobody pays twice. If nothing is due, as with a copy that became a credit note,
+    /// none of this is written, and it does not matter.
     /// </summary>
-    private void CheckEarlyPayments()
+    private void CheckCollection(InvoiceFormat format)
     {
-        if (_invoice.Kind == InvoiceKind.CreditNote || _totals?.Due <= 0 || _invoice.Payment is not { EarlyPayments.Count: > 0 } payment) return;
+        if (_invoice.Kind == InvoiceKind.CreditNote || _totals?.Due <= 0 || _invoice.Payment is not { IsCollected: true } payment) return;
+        List<string> ways = [];
+        if (payment.Iban is not null) ways.Add("Payment.Iban");
+        if (payment.DirectDebit is not null) ways.Add("Payment.DirectDebit");
+        if (payment.Card is not null) ways.Add("Payment.Card");
+        if (ways.Count > 1) Error("FOL130", $"{string.Join(" and ", ways)} are {(ways.Count == 2 ? "both" : "all")} set, so the buyer could pay twice. Keep only one way of paying.");
+        if (payment.EarlyPayments.Count > 0)
+            Error("FOL133", "You collect the money, so the buyer cannot choose to pay early, and nobody knows which amount is meant. Leave Payment.EarlyPayments out. If the buyer gets the discount in any case, give it in Discounts.");
+        if (payment.DirectDebit is not { } debit) return;
+
+        if (debit.Iban is { } iban && !IsIban(iban))
+        {
+            // It belongs to somebody else, and messages end up in log files, so it is not repeated completely.
+            Error("FOL101", $"Payment.DirectDebit.Iban is '{(iban.Length > 8 ? $"{iban[..4]}…{iban[^4..]}" : iban)}', which is not an IBAN: it has a typing mistake, or it is another kind of number. "
+                + (format == InvoiceFormat.XRechnung ? "Correct it. An XRechnung needs it, so it cannot collect money from an account without an IBAN." : "Correct it, or leave it out."));
+        }
+        // Only SEPA has rules for these two, and it only knows euros.
+        var isSepa = _invoice.Currency == "EUR";
+        if (debit.MandateReference.Length == 0) Error("FOL108", "Payment.DirectDebit.MandateReference is empty. Give the reference of the mandate that the buyer signed.");
+        else if (isSepa && (debit.MandateReference.Length > LongestMandate || debit.MandateReference.Any(c => !char.IsAsciiLetterOrDigit(c) && !SepaSigns.Contains(c, StringComparison.Ordinal))))
+            Error("FOL131", $"Payment.DirectDebit.MandateReference is '{debit.MandateReference}', which banks do not accept. It can have at most {LongestMandate} characters: letters without accents, digits, spaces and + ? / - : ( ) . , '. Write it as in the mandate.");
+        if (debit.CreditorId.Length == 0) Error("FOL108", "Payment.DirectDebit.CreditorId is empty. Give the creditor identifier under which you collect money.");
+        else if (isSepa && !CreditorId.HasForm(debit.CreditorId))
+            Error("FOL131", $"Payment.DirectDebit.CreditorId is '{debit.CreditorId}', which is not a SEPA creditor identifier. It begins with a country and two digits, such as \"DE98ZZZ09999999999\", and has at most 35 characters.");
+        else if (isSepa && !CreditorId.HasRightCheckDigits(debit.CreditorId))
+            Warn("FOL132", $"Payment.DirectDebit.CreditorId is '{debit.CreditorId}', and its check digits are wrong. Compare it with the letter in which you got it. If your country calculates them in another way, you can ignore this.");
+    }
+
+    /// <summary>
+    /// Whether discounts for paying early would get lost. An XRechnung has lines for them that need no language. If nothing has to be
+    /// paid, as with a copy that became a credit note, only the terms are used, and nobody needs the discounts.
+    /// </summary>
+    private void CheckEarlyPayments(InvoiceFormat format)
+    {
+        if (format == InvoiceFormat.XRechnung || _invoice.Kind == InvoiceKind.CreditNote || _totals?.Due <= 0 || _invoice.Payment is not { EarlyPayments.Count: > 0, IsCollected: false } payment) return;
         if (payment.Terms is not null)
             Error("FOL104", "Payment.Terms replaces the text for Payment.EarlyPayments, so the discounts would be lost. Describe them in Terms, or leave Terms out.");
         else if (IsKnownCulture(_invoice.Culture, out _) && Labels.Get(_invoice.Culture) is null)
@@ -240,7 +288,11 @@ internal sealed class InvoiceChecks
                 Error("BR-CO-25", "The credit note does not say how the buyer gets the money. Describe it in Payment.Terms, such as \"We will transfer this amount to your account.\"");
         }
         else if (_invoice.Payment is not { } payment || (payment.DueDate is null && payment.Terms is null))
-            Error("BR-CO-25", "The invoice does not say when to pay. Set Payment.DueDate, or describe it in Payment.Terms.");
+        {
+            Error("BR-CO-25", _invoice.Payment is { IsCollected: true }
+                ? "The invoice does not say when you collect the money. Set Payment.DueDate to this day, or describe it in Payment.Terms."
+                : "The invoice does not say when to pay. Set Payment.DueDate, or describe it in Payment.Terms.");
+        }
 
         void CheckNumber(decimal number, string where)
         {
@@ -330,13 +382,7 @@ internal sealed class InvoiceChecks
     private static bool IsIban(string iban)
     {
         if (iban.Length is < 15 or > 34 || !iban.All(char.IsAsciiLetterOrDigit) || !iban[..2].All(char.IsAsciiLetter) || !iban[2..4].All(char.IsAsciiDigit)) return false;
-        var rest = 0;
-        foreach (var c in iban[4..] + iban[..4])
-        {
-            var value = char.IsAsciiDigit(c) ? c - '0' : c - 'A' + 10;
-            rest = (rest * (value > 9 ? 100 : 10) + value) % 97;
-        }
-        return rest == 1;
+        return CheckDigits.Mod97(iban[4..] + iban[..4]) == 1;
     }
 
     private void CheckDates()
@@ -418,6 +464,11 @@ internal sealed class InvoiceChecks
         yield return ("References.DeliveryNote", references.DeliveryNote);
         foreach (var (i, preceding) in _invoice.PrecedingInvoices.Index()) yield return ($"PrecedingInvoices[{i}].Number", preceding.Number);
         foreach (var (i, note) in _invoice.Notes.Index()) yield return ($"Notes[{i}].Text", note.Text);
+        foreach (var (i, document) in _invoice.SupportingDocuments.Index())
+        {
+            yield return ($"SupportingDocuments[{i}].FileName", document.FileName);
+            yield return ($"SupportingDocuments[{i}].Description", document.Description);
+        }
         yield return ("France.LatePaymentPenalties", _invoice.France?.LatePaymentPenalties);
         yield return ("France.RecoveryCosts", _invoice.France?.RecoveryCosts);
         yield return ("France.EarlyPayment", _invoice.France?.EarlyPayment);
@@ -425,6 +476,9 @@ internal sealed class InvoiceChecks
         yield return ("Payment.Bic", _invoice.Payment?.Bic);
         yield return ("Payment.AccountName", _invoice.Payment?.AccountName);
         yield return ("Payment.Reference", _invoice.Payment?.Reference);
+        yield return ("Payment.DirectDebit.MandateReference", _invoice.Payment?.DirectDebit?.MandateReference);
+        yield return ("Payment.DirectDebit.CreditorId", _invoice.Payment?.DirectDebit?.CreditorId);
+        yield return ("Payment.Card.Holder", _invoice.Payment?.Card?.Holder);
 
         static IEnumerable<(string, string?)> Address(string where, Address address) =>
         [

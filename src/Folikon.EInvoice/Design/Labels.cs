@@ -23,6 +23,18 @@ internal sealed record Labels
         Details = "Details",
         DeliverTo = "Lieferadresse",
         HowToPay = "So zahlen Sie",
+        AmountDebited = "Wird abgebucht",
+        AmountCharged = "Wird abgebucht",
+        DebitedOn = "Abbuchung am",
+        ChargedOn = "Abbuchung am",
+        ByDirectDebit = "Zahlung per Lastschrift",
+        ByCard = "Zahlung mit Karte",
+        PaidByCard = "Mit Karte bezahlt",
+        BuyerAccount = "Ihr Konto",
+        MandateReference = "Mandatsreferenz",
+        CreditorId = "Gläubiger-ID",
+        Card = "Karte",
+        CardHolder = "Karteninhaber",
         DeliveryDate = "Lieferdatum",
         Period = "Leistungszeitraum",
         CustomerNumber = "Kundennummer",
@@ -32,6 +44,7 @@ internal sealed record Labels
         Contract = "Vertrag",
         Project = "Projekt",
         DeliveryNote = "Lieferschein",
+        SupportingDocuments = "Anlagen",
         PrecedingInvoice = "Zu Rechnung",
         SupplierNumber = "Lieferantennummer",
         NumberAndDate = "{0} vom {1}",
@@ -59,6 +72,8 @@ internal sealed record Labels
         PaymentReference = "Verwendungszweck",
         TermsDue = "Zahlbar bis {0} ohne Abzug.",
         TermsEarly = "Bei Zahlung bis {0} gewähren wir {1} Skonto, zu zahlen sind dann {2}.",
+        TermsDirectDebit = "Wir buchen {0} am {1} von Ihrem Konto ab. Bitte überweisen Sie nichts.",
+        TermsCard = "Wir buchen {0} am {1} von Ihrer Karte ab. Bitte überweisen Sie nichts.",
         ReverseCharge = "Steuerschuldnerschaft des Leistungsempfängers",
         IntraEuSupply = "Steuerfreie innergemeinschaftliche Lieferung",
         Export = "Steuerfreie Ausfuhrlieferung",
@@ -81,6 +96,18 @@ internal sealed record Labels
         Details = "Détails",
         DeliverTo = "Adresse de livraison",
         HowToPay = "Règlement",
+        AmountDebited = "Montant à prélever",
+        AmountCharged = "Montant à débiter",
+        DebitedOn = "Prélèvement le",
+        ChargedOn = "Débit le",
+        ByDirectDebit = "Paiement par prélèvement",
+        ByCard = "Paiement par carte",
+        PaidByCard = "Payé par carte",
+        BuyerAccount = "Votre compte",
+        MandateReference = "Référence du mandat",
+        CreditorId = "Identifiant créancier",
+        Card = "Carte",
+        CardHolder = "Titulaire",
         DeliveryDate = "Date de livraison",
         Period = "Période",
         CustomerNumber = "Numéro client",
@@ -90,6 +117,7 @@ internal sealed record Labels
         Contract = "Contrat",
         Project = "Projet",
         DeliveryNote = "Bon de livraison",
+        SupportingDocuments = "Pièces jointes",
         PrecedingInvoice = "Facture d’origine",
         SupplierNumber = "Numéro fournisseur",
         NumberAndDate = "{0} du {1}",
@@ -117,6 +145,8 @@ internal sealed record Labels
         PaymentReference = "Référence",
         TermsDue = "Payable au plus tard le {0}.",
         TermsEarly = "En cas de paiement au plus tard le {0}, escompte de {1}, soit {2} à payer.",
+        TermsDirectDebit = "Nous prélèverons {0} sur votre compte le {1}. Vous n’avez aucun virement à faire.",
+        TermsCard = "Nous débiterons votre carte de {0} le {1}. Vous n’avez aucun virement à faire.",
         ReverseCharge = "Autoliquidation",
         IntraEuSupply = "Livraison intracommunautaire exonérée de TVA",
         Export = "Exportation exonérée de TVA",
@@ -139,6 +169,18 @@ internal sealed record Labels
         Details = "Details",
         DeliverTo = "Deliver to",
         HowToPay = "How to pay",
+        AmountDebited = "To be collected",
+        AmountCharged = "To be charged",
+        DebitedOn = "Collection date",
+        ChargedOn = "Charge date",
+        ByDirectDebit = "Payment by direct debit",
+        ByCard = "Payment by card",
+        PaidByCard = "Paid by card",
+        BuyerAccount = "Your account",
+        MandateReference = "Mandate reference",
+        CreditorId = "Creditor ID",
+        Card = "Card",
+        CardHolder = "Cardholder",
         DeliveryDate = "Delivery date",
         Period = "Period",
         CustomerNumber = "Customer number",
@@ -148,6 +190,7 @@ internal sealed record Labels
         Contract = "Contract",
         Project = "Project",
         DeliveryNote = "Delivery note",
+        SupportingDocuments = "Attachments",
         PrecedingInvoice = "Original invoice",
         SupplierNumber = "Supplier number",
         NumberAndDate = "{0} of {1}",
@@ -175,6 +218,8 @@ internal sealed record Labels
         PaymentReference = "Reference",
         TermsDue = "Payable by {0} without deduction.",
         TermsEarly = "If you pay by {0}, you get a discount of {1} and pay {2}.",
+        TermsDirectDebit = "We will collect {0} from your account on {1}. Please do not send a transfer.",
+        TermsCard = "We will charge {0} to your card on {1}. Please do not send a transfer.",
         ReverseCharge = "Reverse charge",
         IntraEuSupply = "Intra-Community supply, exempt from VAT",
         Export = "Export outside the EU, exempt from VAT",
@@ -197,6 +242,18 @@ internal sealed record Labels
     public required string Details { get; init; }
     public required string DeliverTo { get; init; }
     public required string HowToPay { get; init; }
+    public required string AmountDebited { get; init; }
+    public required string AmountCharged { get; init; }
+    public required string DebitedOn { get; init; }
+    public required string ChargedOn { get; init; }
+    public required string ByDirectDebit { get; init; }
+    public required string ByCard { get; init; }
+    public required string PaidByCard { get; init; }
+    public required string BuyerAccount { get; init; }
+    public required string MandateReference { get; init; }
+    public required string CreditorId { get; init; }
+    public required string Card { get; init; }
+    public required string CardHolder { get; init; }
     public required string DeliveryDate { get; init; }
     public required string Period { get; init; }
     public required string CustomerNumber { get; init; }
@@ -206,6 +263,7 @@ internal sealed record Labels
     public required string Contract { get; init; }
     public required string Project { get; init; }
     public required string DeliveryNote { get; init; }
+    public required string SupportingDocuments { get; init; }
     public required string PrecedingInvoice { get; init; }
     public required string SupplierNumber { get; init; }
     public required string NumberAndDate { get; init; }
@@ -233,6 +291,8 @@ internal sealed record Labels
     public required string PaymentReference { get; init; }
     public required string TermsDue { get; init; }
     public required string TermsEarly { get; init; }
+    public required string TermsDirectDebit { get; init; }
+    public required string TermsCard { get; init; }
     public required string ReverseCharge { get; init; }
     public required string IntraEuSupply { get; init; }
     public required string Export { get; init; }

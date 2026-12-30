@@ -107,7 +107,7 @@ public class NullTests
 
     private static object Suitable(Type type, string name)
     {
-        if (type == typeof(string)) return name switch { "culture" or "Culture" => "en-GB", "currency" => "EUR", "Country" => "DE", "format" => "{0} of {1}", "address" => "https://example.com", "path" or "regular" => Logo, _ => "x" };
+        if (type == typeof(string)) return name switch { "culture" or "Culture" => "en-GB", "currency" => "EUR", "Country" => "DE", "LastDigits" => "1234", "format" => "{0} of {1}", "address" => "https://example.com", "path" or "regular" => Logo, _ => "x" };
         if (type == typeof(decimal) || type == typeof(double) || type == typeof(int)) return Convert.ChangeType(1, type, null);
         if (type.IsArray) return Array.CreateInstance(type.GetElementType()!, 0);
         if (type.IsGenericType && type.GetGenericTypeDefinition() is var generic && (generic == typeof(IReadOnlyList<>) || generic == typeof(IEnumerable<>))) return Array.CreateInstance(type.GetGenericArguments()[0], 0);

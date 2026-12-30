@@ -36,6 +36,26 @@ public class ExampleTests
         Assert.All(await mustang, r => Assert.True(r.IsValid && r.Errors.Count == 0, $"{r.File}: {string.Join("\n", r.Errors)}"));
     }
 
+    /// <summary>The file for the authority, and the page for the own records.</summary>
+    [Fact]
+    public async Task The_invoice_to_an_authority_is_accepted()
+    {
+        var (folder, xml) = (TestDirectory.Create(), TestDirectory.Create());
+        AuthorityInvoiceExample.Create(folder);
+        Assert.Equal(["authority-invoice.pdf", "authority-invoice.xml"], Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        File.Move(Path.Combine(folder, "authority-invoice.xml"), Path.Combine(xml, "authority-invoice.xml"));
+
+        var (kosit, mustang, vera) = (Kosit.ValidateAsync(xml, Cancellation), Mustang.ValidateAsync(folder, Cancellation), VeraPdf.ValidateAsync(Directory.GetFiles(folder), Cancellation));
+
+        var accepted = Assert.Single(await kosit);
+        Assert.True(accepted.IsAccepted && accepted.Codes.Count == 0, string.Join("\n", accepted.Messages));
+        var valid = Assert.Single(await mustang);
+        Assert.True(valid.IsValid && valid.Errors.Count == 0, string.Join("\n", valid.Errors));
+        // It has a period instead of a date of delivery; see EInvoiceConformanceTests.
+        Assert.All(valid.Warnings, w => Assert.Contains("PEPPOL-EN16931-R008", w));
+        Assert.All(await vera, r => Assert.True(r.Compliant, $"{r.File} fails {r.Flavour}:\n{r.Details}"));
+    }
+
     [Fact]
     public void The_own_design_shows_every_amount()
     {
@@ -61,7 +81,7 @@ public class ExampleTests
     {
         var invoice = OwnInvoiceDesignExample.Invoice;
         var (gross, transfer) = (invoice.GetTotals().Gross, invoice.Payment! with { EarlyPayments = [new(new(2027, 1, 24), 0.03m)] });
-        Invoice[] nothingDue = [invoice with { Prepaid = gross, Payment = transfer }, invoice with { Prepaid = gross + 10, Payment = transfer }];
+        Invoice[] nothingDue = [invoice with { Prepaid = gross, Payment = transfer }, invoice with { Prepaid = gross + 10, Payment = transfer }, invoice with { Prepaid = gross, Payment = Folikon.Samples.EInvoiceSamples.DirectDebit().Payment }];
         Assert.All(nothingDue, i =>
         {
             using var pdf = Reader.Open(StudioDesign.Create(i).ToArray());
@@ -105,10 +125,13 @@ public class ExampleTests
             invoice with { Kind = InvoiceKind.CreditNote, Prepaid = 0, PrecedingInvoices = [new("1")], Payment = new() { Terms = "Wir überweisen den Betrag." } },
             // Without the number of the company, the invoice would break a rule.
             invoice with { Buyer = invoice.Buyer with { CompanyId = new("FN 445566x") }, Lines = [new("Beratung", 1, Unit.Hour, 90, Vat.ReverseCharge)], Prepaid = 0 },
-            invoice with { Notes = [new("Danke")] }, invoice with { DeliveryPlace = new(invoice.Buyer.Address) },
+            invoice with { Notes = [new("Danke")] }, invoice with { DeliveryPlace = new(invoice.Buyer.Address) }, invoice with { SupportingDocuments = [new("a.pdf", [1])] },
             invoice with { Discounts = [Adjustment.Fixed(10, "Treue", Vat.Standard(0.19m))] }, invoice with { Lines = [line with { PriceQuantity = 100 }] }, invoice with { Lines = [line with { Gtin = "4012345001235" }] },
             invoice with { Lines = [line with { Unit = Unit.Metre }] }, invoice with { References = new() { Contract = "V-1" } }, invoice with { Seller = invoice.Seller with { TaxNumber = "22/815/08154" } },
             invoice with { Buyer = invoice.Buyer with { ContactName = "Kim" } }, Folikon.Samples.EInvoiceSamples.Everything(),
+            // The page would ask for a transfer, although the money is collected.
+            invoice with { Payment = Folikon.Samples.EInvoiceSamples.DirectDebit().Payment }, invoice with { Payment = Folikon.Samples.EInvoiceSamples.Card().Payment },
+            invoice with { Prepaid = invoice.GetTotals().Gross, Payment = Folikon.Samples.EInvoiceSamples.PaidByCard().Payment },
         ];
         Assert.All(refused, i => Assert.Throws<NotSupportedException>(() => StudioDesign.Create(i)));
 

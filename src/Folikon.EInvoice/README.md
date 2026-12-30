@@ -1,7 +1,7 @@
 # Folikon.EInvoice
 
 Electronic invoices for Europe in C#: a PDF that people can read, with the same invoice as data inside. The format is
-Factur-X 1.10 / ZUGFeRD 2.6 in the profile EN 16931.
+Factur-X 1.10 / ZUGFeRD 2.6 in the profile EN 16931. For German authorities, the same invoice becomes an XRechnung 3.0.
 
 ```csharp
 var invoice = new Invoice
@@ -34,20 +34,25 @@ Use the ready-made design in German, French or English, your own layout, or the 
 ## What it covers
 
 - Invoices and credit notes, discounts and charges on lines and on the whole invoice, deposits, discounts for paying early.
+- Transfers, SEPA direct debits and card payments.
 - VAT at any rate, zero rate, exemptions, reverse charge, supplies within the EU, exports, and things outside the scope of VAT.
 - What invoices between French companies need since September 2026: see `Invoice.France`.
+- XRechnung 3.0 for German authorities, as an XML file: `invoice.SaveXRechnung(path)`.
+- Supporting documents such as timesheets, inside the data and attached to the PDF.
 - Archiving (PDF/A-3a) and accessibility (PDF/UA-1).
 
 An invoice with one page takes about 10 ms on a desktop computer, and one with 300 lines about 40 ms. The tests check every kind of
-invoice with [Mustang](https://www.mustangproject.org) and [veraPDF](https://verapdf.org), and the French ones with the
-French rules as well.
+invoice with [Mustang](https://www.mustangproject.org) and [veraPDF](https://verapdf.org), the French ones with the French rules as
+well, and XRechnungen with the [validator of KoSIT](https://github.com/itplr-kosit/validator), which the federal portal also uses.
 
 ## What it does not cover yet
 
-- Payments to somebody other than the seller (factoring), accounts without an IBAN, direct debit and cards.
+- Payments to somebody other than the seller (factoring), and accounts without an IBAN.
+- Other types of invoices, such as corrected invoices and those for parts of a building project, and a rounding amount.
 - Tax representatives, invoices written by the buyer, VAT in a second currency, Italian split payment, the taxes of the Canary Islands.
-- Supporting documents inside the data.
+- Supporting documents in invoices between French companies.
 - The ready-made design in other languages.
-- Formats without a PDF, such as XRechnung as XML or Peppol, and sending invoices to a platform or an authority.
+- XRechnung in the form UBL, or with more than one earlier invoice, and invoices for Peppol.
+- Sending invoices to a platform or an authority.
 
 An invoice that passes all checks has the right form. Whether the taxes in it are right is for you or your tax adviser to decide.

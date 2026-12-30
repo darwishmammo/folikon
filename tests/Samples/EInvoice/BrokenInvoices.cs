@@ -24,6 +24,49 @@ internal static class BrokenInvoices
     /// <summary>Mistakes against the rules for invoices between French companies.</summary>
     public static IReadOnlyList<BrokenInvoice> French { get; } = CreateFrench();
 
+    /// <summary>Mistakes in an XRechnung. As a ZUGFeRD invoice, each of them is right.</summary>
+    public static IReadOnlyList<BrokenInvoice> XRechnung { get; } = CreateXRechnung();
+
+    private static List<BrokenInvoice> CreateXRechnung()
+    {
+        var good = EInvoiceSamples.Authority();
+        var (seller, buyer, line, payment) = (good.Seller, good.Buyer, good.Lines[0], good.Payment!);
+        var place = new Address("Bauhof 1", "12345", "Beispielhausen", "DE");
+        var list = new List<BrokenInvoice>();
+
+        void Add(string code, string hint, Invoice invoice, string name = "", string? official = "same") => list.Add(new(code, hint, invoice, name, official == "same" ? code : official));
+        Invoice Line(InvoiceLine changed) => good with { Lines = [changed] };
+
+        Add("BR-DE-5", "Seller.ContactName", good with { Seller = seller with { ContactName = null } });
+        Add("BR-DE-6", "Seller.Phone", good with { Seller = seller with { Phone = null } });
+        Add("BR-DE-7", "Seller.Email", good with { Seller = seller with { Email = null } });
+        Add("BR-DE-3", "Seller.Address.City", good with { Seller = seller with { Address = seller.Address with { City = "" } } });
+        Add("BR-DE-4", "Seller.Address.PostalCode", good with { Seller = seller with { Address = seller.Address with { PostalCode = " " } } });
+        Add("BR-DE-8", "Buyer.Address.City", good with { Buyer = buyer with { Address = buyer.Address with { City = "" } } });
+        Add("BR-DE-9", "Buyer.Address.PostalCode", good with { Buyer = buyer with { Address = buyer.Address with { PostalCode = "" } } });
+        Add("BR-DE-10", "DeliveryPlace.Address.City", good with { DeliveryPlace = new(place with { City = "" }) });
+        Add("BR-DE-11", "DeliveryPlace.Address.PostalCode", good with { DeliveryPlace = new(place with { PostalCode = "" }) });
+        Add("BR-DE-15", "References.Buyer", good with { References = new() });
+        Add("PEPPOL-EN16931-R020", "Seller.ElectronicAddress", good with { Seller = seller with { ElectronicAddress = null } });
+        Add("PEPPOL-EN16931-R010", "Buyer.ElectronicAddress", good with { Buyer = buyer with { ElectronicAddress = null } });
+        Add("BR-DE-18", "Payment.Terms", good with { Payment = new() { Terms = "#12 beachten", Iban = payment.Iban } }, "other line");
+        Add("BR-DE-18", "Payment.Terms", good with { Payment = new() { Terms = "Sofort.\n#SKONTO#TAGE=7#PROZENT=3#", Iban = payment.Iban } }, "without decimals");
+        // The specification forbids the sign in all other texts, but the validator does not look for it there.
+        Add("BR-DE-18", "Payment.Terms", good with { Payment = new() { Terms = "Zu Bestellung #12", Iban = payment.Iban } }, "inside a line", official: null);
+        Add("BR-DE-18", "Payment.EarlyPayments[0]", good with { Payment = payment with { EarlyPayments = [new(good.Date.AddDays(-1), 0.02m)] } }, "past");
+        // Rounding would make it another discount, which nobody would notice.
+        Add("BR-DE-18", "Payment.EarlyPayments[0]", good with { Payment = payment with { EarlyPayments = [new(good.Date.AddDays(7), 0.01255m)] } }, "decimals", official: null);
+        var december = new Period(new(2026, 12, 1), new(2026, 12, 31));
+        Add("PEPPOL-EN16931-R110", "Lines[0].Period", Line(line with { Period = new(new(2026, 11, 30), new(2026, 12, 4)) }) with { Period = december });
+        Add("PEPPOL-EN16931-R111", "Lines[0].Period", Line(line with { Period = new(new(2026, 12, 4), new(2027, 1, 1)) }) with { Period = december });
+        Add("PEPPOL-EN16931-R040", "Lines[0].Discounts[0]", Line(line with { Quantity = 1, UnitPrice = 333, Discounts = [Adjustment.Percent(0.1m, "Rabatt")] }) with { Currency = "JPY" }, "line");
+        Add("PEPPOL-EN16931-R040", "Charges[0]", Line(line with { Quantity = 1, UnitPrice = 333 }) with { Currency = "JPY", Charges = [Adjustment.Percent(0.1m, "Versand")] }, "invoice");
+        Add("BR-DE-31", "Payment.DirectDebit.Iban", good with { Payment = new() { DueDate = payment.DueDate, DirectDebit = new("M-1", "DE98ZZZ09999999999") } });
+        Add("FOL124", "France", good with { France = new() { Sale = FrenchSale.Goods, LatePaymentPenalties = "Pénalités de retard : 10 %." } }, official: null);
+        Add("FOL125", "PrecedingInvoices", good with { PrecedingInvoices = [new("1"), new("2")] }, official: BrokenInvoice.Schema);
+        return list;
+    }
+
     private static List<BrokenInvoice> Create()
     {
         var good = EInvoiceSamples.German();
@@ -106,6 +149,30 @@ internal static class BrokenInvoices
         Other("FOL104", null, "Payment.EarlyPayments", good with { Payment = payment with { Terms = "Sofort" } });
         Other("FOL106", null, "Payment.Terms", good with { Culture = "it-IT" });
 
+        // Money that the seller collects.
+        var (debit, card, iban) = (EInvoiceSamples.DirectDebit(), EInvoiceSamples.Card(), payment.Iban);
+        Invoice Debit(DirectDebit changed) => debit with { Payment = debit.Payment! with { DirectDebit = changed } };
+        var account = debit.Payment!.DirectDebit!;
+        EarlyPayment[] early = [new(good.Date.AddDays(7), 0.02m)];
+        Other("FOL130", null, "Payment.Iban and Payment.DirectDebit are both set", debit with { Payment = debit.Payment with { Iban = iban } }, "transfer and direct debit");
+        Other("FOL130", null, "Payment.Iban and Payment.Card are both set", card with { Payment = card.Payment! with { Iban = iban, Bic = payment.Bic } }, "transfer and card");
+        Other("FOL130", null, "Payment.Iban and Payment.DirectDebit and Payment.Card are all set", debit with { Payment = debit.Payment with { Iban = iban, Card = new("1234") } }, "all three");
+        Other("FOL131", null, "Payment.DirectDebit.CreditorId", Debit(account with { CreditorId = "98ZZZ09999999999" }), "no country");
+        Other("FOL131", null, "Payment.DirectDebit.CreditorId", Debit(account with { CreditorId = "DE98ZZZ" + new string('0', 29) }), "too long");
+        Other("FOL131", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = new('1', 36) }), "long mandate");
+        Other("FOL131", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = "Mandat Größe" }), "mandate with accents");
+        Other("FOL131", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = "M-1\nM-2" }), "mandate with a line break");
+        Other("FOL133", null, "Discounts", debit with { Payment = debit.Payment with { EarlyPayments = early } }, "direct debit");
+        Other("FOL133", null, "Discounts", card with { Payment = card.Payment with { EarlyPayments = early, Terms = "Now" } }, "card with terms");
+        Other("FOL133", null, "Discounts", debit with { Culture = "it-IT", Payment = debit.Payment with { EarlyPayments = early } }, "other language");
+        Other("FOL101", null, "Payment.DirectDebit.Iban", Debit(account with { Iban = "DE88 3704 0044 0532 0130 00" }), "buyer");
+        Other("FOL108", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = " " }), "mandate");
+        Other("FOL108", null, "Payment.DirectDebit.CreditorId", Debit(account with { CreditorId = "" }) with { Currency = "CHF" }, "creditor");
+        Other("FOL103", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = "a\u0002b" }) with { Currency = "CHF" }, "mandate");
+        Other("FOL103", null, "Payment.Card.Holder", card with { Payment = card.Payment with { Card = new("1234") { Holder = "a\u0002b" } } }, "card");
+        Other("BR-50", null, "Leave them out", debit with { Payment = debit.Payment with { Bic = payment.Bic } }, "direct debit");
+        Official("BR-CO-25", "when you collect the money", debit with { Payment = debit.Payment with { DueDate = null } }, "direct debit");
+
         // Things that no rule number exists for.
         Other("FOL102", null, "Lines[1].Quantity", Line(line with { Quantity = 1_000_000_000_001 }), "quantity");
         Other("FOL102", null, "Lines[1].UnitPrice", Line(line with { UnitPrice = decimal.MaxValue }), "price");
@@ -113,6 +180,9 @@ internal static class BrokenInvoices
         Other("FOL102", null, "PriceQuantity", good with { Lines = [.. Enumerable.Repeat(line with { UnitPrice = 1_000_000_000_000, Quantity = 1_000_000_000_000, PriceQuantity = 0.0001m }, 10)] }, "price quantity");
         Other("FOL102", null, "Discounts[0]", Line(line with { Discounts = [Adjustment.Fixed(2_000_000_000_000, "a")] }), "discount");
         Other("FOL103", null, "Lines[1].Description", Line(line with { Description = "a\u0002b" }));
+        Other("FOL103", null, "SupportingDocuments[0]", good with { SupportingDocuments = [new("a.pdf", [1], "a\u0001b")] }, "document");
+        // Mustang does not know this rule. Readers of the PDF could not tell the files apart either.
+        Other("BR-DE-22", null, "SupportingDocuments[1]", good with { SupportingDocuments = [new("a.pdf", [1]), new("A.PDF", [1])] });
         Other("FOL105", null, "Lines[1].Discounts[0]", Line(line with { Discounts = [Adjustment.Percent(0.1m, "a", Reduced)] }));
         Other("FOL107", null, "Culture", good with { Culture = "xx-YY" });
         Other("FOL108", null, "Notes[0].Text", good with { Notes = [new(" ")] }, "note");
@@ -163,6 +233,7 @@ internal static class BrokenInvoices
         Add("BR-FR-CO-05", "PrecedingInvoices", credit with { PrecedingInvoices = [new("2026-0300")] }, "no date");
         Add("BR-FR-CO-07", "Payment.DueDate", good with { Payment = payment with { DueDate = good.Date.AddDays(-1) } });
         Add("BR-FR-CO-12", "Currency", good with { Currency = "CHF" });
+        Add("FOL123", "SupportingDocuments", good with { SupportingDocuments = [new("a.pdf", [1], "Heures")] }, official: "BR-FR-17");
         // Platforms want to know when it was paid, and that it really was.
         Add("BR-FR-CO-09", "France.PaidOn", good with { Prepaid = good.GetTotals().Gross }, "no date");
         Add("BR-FR-CO-09", "Prepaid", good with { France = france with { Framework = "M2", PaidOn = good.Date } }, "not paid");

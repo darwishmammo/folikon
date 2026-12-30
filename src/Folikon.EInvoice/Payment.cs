@@ -3,11 +3,12 @@ namespace Folikon.EInvoice;
 /// <summary>When and how the invoice is paid.</summary>
 /// <remarks>
 /// If nothing is due any more, and for credit notes, only <see cref="Terms"/> is used. Nobody should be asked to pay
-/// by mistake, for example because a credit note was made as a copy of its invoice.
+/// by mistake, for example because a credit note was made as a copy of its invoice. The only exception is <see cref="Card"/>:
+/// if <see cref="Invoice.Prepaid"/> is the whole amount, the invoice says that it was paid with this card.
 /// </remarks>
 public sealed record Payment
 {
-    /// <summary>The last day for paying (BT-9).</summary>
+    /// <summary>The last day for paying (BT-9). With <see cref="DirectDebit"/> or <see cref="Card"/>, the day on which you collect the money.</summary>
     public DateOnly? DueDate { get; init; }
 
     /// <summary>Discounts for paying earlier, the earliest first. They become part of the payment terms (BT-20).</summary>
@@ -15,6 +16,15 @@ public sealed record Payment
 
     /// <summary>The payment terms in your own words (BT-20). Without them, Folikon describes the due date and discounts.</summary>
     public string? Terms { get; init => field = Given.Optional(value); }
+
+    /// <summary>For collecting the money from the buyer's account. Then the buyer has nothing to transfer, so leave <see cref="Iban"/> out.</summary>
+    public DirectDebit? DirectDebit { get; init; }
+
+    /// <summary>For charging the buyer's card, now or before the invoice was written. Then the buyer has nothing to transfer, so leave <see cref="Iban"/> out.</summary>
+    public PaymentCard? Card { get; init; }
+
+    /// <summary>True if the seller collects the money, so that the buyer has nothing to transfer.</summary>
+    internal bool IsCollected => DirectDebit is not null || Card is not null;
 
     /// <summary>The account to pay into (BT-84). Spaces do not matter.</summary>
     public string? Iban { get; init => field = Given.OptionalCode(value); }
@@ -25,7 +35,10 @@ public sealed record Payment
     /// <summary>Whose account it is, if that is not clear from the seller's name (BT-85).</summary>
     public string? AccountName { get; init => field = Given.Optional(value); }
 
-    /// <summary>What the buyer should write into the transfer (BT-83). Without it, that is the number of the invoice.</summary>
+    /// <summary>
+    /// What the buyer should write into the transfer (BT-83). Without it, that is the number of the invoice. If you collect the money
+    /// with <see cref="DirectDebit"/> or <see cref="Card"/>, it is only on the invoice if you set it.
+    /// </summary>
     public string? Reference { get; init => field = Given.Optional(value); }
 }
 

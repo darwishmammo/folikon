@@ -87,6 +87,94 @@ that is your responsibility.
 The design in [examples/OwnInvoiceDesign](../../examples/OwnInvoiceDesign) shows much more, and refuses an invoice with
 something that it does not show. Its method `OnlyWhatIsShown` works for every layout, so take it over.
 
+## Supporting documents
+
+Timesheets, delivery notes, photos and other proof belong to the invoice as well:
+
+```csharp
+var withProof = invoice with { SupportingDocuments = [SupportingDocument.FromFile("stundenzettel.pdf", "Stunden im Dezember")] };
+```
+
+They can be PDF, PNG, JPEG, CSV, XLSX or ODS, and nothing else. Folikon puts them into the data, which German rules demand,
+and also attaches them to the PDF, where people can open them. The file therefore grows by about twice their size. The ready-made
+design lists them below the notes. In your own layout, name them yourself.
+
+## Direct debit and cards
+
+If you collect the money yourself, say so. Otherwise, the buyer could transfer it as well and pay twice. For a SEPA direct debit, give the
+reference of the mandate and your creditor identifier:
+
+```csharp
+var byDirectDebit = invoice with
+{
+    Payment = new()
+    {
+        DueDate = new(2027, 1, 27),                  // the day on which you collect
+        DirectDebit = new("M-10482-1", "DE98 ZZZ 0999 9999 999") { Iban = "DE89 3704 0044 0532 0130 00" },
+    },
+};
+```
+
+The ready-made design then says "Wird abgebucht" instead of "Zu zahlen", and asks not to transfer anything. The buyer's software reads
+the same from the data. `Iban` is the buyer's account. Only an XRechnung needs it, and in a PDF everybody can read it, so leave it out
+if you do not want that.
+
+This invoice is also the announcement that a direct debit needs. The buyer has to get it 14 days before the money is collected, unless you
+agreed on another time. Folikon does not check this, and it does not collect the money: your bank or payment service does that.
+
+For a card, use `Card` with the last 4 to 6 digits instead. Folikon refuses the whole number, which must never be on an invoice. In a web
+shop, the card is usually charged before the invoice is written. Then the whole amount is prepaid, and the page says "Mit Karte bezahlt":
+
+```csharp
+var paidByCard = invoice with { Prepaid = invoice.GetTotals().Gross, Payment = new() { Card = new("1234") } };
+```
+
+There is nothing special for other ways of paying. Say it in your own words:
+
+```csharp
+var paidWithPayPal = invoice with { Prepaid = invoice.GetTotals().Gross, Payment = new() { Terms = "Bezahlt mit PayPal." } };
+```
+
+In your own layout, look at `invoice.Payment` and show how the money is paid. A page that asks for a transfer would be wrong here.
+
+## Authorities in Germany
+
+German authorities want an **XRechnung**: an XML file without a page. It comes from the same `Invoice`, with a few more details:
+
+```csharp
+var forAuthority = invoice with
+{
+    Seller = invoice.Seller with { ContactName = "Anna Muster", Phone = "+49 221 555 010", Email = "rechnung@muster.example" },
+    Buyer = new()
+    {
+        Name = "Stadt Beispielhausen",
+        Address = new("Rathausplatz 1", "12345", "Beispielhausen", "DE"),
+        ElectronicAddress = ElectronicAddress.LeitwegId("04011000-1234512345-06"),
+    },
+    References = new() { Buyer = "04011000-1234512345-06" },
+};
+forAuthority.SaveXRechnung("rechnung.xml");
+```
+
+The authority tells you its **Leitweg-ID**, usually with the order. It belongs in `References.Buyer`, and leads the invoice to the
+right office. `Buyer.ElectronicAddress` says where the invoice is sent: that can be the same number, or an e-mail address. If
+something is missing, `SaveXRechnung` names all of it at once and writes nothing. Call `CheckXRechnung()` first: it also warns about
+things that are allowed but probably wrong, such as a Leitweg-ID with a typing mistake. Federal authorities also want their order
+number (`References.Order`) and the supplier number that they gave you (`Seller.Number`), if there are any.
+
+Folikon creates the file, and you send it. Three things go wrong easily, by the
+[terms of the federal portal](https://xrechnung-bdr.de/edi/assets/ozg/de/Nutzungsbedingungen-OZG-RE.pdf):
+
+- It takes only the XML file. A ZUGFeRD invoice, which is a PDF, is refused.
+- An e-mail may have only this one attachment. With a PDF beside it, the portal deletes the e-mail.
+- The file can have at most 15 MB, with the supporting documents inside, and at most 200 of them.
+
+States and cities have portals and rules of their own. For your own records, save the same invoice as PDF with `SavePdf`. The program in
+[examples/AuthorityInvoice](../../examples/AuthorityInvoice) does both, with a timesheet that Folikon makes as well.
+
+Folikon writes version 3.0 of the standard in the form CII, which every authority has to accept. In this form, an XRechnung can name
+only one earlier invoice.
+
 ## Data from another program
 
 ```csharp
@@ -105,15 +193,16 @@ foreach (var problem in invoice.Check())
 ```
 
 Saving does the same check and throws an `InvoiceException` with all errors at once. Codes such as `BR-CO-25` are the rules of
-EN 16931. Those that begin with `FOL` are in the [list of messages](../messages.md). A correct form does not mean that the
-taxes are right: that is for you or your tax adviser to decide.
+EN 16931, and `BR-DE-15` is one of XRechnung. Those that begin with `FOL` are in the [list of messages](../messages.md). A correct
+form does not mean that the taxes are right: that is for you or your tax adviser to decide.
 
 ## Germany
 
 Companies in Germany must be able to receive electronic invoices from each other since 1 January 2025. Companies with a
 turnover of more than 800,000 euros in 2026 must also send them from 1 January 2027, and all others from 1 January 2028. There
 are exceptions, for example for small amounts. ZUGFeRD in the profile EN 16931, which Folikon writes, is one of the accepted
-formats. German law also asks for the date of the delivery (`DeliveryDate` or `Period`), and Folikon warns if it is missing.
+formats, and an XRechnung is another. German law also asks for the date of the delivery (`DeliveryDate` or `Period`), and Folikon
+warns if it is missing.
 
 ## France
 

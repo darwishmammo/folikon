@@ -11,12 +11,12 @@ You need the .NET 10 SDK, and Docker for the last two commands.
 dotnet build
 dotnet test --project tests/Folikon.Core.Tests          # also Folikon.Layout.Tests, Folikon.Tests, Folikon.EInvoice.Tests
 pwsh eng/check-package.ps1                              # the packages and the examples in new projects
-dotnet test --project tests/Folikon.Conformance.Tests   # veraPDF, Mustang, approved pictures, examples
+dotnet test --project tests/Folikon.Conformance.Tests   # veraPDF, Mustang, KoSIT, approved pictures, examples
 pwsh eng/check-platforms.ps1                            # same files everywhere, Native AOT
 ```
 
 To use local programs instead of Docker, set `FOLIKON_VERAPDF` to the command of veraPDF, and `FOLIKON_JAVA` to Java 17 or
-later. The tests download Mustang once, to `artifacts/tools`.
+later. The tests download Mustang and the validator of KoSIT once, to `artifacts/tools`.
 
 ## Rules
 

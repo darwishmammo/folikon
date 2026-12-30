@@ -36,7 +36,7 @@ document.Save("quote.pdf");
 
 ```
 dotnet add package Folikon --prerelease             # invoices, reports, letters
-dotnet add package Folikon.EInvoice --prerelease    # adds Factur-X and ZUGFeRD
+dotnet add package Folikon.EInvoice --prerelease    # adds Factur-X, ZUGFeRD and XRechnung
 ```
 
 You need .NET 10 and nothing else: no native files, no browser, no fonts. Folikon is free, also in commercial programs
@@ -59,7 +59,8 @@ You need .NET 10 and nothing else: no native files, no browser, no fonts. Foliko
 ## What you can make
 
 **Electronic invoices.** Describe an invoice once. Folikon calculates the amounts, checks it by the rules of EN 16931, and
-writes a PDF with the matching data inside, in this design or in your own:
+writes a PDF with the matching data inside, in this design or in your own. For German authorities, the same invoice becomes an
+[XRechnung](docs/guide/e-invoices.md#authorities-in-germany):
 
 <img src="tests/Folikon.Conformance.Tests/Approved/einvoice-de-page-1.png" alt="A German invoice with logo, the amount to pay and the due date in large type, seven items, bank details and totals" width="420">
 
@@ -77,8 +78,8 @@ Start with [Getting started](docs/guide/getting-started.md). Then read what you 
 [Servers](docs/guide/servers.md) · [All messages](docs/messages.md) · [Changes](CHANGELOG.md) ·
 [What stays the same](docs/versions.md)
 
-Four complete programs are in [examples](examples): an invoice, an invoice in a design of its own, a report, and a web
-service.
+Five complete programs are in [examples](examples): an invoice, an invoice in a design of its own, an XRechnung for an authority, a
+report, and a web service.
 
 ## What is missing
 

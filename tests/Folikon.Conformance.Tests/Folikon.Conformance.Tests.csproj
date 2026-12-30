@@ -13,6 +13,7 @@
     <ProjectReference Include="../../src/Folikon.EInvoice/Folikon.EInvoice.csproj" />
     <ProjectReference Include="../../src/Folikon.Core/Folikon.Core.csproj" />
     <ProjectReference Include="../../src/Folikon.Layout/Folikon.Layout.csproj" />
+    <ProjectReference Include="../../examples/AuthorityInvoice/AuthorityInvoice.csproj" />
     <ProjectReference Include="../../examples/Invoice/Invoice.csproj" />
     <ProjectReference Include="../../examples/OwnInvoiceDesign/OwnInvoiceDesign.csproj" />
     <ProjectReference Include="../../examples/Report/Report.csproj" />

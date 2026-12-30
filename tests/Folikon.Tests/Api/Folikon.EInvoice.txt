@@ -34,6 +34,12 @@ sealed record Folikon.EInvoice.DeliveryPlace
     new(Address Address)
     string? Name { get; init; }
     void Deconstruct(out Address Address)
+sealed record Folikon.EInvoice.DirectDebit
+    new(string MandateReference, string CreditorId)
+    string CreditorId { get; init; }
+    string MandateReference { get; init; }
+    string? Iban { get; init; }
+    void Deconstruct(out string MandateReference, out string CreditorId)
 sealed record Folikon.EInvoice.EarlyPayment
     DateOnly Until { get; init; }
     decimal Discount { get; init; }
@@ -43,6 +49,7 @@ sealed record Folikon.EInvoice.ElectronicAddress
     new(string Value, string Scheme)
     static ElectronicAddress Email(string address)
     static ElectronicAddress French(string address)
+    static ElectronicAddress LeitwegId(string id)
     string Scheme { get; init; }
     string Value { get; init; }
     void Deconstruct(out string Value, out string Scheme)
@@ -69,7 +76,9 @@ sealed record Folikon.EInvoice.Invoice
     IReadOnlyList<InvoiceLine> Lines { get; required init; }
     IReadOnlyList<InvoiceNote> Notes { get; init; }
     IReadOnlyList<InvoiceProblem> Check()
+    IReadOnlyList<InvoiceProblem> CheckXRechnung()
     IReadOnlyList<PrecedingInvoice> PrecedingInvoices { get; init; }
+    IReadOnlyList<SupportingDocument> SupportingDocuments { get; init; }
     InvoiceKind Kind { get; init; }
     InvoiceTotals GetTotals()
     Payment? Payment { get; init; }
@@ -79,6 +88,7 @@ sealed record Folikon.EInvoice.Invoice
     Seller Seller { get; required init; }
     Task SavePdfAsync(Stream stream, InvoiceDesign? design = default, CancellationToken cancellationToken = default)
     Task SavePdfAsync(string path, InvoiceDesign? design = default, CancellationToken cancellationToken = default)
+    byte[] ToXRechnung()
     byte[] ToXml()
     decimal Prepaid { get; init; }
     new()
@@ -87,6 +97,7 @@ sealed record Folikon.EInvoice.Invoice
     string Number { get; required init; }
     void SavePdf(Stream stream, InvoiceDesign? design = default)
     void SavePdf(string path, InvoiceDesign? design = default)
+    void SaveXRechnung(string path)
 sealed record Folikon.EInvoice.InvoiceDesign
     AttachmentRelationship Relationship { get; init; }
     Color Accent { get; init; }
@@ -163,13 +174,20 @@ abstract record Folikon.EInvoice.Party
     string? VatId { get; init; }
 sealed record Folikon.EInvoice.Payment
     DateOnly? DueDate { get; init; }
+    DirectDebit? DirectDebit { get; init; }
     IReadOnlyList<EarlyPayment> EarlyPayments { get; init; }
+    PaymentCard? Card { get; init; }
     new()
     string? AccountName { get; init; }
     string? Bic { get; init; }
     string? Iban { get; init; }
     string? Reference { get; init; }
     string? Terms { get; init; }
+sealed record Folikon.EInvoice.PaymentCard
+    new(string LastDigits)
+    string LastDigits { get; init; }
+    string? Holder { get; init; }
+    void Deconstruct(out string LastDigits)
 sealed record Folikon.EInvoice.Period
     DateOnly? From { get; init; }
     DateOnly? To { get; init; }
@@ -192,6 +210,11 @@ sealed record Folikon.EInvoice.Seller : Party
     new()
     string? LegalInformation { get; init; }
     string? TaxNumber { get; init; }
+sealed class Folikon.EInvoice.SupportingDocument
+    new(string fileName, byte[] content, string? description = default)
+    static SupportingDocument FromFile(string path, string? description = default)
+    string FileName { get; }
+    string? Description { get; }
 sealed record Folikon.EInvoice.Unit
     static Unit CubicMetre { get; }
     static Unit Day { get; }

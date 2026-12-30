@@ -93,7 +93,7 @@ Use the builders only inside `Pdf.Create`. Changing one of them afterwards chang
 | [Tables](tables.md) | Columns, totals, spans, and what happens at the end of a page |
 | [Pages](pages.md) | Sizes, headers and footers, columns, sections, contents and bookmarks |
 | [Images](images.md) | PNG, JPEG and SVG, and charts |
-| [Electronic invoices](e-invoices.md) | Factur-X and ZUGFeRD for Germany and France |
+| [Electronic invoices](e-invoices.md) | Factur-X and ZUGFeRD for Germany and France, XRechnung for German authorities |
 | [Fonts](fonts.md) | Fonts of your own, and characters that a font lacks |
 | [Accessibility and archiving](accessibility.md) | What Folikon guarantees, and what only you can do |
 | [Servers](servers.md) | Web applications, threads, memory, and files from strangers |

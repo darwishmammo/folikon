@@ -31,13 +31,16 @@ public class ApprovedPictureTests
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
-    [Theory, InlineData("de", 1, new[] { 1 }), InlineData("fr", 13, new[] { 1, 13 }), InlineData("en", 1, new[] { 1 })]
+    [Theory, InlineData("de", 1, new[] { 1 }), InlineData("fr", 13, new[] { 1, 13 }), InlineData("en", 1, new[] { 1 }), InlineData("debit", 1, new[] { 1 }), InlineData("card", 1, new[] { 1 }), InlineData("paid", 1, new[] { 1 })]
     public void Electronic_invoices_look_as_approved(string language, int pageCount, int[] pages)
     {
         var (invoice, accent) = language switch
         {
             "de" => (EInvoiceSamples.German(), "#1F4E79"),
             "fr" => (EInvoiceSamples.French(), "#7A1F3D"),
+            "debit" => (EInvoiceSamples.DirectDebit(), "#1F4E79"),
+            "card" => (EInvoiceSamples.Card(), "#1F4E79"),
+            "paid" => (EInvoiceSamples.PaidByCard(), "#1F4E79"),
             _ => (EInvoiceSamples.EnglishCreditNote(), "#0B6E4F"),
         };
         var logo = language == "de" ? ImageSource.FromFile(Path.Combine(AppContext.BaseDirectory, "sample-logo.png")) : null;

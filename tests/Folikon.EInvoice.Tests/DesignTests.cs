@@ -9,13 +9,16 @@ public class DesignTests
 {
     private static readonly InvoiceDesign Fixed = new() { Created = new(2026, 12, 28, 9, 0, 0, TimeSpan.Zero), Website = "www.muster.example" };
 
-    public static TheoryData<string> Samples => ["de", "fr", "en", "everything"];
+    public static TheoryData<string> Samples => ["de", "fr", "en", "everything", "debit", "card", "paid by card"];
 
     private static Invoice Get(string sample) => sample switch
     {
         "de" => EInvoiceSamples.German(),
         "fr" => EInvoiceSamples.French(40),
         "en" => EInvoiceSamples.EnglishCreditNote(),
+        "debit" => EInvoiceSamples.DirectDebit(),
+        "card" => EInvoiceSamples.Card(),
+        "paid by card" => EInvoiceSamples.PaidByCard(),
         _ => EInvoiceSamples.Everything(),
     };
 
@@ -263,6 +266,18 @@ public class DesignTests
         Assert.All(["Vorstand: Bo Meier", "Amtsgericht Hamburg", "22/815/08154", "DE-HRB-98765", "Buchhaltung", "+49 40 555 0199", "fragen@verkaeufer.example", "www.verkaeufer.example"], t => Assert.Contains(PageCheck.Squeeze(t), text));
         // At the end, so that nobody has to listen to it before the amounts.
         Assert.True(text.IndexOf("22/815/08154", StringComparison.Ordinal) > text.LastIndexOf("SEK", StringComparison.Ordinal));
+    }
+
+    [Theory, InlineData("de-DE", "Anlagen"), InlineData("fr-FR", "Pièces jointes"), InlineData("en-GB", "Attachments")]
+    public void Supporting_documents_are_named(string culture, string label)
+    {
+        var invoice = EInvoiceSamples.German() with { Culture = culture, SupportingDocuments = [new("a.pdf", [1], "Stunden im Dezember"), new("b.png", [1])] };
+        var lines = Text(invoice).Split('\n');
+        Assert.Equal([label, "a.pdf: Stunden im Dezember", "b.png"], lines.Select(l => l.TrimEnd()).SkipWhile(l => l != label).Take(3));
+        // What is said about the sender follows once, as after notes.
+        using var pdf = new PdfInspector(invoice.ToPdf(Fixed).ToArray());
+        Assert.Equal(2, ReadAloud(pdf).Split("AmtsgerichtKöln").Length);
+        Assert.Contains("b.pngGeschäftsführung", ReadAloud(pdf));
     }
 
     /// <summary>A last page with nothing but the small line about the sender would look like a mistake.</summary>

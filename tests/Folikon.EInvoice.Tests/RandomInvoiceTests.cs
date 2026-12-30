@@ -25,6 +25,15 @@ public class RandomInvoiceTests
     }
 
     [Fact]
+    public void Amounts_of_an_XRechnung_obey_every_rule() => Parallel.For(0, 2000, seed =>
+    {
+        var invoice = RandomInvoice.CreateXRechnung(seed);
+        Assert.True(!invoice.CheckXRechnung().Any(p => !p.IsWarning), $"Seed {seed}: {string.Join("; ", invoice.CheckXRechnung())}");
+        var problems = FindWrongAmounts(XDocument.Load(new MemoryStream(invoice.ToXRechnung())), decimals: 2);
+        Assert.True(problems.Count == 0, $"Seed {seed}: {string.Join("; ", problems)}");
+    });
+
+    [Fact]
     public void Everything_in_the_xml_is_on_the_page()
     {
         Parallel.For(0, 100, new() { MaxDegreeOfParallelism = 4 }, seed =>

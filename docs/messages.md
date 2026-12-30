@@ -2,15 +2,16 @@
 
 Every warning and every problem of an invoice has a code that stays the same. Programs can check for it; the text can get
 clearer with a new version. Codes that begin with `BR-` are not listed here: they are the
-[rules of EN 16931](https://docs.peppol.eu/poacc/billing/3.0/rules/ubl-tc434/), and those with `BR-FR-` are French ones.
+[rules of EN 16931](https://docs.peppol.eu/poacc/billing/3.0/rules/ubl-tc434/), those with `BR-FR-` are French, and those with
+`BR-DE-` are German. `PEPPOL-` stands for rules that XRechnung takes from Peppol.
 
 Errors without a code are exceptions. Their message always says what is wrong, where, and how to fix it.
 
 **While a document is created** you find warnings in `document.Warnings`:
 [FOL001](#fol001) · [FOL002](#fol002) · [FOL010](#fol010) · [FOL011](#fol011) · [FOL012](#fol012)
 
-**Problems of an invoice** are in `invoice.Check()` and in `InvoiceException.Problems`. Errors stop the invoice; warnings are also in
-`document.Warnings`.
+**Problems of an invoice** are in `invoice.Check()` or `invoice.CheckXRechnung()`, and in `InvoiceException.Problems`. Errors stop
+the invoice. The warnings of a PDF are also in `document.Warnings`; those of an XRechnung are only in `CheckXRechnung()`.
 
 ## FOL001
 
@@ -42,7 +43,8 @@ the link. If it matters, put it into the document as well.
 
 ## FOL101
 
-**The IBAN is wrong.** Its check digits do not match, or it does not have the right form. Copy it again from the bank.
+**The IBAN is wrong.** Its check digits do not match, or it does not have the right form. Copy it again from the bank. The message says
+whether it is yours (`Payment.Iban`) or the buyer's (`Payment.DirectDebit.Iban`).
 
 ## FOL102
 
@@ -142,3 +144,61 @@ document already has an invoice.
 
 **Warning: a credit note has a `Prepaid` amount,** so it says that this part was already paid back. Set it to 0 if the buyer still
 gets all of the money.
+
+## FOL123
+
+**An invoice between French companies has supporting documents.** The French rules allow only fixed words as their description, and
+Folikon does not know them yet. Leave `SupportingDocuments` empty, and send the documents separately.
+
+## FOL124
+
+**`Invoice.France` is set, but the invoice is written as XRechnung.** That is a German format, which cannot hold these details. Use a
+copy without them: `(invoice with { France = null }).SaveXRechnung(path)`.
+
+## FOL125
+
+**An XRechnung names several earlier invoices.** The form of XRechnung that Folikon writes (CII) has room for only one. Leave the most
+important one in `PrecedingInvoices`, and name the others in `Notes`.
+
+## FOL126
+
+**Warning: a "Leitweg-ID" has wrong check digits or another form.** The last two digits follow from all others, so one of them was
+probably typed wrongly. The authority would not receive the invoice. Compare the number with the one in the order. If the buyer uses
+numbers of another kind that only look similar, you can ignore this.
+
+## FOL127
+
+**Warning: an XRechnung does not say where to pay.** Set `Payment.Iban`, or describe the way of paying in `Payment.Terms`.
+
+## FOL128
+
+**Warning: an XRechnung is larger than 15 MB, or has more than 200 supporting documents.** The invoice portal of the German federation
+refuses it then. In the XML, a document needs a third more than its own size. Make the documents smaller, put several into one PDF, or
+ask the authority for another way.
+
+## FOL129
+
+**Warning: a code is newer than the validator of the authorities.** The European standard allows it, but the validator for XRechnung of
+31 August 2026 does not know it and refuses the invoice. This concerns the country `SS` (South Sudan), the currency `STN`, the registers
+`0249` to `0251`, the address scheme `9960` and the Spanish reasons `VATEX-ES-…`. Use another code if one fits, or ask the authority.
+
+## FOL130
+
+**An invoice has more than one way of paying.** You collect the money by direct debit or card, but the invoice also has an account for a
+transfer, or both of these. The buyer could pay twice. Keep only one of `Payment.Iban`, `Payment.DirectDebit` and `Payment.Card`.
+
+## FOL131
+
+**The details of a SEPA direct debit have a form that no bank accepts.** A creditor identifier begins with a country and two digits, such as
+`DE98ZZZ09999999999`. A mandate reference can have letters without accents, digits, spaces and a few signs. Both have at most 35
+characters.
+
+## FOL132
+
+**Warning: the check digits of a creditor identifier are wrong,** so it probably has a typing mistake. Compare it with the letter in which
+you got it. If your country calculates them in another way, you can ignore this.
+
+## FOL133
+
+**Discounts for paying early, but the seller collects the money.** The buyer cannot choose to pay early then, and nobody knows which amount
+is collected. Leave `Payment.EarlyPayments` out. If the buyer gets the discount in any case, give it in `Discounts`.

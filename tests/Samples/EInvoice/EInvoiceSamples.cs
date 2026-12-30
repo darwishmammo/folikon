@@ -55,6 +55,22 @@ internal static class EInvoiceSamples
         },
     };
 
+    /// <summary>The seller collects the money from the buyer's account.</summary>
+    public static Invoice DirectDebit() => German() with
+    {
+        Payment = new() { DueDate = new(2027, 1, 27), DirectDebit = new("M-10482-1", "DE98 ZZZ 0999 9999 999") { Iban = "DE89 3704 0044 0532 0130 00" } },
+    };
+
+    /// <summary>The seller charges the buyer's card. In English.</summary>
+    public static Invoice Card() => German() with { Culture = "en-IE", Payment = new() { DueDate = new(2027, 1, 4), Card = new("1234") { Holder = "Erika Muster" } } };
+
+    /// <summary>As in a web shop: the card was charged before the invoice was written. In French.</summary>
+    public static Invoice PaidByCard()
+    {
+        var invoice = German();
+        return invoice with { Culture = "fr-FR", Prepaid = invoice.GetTotals().Gross, Payment = new() { Card = new("1234") } };
+    }
+
     /// <summary>To a German authority: with everything that an XRechnung needs, one discount for paying early, and two supporting documents.</summary>
     public static Invoice Authority() => new()
     {

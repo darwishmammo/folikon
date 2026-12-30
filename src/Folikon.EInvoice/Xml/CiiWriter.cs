@@ -176,15 +176,19 @@ internal sealed class CiiWriter
 
     private void WriteSettlement()
     {
+        Text("ram:CreditorReferenceID", _payment.DirectDebit?.CreditorId);
         Text("ram:PaymentReference", _payment.Reference);
         Text("ram:InvoiceCurrencyCode", _invoice.Currency);
-        if (_payment.Iban is not null)
+        if (_payment is not { Iban: null, DirectDebit: null, Card: null })
         {
             Part("ram:SpecifiedTradeSettlementPaymentMeans", () =>
             {
-                // UNTDID 4461: a SEPA transfer, which is only possible in euros, or any other transfer.
-                Text("ram:TypeCode", _invoice.Currency == "EUR" ? "58" : "30");
-                Part("ram:PayeePartyCreditorFinancialAccount", () => { Text("ram:IBANID", _payment.Iban); Text("ram:AccountName", _payment.AccountName); });
+                // UNTDID 4461: a direct debit, a card or a transfer. SEPA has codes of its own, and is only possible in euros.
+                var isEuro = _invoice.Currency == "EUR";
+                Text("ram:TypeCode", _payment.DirectDebit is not null ? (isEuro ? "59" : "49") : _payment.Card is not null ? "48" : isEuro ? "58" : "30");
+                if (_payment.Card is { } card) Part("ram:ApplicableTradeSettlementFinancialCard", () => { Text("ram:ID", card.LastDigits); Text("ram:CardholderName", card.Holder); });
+                if (_payment.DirectDebit?.Iban is { } debited) Part("ram:PayerPartyDebtorFinancialAccount", () => Text("ram:IBANID", debited));
+                if (_payment.Iban is not null) Part("ram:PayeePartyCreditorFinancialAccount", () => { Text("ram:IBANID", _payment.Iban); Text("ram:AccountName", _payment.AccountName); });
                 if (_payment.Bic is not null) Part("ram:PayeeSpecifiedCreditorFinancialInstitution", () => Text("ram:BICID", _payment.Bic));
             });
         }
@@ -202,12 +206,13 @@ internal sealed class CiiWriter
         foreach (var discount in _totals.Discounts) WriteAdjustment(discount, isCharge: false, hasVat: true);
         foreach (var charge in _totals.Charges) WriteAdjustment(charge, isCharge: true, hasVat: true);
         var payday = _payment.DueDate ?? _payment.PaidOn;
-        if (_payment.Terms is not null || payday is not null)
+        if (_payment.Terms is not null || payday is not null || _payment.DirectDebit is not null)
         {
             Part("ram:SpecifiedTradePaymentTerms", () =>
             {
                 Text("ram:Description", _payment.Terms);
                 if (payday is { } date) Date("ram:DueDateDateTime", date);
+                Text("ram:DirectDebitMandateID", _payment.DirectDebit?.MandateReference);
             });
         }
         Part("ram:SpecifiedTradeSettlementHeaderMonetarySummation", () =>

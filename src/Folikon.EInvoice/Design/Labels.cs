@@ -60,6 +60,8 @@ internal sealed record Labels
         PaymentReference = "Verwendungszweck",
         TermsDue = "Zahlbar bis {0} ohne Abzug.",
         TermsEarly = "Bei Zahlung bis {0} gewähren wir {1} Skonto, zu zahlen sind dann {2}.",
+        TermsDirectDebit = "Wir buchen {0} am {1} von Ihrem Konto ab. Bitte überweisen Sie nichts.",
+        TermsCard = "Wir buchen {0} am {1} von Ihrer Karte ab. Bitte überweisen Sie nichts.",
         ReverseCharge = "Steuerschuldnerschaft des Leistungsempfängers",
         IntraEuSupply = "Steuerfreie innergemeinschaftliche Lieferung",
         Export = "Steuerfreie Ausfuhrlieferung",
@@ -119,6 +121,8 @@ internal sealed record Labels
         PaymentReference = "Référence",
         TermsDue = "Payable au plus tard le {0}.",
         TermsEarly = "En cas de paiement au plus tard le {0}, escompte de {1}, soit {2} à payer.",
+        TermsDirectDebit = "Nous prélèverons {0} sur votre compte le {1}. Vous n’avez aucun virement à faire.",
+        TermsCard = "Nous débiterons votre carte de {0} le {1}. Vous n’avez aucun virement à faire.",
         ReverseCharge = "Autoliquidation",
         IntraEuSupply = "Livraison intracommunautaire exonérée de TVA",
         Export = "Exportation exonérée de TVA",
@@ -178,6 +182,8 @@ internal sealed record Labels
         PaymentReference = "Reference",
         TermsDue = "Payable by {0} without deduction.",
         TermsEarly = "If you pay by {0}, you get a discount of {1} and pay {2}.",
+        TermsDirectDebit = "We will collect {0} from your account on {1}. Please do not send a transfer.",
+        TermsCard = "We will charge {0} to your card on {1}. Please do not send a transfer.",
         ReverseCharge = "Reverse charge",
         IntraEuSupply = "Intra-Community supply, exempt from VAT",
         Export = "Export outside the EU, exempt from VAT",
@@ -237,6 +243,8 @@ internal sealed record Labels
     public required string PaymentReference { get; init; }
     public required string TermsDue { get; init; }
     public required string TermsEarly { get; init; }
+    public required string TermsDirectDebit { get; init; }
+    public required string TermsCard { get; init; }
     public required string ReverseCharge { get; init; }
     public required string IntraEuSupply { get; init; }
     public required string Export { get; init; }

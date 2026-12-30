@@ -34,6 +34,12 @@ sealed record Folikon.EInvoice.DeliveryPlace
     new(Address Address)
     string? Name { get; init; }
     void Deconstruct(out Address Address)
+sealed record Folikon.EInvoice.DirectDebit
+    new(string MandateReference, string CreditorId)
+    string CreditorId { get; init; }
+    string MandateReference { get; init; }
+    string? Iban { get; init; }
+    void Deconstruct(out string MandateReference, out string CreditorId)
 sealed record Folikon.EInvoice.EarlyPayment
     DateOnly Until { get; init; }
     decimal Discount { get; init; }
@@ -168,13 +174,20 @@ abstract record Folikon.EInvoice.Party
     string? VatId { get; init; }
 sealed record Folikon.EInvoice.Payment
     DateOnly? DueDate { get; init; }
+    DirectDebit? DirectDebit { get; init; }
     IReadOnlyList<EarlyPayment> EarlyPayments { get; init; }
+    PaymentCard? Card { get; init; }
     new()
     string? AccountName { get; init; }
     string? Bic { get; init; }
     string? Iban { get; init; }
     string? Reference { get; init; }
     string? Terms { get; init; }
+sealed record Folikon.EInvoice.PaymentCard
+    new(string LastDigits)
+    string LastDigits { get; init; }
+    string? Holder { get; init; }
+    void Deconstruct(out string LastDigits)
 sealed record Folikon.EInvoice.Period
     DateOnly? From { get; init; }
     DateOnly? To { get; init; }

@@ -1,7 +1,8 @@
 # Direct debit and card payments: design
 
 Date: 30 December 2026
-Status: proposal, waiting for the owner
+Status: approved by the owner on 30 December 2026. While writing the plan, one point had to be corrected: the page shows the buyer's
+whole IBAN, see [Proposals to check](#proposals-to-check), number 3.
 
 ## What we are building, and why
 
@@ -50,16 +51,15 @@ The page then changes its words. Everything else stays where it is:
 │ 1.360,62 €       │ 27.01.2027       │ 28.12.2026       │
 └──────────────────┴──────────────────┴──────────────────┘
   ...
-┌───────────────────────────────────────┐
-│ Zahlung per Lastschrift               │                      today: So zahlen Sie
-│ Wir buchen 1.360,62 € am 27.01.2027   │
-│ von Ihrem Konto ab. Bitte überweisen  │
-│ Sie nichts.                           │
-│                                       │
-│ Ihr Konto        DE89 … 3000          │
-│ Mandatsreferenz  M-10482-1            │
-│ Gläubiger-ID     DE98ZZZ09999999999   │
-└───────────────────────────────────────┘
+┌──────────────────────────────────────────────┐
+│ Zahlung per Lastschrift                      │               today: So zahlen Sie
+│ Wir buchen 1.360,62 € am 27.01.2027 von      │
+│ Ihrem Konto ab. Bitte überweisen Sie nichts. │
+│                                              │
+│ Ihr Konto DE89 3704 0044 0532 0130 00        │
+│ Mandatsreferenz M-10482-1                    │
+│ Gläubiger-ID DE98ZZZ09999999999              │
+└──────────────────────────────────────────────┘
 ```
 
 With these details, the invoice is also the announcement that a direct debit needs: it has
@@ -122,7 +122,8 @@ Only additions. `Payment` gets `DirectDebit? DirectDebit` and `PaymentCard? Card
 | Details | Ihr Konto, Mandatsreferenz, Gläubiger-ID, Karte, Karteninhaber | Votre compte, Référence du mandat, Identifiant créancier, Carte, Titulaire | Your account, Mandate reference, Creditor ID, Card, Cardholder |
 
 - `Payment.Terms` replaces the sentence, as it does today. The headings stay.
-- The page shows only the first four and the last four characters of the buyer's IBAN. The data have all of it.
+- The page shows the buyer's whole IBAN if it is given. Whoever does not want that leaves `Iban` out: only an XRechnung needs it, and
+  that has no page.
 - For an invoice that was already paid by card, the box has the heading and the details, but no sentence. The big amount keeps its
   words: "Zu zahlen 0,00 €".
 
@@ -176,12 +177,16 @@ It becomes part of **1.1.0**, together with XRechnung. The work happens on the b
 
 1. **Approach A,** with two properties.
 2. **The words on the page,** above all "Wird abgebucht" and "Bitte überweisen Sie nichts."
-3. **The buyer's IBAN is shortened on the page.** Printed invoices get passed around, and the buyer knows their own account.
+3. **The buyer's whole IBAN is on the page.** The approved version shortened it to "DE89 … 3000". But the specification of Factur-X 1.10
+   says in its second principle (rule BR-HYBRID-17) that the page contains all information that is in the data. The official sample with a
+   direct debit shows the whole number as well.
 4. **Setting two ways of paying is an error,** not a warning.
 5. **No early-payment discount** together with a direct debit or a card.
 
 ## Left to the builder
 
 - How the choice of words is divided between `PaymentDetails`, `Labels` and `ModernDesign`.
-- The longest mandate reference that banks accept. It should be 35 characters, but we have not read an official source for it yet.
-- Whether the French rules want something else for invoices that are collected.
+
+Settled while writing the plan: a mandate reference has
+[at most 35 characters](https://scelliuspaiement.labanquepostale.fr/doc/en-EN/form-payment/payment-method/sepa/the-unique-mandate-reference.html),
+and the French rules (version 1.4.04) say nothing about the way of paying.

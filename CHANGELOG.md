@@ -23,6 +23,10 @@ Existing invoices stay the same.
 **Correction.** A credit note or a paid invoice can be a copy that still has `Payment.EarlyPayments`. Together with `Payment.Terms`,
 this was an error, although nobody needs the discounts then, and the messages did not say how to solve it.
 
+**If you copied the design in `examples/OwnInvoiceDesign`:** it asked for payment even if nothing was due any more. In
+[StudioDesign.cs](examples/OwnInvoiceDesign/StudioDesign.cs), two places changed: the one that sets `payment`, and the heading above the
+bank details. The ready-made design never had this mistake.
+
 ## 1.0.0-rc.2 (28 December 2026)
 
 The last corrections that would break a promise after 1.0, because they turn something into an error. The API has the same

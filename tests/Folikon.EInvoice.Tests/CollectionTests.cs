@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Folikon.Core.Tests;
 using Folikon.Samples;
 
 namespace Folikon.EInvoice.Tests;
@@ -84,6 +85,66 @@ public class CollectionTests
         Assert.Equal("123456", new PaymentCard(" 123456 ").LastDigits);
         Assert.Null((new PaymentCard("1234") { Holder = " " }).Holder);
         Assert.Null((debit with { Iban = "" }).Iban);
+    }
+
+    [Theory]
+    [InlineData("de-DE", "Wird abgebucht", "Abbuchung am", "Zahlung per Lastschrift", "Bitte überweisen Sie nichts.", "Mandatsreferenz", "Gläubiger-ID", "Ihr Konto", "Zu zahlen", "So zahlen Sie", "Bitte zahlen bis")]
+    [InlineData("fr-FR", "Montant à prélever", "Prélèvement le", "Paiement par prélèvement", "Vous n’avez aucun virement à faire.", "Référence du mandat", "Identifiant créancier", "Votre compte", "À payer", "Règlement", "À payer au plus tard le")]
+    [InlineData("en-IE", "To be collected", "Collection date", "Payment by direct debit", "Please do not send a transfer.", "Mandate reference", "Creditor ID", "Your account", "Amount due", "How to pay", "Please pay by")]
+    public void A_direct_debit_does_not_ask_for_a_transfer(string culture, string amount, string day, string heading, string sentence, string mandate, string creditor, string account, params string[] never)
+    {
+        var text = PageText(EInvoiceSamples.DirectDebit() with { Culture = culture });
+        Assert.All([amount, day, heading, sentence, $"{mandate} M-10482-1", $"{creditor} DE98ZZZ09999999999", $"{account} DE89 3704 0044 0532 0130 00"], t => Assert.Contains(PageCheck.Squeeze(t), text));
+        Assert.All(never, t => Assert.DoesNotContain(PageCheck.Squeeze(t), text));
+    }
+
+    [Theory]
+    [InlineData("de-DE", "Wird abgebucht", "Abbuchung am", "Zahlung mit Karte", "Bitte überweisen Sie nichts.", "Karte", "Karteninhaber", "Zu zahlen", "So zahlen Sie", "Bitte zahlen bis")]
+    [InlineData("fr-FR", "Montant à débiter", "Débit le", "Paiement par carte", "Vous n’avez aucun virement à faire.", "Carte", "Titulaire", "À payer", "Règlement", "À payer au plus tard le")]
+    [InlineData("en-IE", "To be charged", "Charge date", "Payment by card", "Please do not send a transfer.", "Card", "Cardholder", "Amount due", "How to pay", "Please pay by")]
+    public void A_card_does_not_ask_for_a_transfer(string culture, string amount, string day, string heading, string sentence, string card, string holder, params string[] never)
+    {
+        var text = PageText(EInvoiceSamples.Card() with { Culture = culture });
+        Assert.All([amount, day, heading, sentence, $"{card} … 1234", $"{holder} Erika Muster"], t => Assert.Contains(PageCheck.Squeeze(t), text));
+        Assert.All(never, t => Assert.DoesNotContain(PageCheck.Squeeze(t), text));
+    }
+
+    [Theory]
+    [InlineData("de-DE", "Mit Karte bezahlt", "Karte", "Zu zahlen", "Wird abgebucht", "Abbuchung am", "Zahlung mit Karte", "So zahlen Sie", "Bitte überweisen Sie nichts.")]
+    [InlineData("fr-FR", "Payé par carte", "Carte", "À payer", "Montant à débiter", "Débit le", "Paiement par carte", "Règlement", "Vous n’avez aucun virement à faire.")]
+    [InlineData("en-IE", "Paid by card", "Card", "Amount due", "To be charged", "Charge date", "Payment by card", "How to pay", "Please do not send a transfer.")]
+    public void An_invoice_paid_by_card_says_so(string culture, string heading, string card, string due, params string[] never)
+    {
+        // A day that is left over from before is not shown either.
+        var paid = EInvoiceSamples.PaidByCard();
+        var text = PageText(paid with { Culture = culture, Payment = paid.Payment! with { DueDate = new(2027, 1, 4) } });
+        Assert.All([heading, $"{card} … 1234", due], t => Assert.Contains(PageCheck.Squeeze(t), text));
+        Assert.All(never, t => Assert.DoesNotContain(PageCheck.Squeeze(t), text));
+    }
+
+    [Fact]
+    public void A_deposit_leaves_the_rest_to_be_collected()
+    {
+        var text = PageText(EInvoiceSamples.DirectDebit() with { Prepaid = 360.62m });
+        // In the large type at the top, and below the totals.
+        Assert.Equal(2, text.Split("Wirdabgebucht1.000,00€").Length - 1);
+        Assert.DoesNotContain("Zuzahlen", text);
+    }
+
+    [Fact]
+    public void Own_terms_replace_only_the_sentence()
+    {
+        var debit = EInvoiceSamples.DirectDebit();
+        var text = PageText(debit with { Payment = debit.Payment! with { Terms = "Wir buchen in drei Tagen ab.", DueDate = null } });
+        Assert.All(["ZahlungperLastschrift", "WirbuchenindreiTagenab.", "M-10482-1", "Wirdabgebucht"], t => Assert.Contains(t, text));
+        Assert.All(["BitteüberweisenSienichts", "Abbuchungam"], t => Assert.DoesNotContain(t, text));
+    }
+
+    /// <summary>What is on the pages, without any spaces, because lines can end anywhere.</summary>
+    private static string PageText(Invoice invoice)
+    {
+        using var pdf = new PdfInspector(invoice.ToPdf().ToArray());
+        return PageCheck.Squeeze(string.Concat(pdf.Pdf.GetPages().Select(p => p.Text)));
     }
 
     private static XElement Settlement(Invoice invoice) => XDocument.Load(new MemoryStream(invoice.ToXml())).Descendants(Ram + "ApplicableHeaderTradeSettlement").Single();

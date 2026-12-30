@@ -9,13 +9,16 @@ public class DesignTests
 {
     private static readonly InvoiceDesign Fixed = new() { Created = new(2026, 12, 28, 9, 0, 0, TimeSpan.Zero), Website = "www.muster.example" };
 
-    public static TheoryData<string> Samples => ["de", "fr", "en", "everything"];
+    public static TheoryData<string> Samples => ["de", "fr", "en", "everything", "debit", "card", "paid by card"];
 
     private static Invoice Get(string sample) => sample switch
     {
         "de" => EInvoiceSamples.German(),
         "fr" => EInvoiceSamples.French(40),
         "en" => EInvoiceSamples.EnglishCreditNote(),
+        "debit" => EInvoiceSamples.DirectDebit(),
+        "card" => EInvoiceSamples.Card(),
+        "paid by card" => EInvoiceSamples.PaidByCard(),
         _ => EInvoiceSamples.Everything(),
     };
 

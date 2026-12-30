@@ -23,6 +23,18 @@ internal sealed record Labels
         Details = "Details",
         DeliverTo = "Lieferadresse",
         HowToPay = "So zahlen Sie",
+        AmountDebited = "Wird abgebucht",
+        AmountCharged = "Wird abgebucht",
+        DebitedOn = "Abbuchung am",
+        ChargedOn = "Abbuchung am",
+        ByDirectDebit = "Zahlung per Lastschrift",
+        ByCard = "Zahlung mit Karte",
+        PaidByCard = "Mit Karte bezahlt",
+        BuyerAccount = "Ihr Konto",
+        MandateReference = "Mandatsreferenz",
+        CreditorId = "Gläubiger-ID",
+        Card = "Karte",
+        CardHolder = "Karteninhaber",
         DeliveryDate = "Lieferdatum",
         Period = "Leistungszeitraum",
         CustomerNumber = "Kundennummer",
@@ -84,6 +96,18 @@ internal sealed record Labels
         Details = "Détails",
         DeliverTo = "Adresse de livraison",
         HowToPay = "Règlement",
+        AmountDebited = "Montant à prélever",
+        AmountCharged = "Montant à débiter",
+        DebitedOn = "Prélèvement le",
+        ChargedOn = "Débit le",
+        ByDirectDebit = "Paiement par prélèvement",
+        ByCard = "Paiement par carte",
+        PaidByCard = "Payé par carte",
+        BuyerAccount = "Votre compte",
+        MandateReference = "Référence du mandat",
+        CreditorId = "Identifiant créancier",
+        Card = "Carte",
+        CardHolder = "Titulaire",
         DeliveryDate = "Date de livraison",
         Period = "Période",
         CustomerNumber = "Numéro client",
@@ -145,6 +169,18 @@ internal sealed record Labels
         Details = "Details",
         DeliverTo = "Deliver to",
         HowToPay = "How to pay",
+        AmountDebited = "To be collected",
+        AmountCharged = "To be charged",
+        DebitedOn = "Collection date",
+        ChargedOn = "Charge date",
+        ByDirectDebit = "Payment by direct debit",
+        ByCard = "Payment by card",
+        PaidByCard = "Paid by card",
+        BuyerAccount = "Your account",
+        MandateReference = "Mandate reference",
+        CreditorId = "Creditor ID",
+        Card = "Card",
+        CardHolder = "Cardholder",
         DeliveryDate = "Delivery date",
         Period = "Period",
         CustomerNumber = "Customer number",
@@ -206,6 +242,18 @@ internal sealed record Labels
     public required string Details { get; init; }
     public required string DeliverTo { get; init; }
     public required string HowToPay { get; init; }
+    public required string AmountDebited { get; init; }
+    public required string AmountCharged { get; init; }
+    public required string DebitedOn { get; init; }
+    public required string ChargedOn { get; init; }
+    public required string ByDirectDebit { get; init; }
+    public required string ByCard { get; init; }
+    public required string PaidByCard { get; init; }
+    public required string BuyerAccount { get; init; }
+    public required string MandateReference { get; init; }
+    public required string CreditorId { get; init; }
+    public required string Card { get; init; }
+    public required string CardHolder { get; init; }
     public required string DeliveryDate { get; init; }
     public required string Period { get; init; }
     public required string CustomerNumber { get; init; }

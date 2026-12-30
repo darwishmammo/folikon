@@ -23,6 +23,9 @@ public sealed record Payment
     /// <summary>For charging the buyer's card, now or before the invoice was written. Then the buyer has nothing to transfer, so leave <see cref="Iban"/> out.</summary>
     public PaymentCard? Card { get; init; }
 
+    /// <summary>True if the seller collects the money, so that the buyer has nothing to transfer.</summary>
+    internal bool IsCollected => DirectDebit is not null || Card is not null;
+
     /// <summary>The account to pay into (BT-84). Spaces do not matter.</summary>
     public string? Iban { get; init => field = Given.OptionalCode(value); }
 

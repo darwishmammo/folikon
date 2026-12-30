@@ -20,6 +20,11 @@ internal sealed class InvoiceChecks
 
     private const string Greece = "EL", LineBreaks = "\n\r\u0085\u2028\u2029";
 
+    /// <summary>What a mandate reference can have in SEPA, besides letters and digits.</summary>
+    private const string SepaSigns = " +?/-:().,'";
+
+    private const int LongestMandate = 35;
+
     private readonly Invoice _invoice;
     private readonly List<InvoiceProblem> _errors = [], _warnings = [];
     private InvoiceTotals? _totals;
@@ -40,6 +45,7 @@ internal sealed class InvoiceChecks
         checks.CheckPayment();
         checks.CheckAmounts();
         checks.CheckEarlyPayments(format);
+        checks.CheckCollection();
         checks.LookForWarnings();
         // What France asks for does not matter for an XRechnung, and would only confuse.
         foreach (var problem in format == InvoiceFormat.XRechnung ? XRechnungChecks.Run(invoice, checks._totals) : FrenchChecks.Run(invoice, checks._totals)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
@@ -194,7 +200,42 @@ internal sealed class InvoiceChecks
                 : $"Payment.Iban is '{iban}', which is not an IBAN. Folikon can only write accounts with an IBAN into the data. Leave Payment.Iban out, and describe the account in Payment.Terms.");
         }
         if (payment.Iban is null && (payment.Bic ?? payment.AccountName) is not null)
-            Error("BR-50", "There are details of a bank account, but not its number. Set Payment.Iban.");
+        {
+            Error("BR-50", payment.IsCollected
+                ? "Payment.Bic and Payment.AccountName belong to an account that the buyer pays into, but you collect the money. Leave them out."
+                : "There are details of a bank account, but not its number. Set Payment.Iban.");
+        }
+    }
+
+
+    /// <summary>
+    /// Whether the seller can collect the money, and nobody pays twice. If nothing is due, as with a copy that became a credit note,
+    /// none of this is written, and it does not matter.
+    /// </summary>
+    private void CheckCollection()
+    {
+        if (_invoice.Kind == InvoiceKind.CreditNote || _totals?.Due <= 0 || _invoice.Payment is not { IsCollected: true } payment) return;
+        List<string> ways = [];
+        if (payment.Iban is not null) ways.Add("Payment.Iban");
+        if (payment.DirectDebit is not null) ways.Add("Payment.DirectDebit");
+        if (payment.Card is not null) ways.Add("Payment.Card");
+        if (ways.Count > 1) Error("FOL130", $"{string.Join(" and ", ways)} are {(ways.Count == 2 ? "both" : "all")} set, so the buyer could pay twice. Keep only one way of paying.");
+        if (payment.EarlyPayments.Count > 0)
+            Error("FOL133", "You collect the money, so the buyer cannot choose to pay early, and nobody knows which amount is meant. Leave Payment.EarlyPayments out. If the buyer gets the discount in any case, give it in Discounts.");
+        if (payment.DirectDebit is not { } debit) return;
+
+        if (debit.Iban is { } iban && !IsIban(iban))
+            Error("FOL101", $"Payment.DirectDebit.Iban is '{iban}', which is not the IBAN of the buyer's account: it has a typing mistake, or it is another kind of number. Correct it, or leave it out.");
+        // Only SEPA has rules for these two, and it only knows euros.
+        var isSepa = _invoice.Currency == "EUR";
+        if (debit.MandateReference.Length == 0) Error("FOL108", "Payment.DirectDebit.MandateReference is empty. Give the reference of the mandate that the buyer signed.");
+        else if (isSepa && (debit.MandateReference.Length > LongestMandate || debit.MandateReference.Any(c => !char.IsAsciiLetterOrDigit(c) && !SepaSigns.Contains(c, StringComparison.Ordinal))))
+            Error("FOL131", $"Payment.DirectDebit.MandateReference is '{debit.MandateReference}', which banks do not accept. It can have at most {LongestMandate} characters: letters without accents, digits, spaces and + ? / - : ( ) . , '. Write it as in the mandate.");
+        if (debit.CreditorId.Length == 0) Error("FOL108", "Payment.DirectDebit.CreditorId is empty. Give the creditor identifier under which you collect money.");
+        else if (isSepa && !CreditorId.HasForm(debit.CreditorId))
+            Error("FOL131", $"Payment.DirectDebit.CreditorId is '{debit.CreditorId}', which is not a SEPA creditor identifier. It begins with a country and two digits, such as \"DE98ZZZ09999999999\", and has at most 35 characters.");
+        else if (isSepa && !CreditorId.HasRightCheckDigits(debit.CreditorId))
+            Warn("FOL132", $"Payment.DirectDebit.CreditorId is '{debit.CreditorId}', and its check digits are wrong. Compare it with the letter in which you got it. If your country calculates them in another way, you can ignore this.");
     }
 
     /// <summary>
@@ -203,7 +244,7 @@ internal sealed class InvoiceChecks
     /// </summary>
     private void CheckEarlyPayments(InvoiceFormat format)
     {
-        if (format == InvoiceFormat.XRechnung || _invoice.Kind == InvoiceKind.CreditNote || _totals?.Due <= 0 || _invoice.Payment is not { EarlyPayments.Count: > 0 } payment) return;
+        if (format == InvoiceFormat.XRechnung || _invoice.Kind == InvoiceKind.CreditNote || _totals?.Due <= 0 || _invoice.Payment is not { EarlyPayments.Count: > 0, IsCollected: false } payment) return;
         if (payment.Terms is not null)
             Error("FOL104", "Payment.Terms replaces the text for Payment.EarlyPayments, so the discounts would be lost. Describe them in Terms, or leave Terms out.");
         else if (IsKnownCulture(_invoice.Culture, out _) && Labels.Get(_invoice.Culture) is null)
@@ -244,7 +285,11 @@ internal sealed class InvoiceChecks
                 Error("BR-CO-25", "The credit note does not say how the buyer gets the money. Describe it in Payment.Terms, such as \"We will transfer this amount to your account.\"");
         }
         else if (_invoice.Payment is not { } payment || (payment.DueDate is null && payment.Terms is null))
-            Error("BR-CO-25", "The invoice does not say when to pay. Set Payment.DueDate, or describe it in Payment.Terms.");
+        {
+            Error("BR-CO-25", _invoice.Payment is { IsCollected: true }
+                ? "The invoice does not say when you collect the money. Set Payment.DueDate to this day, or describe it in Payment.Terms."
+                : "The invoice does not say when to pay. Set Payment.DueDate, or describe it in Payment.Terms.");
+        }
 
         void CheckNumber(decimal number, string where)
         {
@@ -428,6 +473,9 @@ internal sealed class InvoiceChecks
         yield return ("Payment.Bic", _invoice.Payment?.Bic);
         yield return ("Payment.AccountName", _invoice.Payment?.AccountName);
         yield return ("Payment.Reference", _invoice.Payment?.Reference);
+        yield return ("Payment.DirectDebit.MandateReference", _invoice.Payment?.DirectDebit?.MandateReference);
+        yield return ("Payment.DirectDebit.CreditorId", _invoice.Payment?.DirectDebit?.CreditorId);
+        yield return ("Payment.Card.Holder", _invoice.Payment?.Card?.Holder);
 
         static IEnumerable<(string, string?)> Address(string where, Address address) =>
         [

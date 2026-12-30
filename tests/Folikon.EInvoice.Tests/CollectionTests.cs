@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Folikon.Core.Tests;
+using Folikon.EInvoice.Checks;
 using Folikon.Samples;
 
 namespace Folikon.EInvoice.Tests;
@@ -138,6 +139,63 @@ public class CollectionTests
         var text = PageText(debit with { Payment = debit.Payment! with { Terms = "Wir buchen in drei Tagen ab.", DueDate = null } });
         Assert.All(["ZahlungperLastschrift", "WirbuchenindreiTagenab.", "M-10482-1", "Wirdabgebucht"], t => Assert.Contains(t, text));
         Assert.All(["BitteüberweisenSienichts", "Abbuchungam"], t => Assert.DoesNotContain(t, text));
+    }
+
+    /// <summary>The first two are the examples of the Bundesbank, once with another business code, which does not count.</summary>
+    [Theory, InlineData("DE98ZZZ09999999999", true), InlineData("DE98ABC09999999999", true), InlineData("DE99ZZZ09999999999", false), InlineData("DE98ZZZ09999999989", false)]
+    public void Check_digits_of_a_creditor_id_find_typing_mistakes(string id, bool isRight)
+    {
+        Assert.True(CreditorId.HasForm(id));
+        Assert.Equal(isRight, CreditorId.HasRightCheckDigits(id));
+    }
+
+    [Fact]
+    public void A_typing_mistake_in_the_creditor_id_is_a_warning()
+    {
+        var debit = EInvoiceSamples.DirectDebit();
+        var wrong = debit with { Payment = debit.Payment! with { DirectDebit = debit.Payment.DirectDebit! with { CreditorId = "DE99ZZZ09999999999" } } };
+        var warning = Assert.Single(wrong.Check());
+        Assert.Equal(("FOL132", true), (warning.Code, warning.IsWarning));
+        Assert.Contains("Payment.DirectDebit.CreditorId", warning.Message);
+        Assert.NotEmpty(wrong.ToXml());
+    }
+
+    /// <summary>Only SEPA has these rules, and SEPA only knows euros.</summary>
+    [Fact]
+    public void Other_currencies_have_other_numbers() =>
+        Assert.Empty((EInvoiceSamples.DirectDebit() with { Currency = "CHF", Payment = new() { DueDate = new(2027, 1, 27), DirectDebit = new("Größe 1", "123456") } }).Check());
+
+    /// <summary>What is not written cannot be wrong. Otherwise, whoever makes a credit note as a copy would have to clean it first.</summary>
+    [Fact]
+    public void Copies_are_not_checked()
+    {
+        var debit = EInvoiceSamples.DirectDebit();
+        var gross = debit.GetTotals().Gross;
+        var payment = new Payment
+        {
+            Terms = "abc", Iban = "DE89370400440532013000", EarlyPayments = [new(debit.Date.AddDays(7), 0.02m)], Card = new("1234"),
+            DirectDebit = new(new('ö', 40), "1") { Iban = "DE1" },
+        };
+        Assert.All([debit with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new("1")], Payment = payment }, debit with { Prepaid = gross, Payment = payment }, debit with { Prepaid = gross + 1, Payment = payment }],
+            copy => Assert.Empty(copy.Check()));
+        Assert.Contains((debit with { Payment = payment }).Check(), p => !p.IsWarning);
+    }
+
+    /// <summary>No message may ask for something that is the next mistake.</summary>
+    [Fact]
+    public void Following_the_messages_leads_to_a_valid_invoice()
+    {
+        var debit = EInvoiceSamples.DirectDebit();
+        var invoice = debit with { Payment = debit.Payment! with { DueDate = null, Iban = "DE89370400440532013000", Bic = "MUSTDEFFXXX", EarlyPayments = [new(debit.Date.AddDays(7), 0.02m)] } };
+        Assert.Equal(["BR-CO-25", "FOL130", "FOL133"], Codes());
+        invoice = invoice with { Payment = invoice.Payment! with { DueDate = new(2027, 1, 27) } };
+        invoice = invoice with { Payment = invoice.Payment! with { Iban = null } };
+        invoice = invoice with { Payment = invoice.Payment! with { EarlyPayments = [] } };
+        Assert.Equal(["BR-50"], Codes());
+        invoice = invoice with { Payment = invoice.Payment! with { Bic = null } };
+        Assert.Empty(invoice.Check());
+
+        IEnumerable<string> Codes() => invoice.Check().Select(p => p.Code).Order(StringComparer.Ordinal);
     }
 
     /// <summary>What is on the pages, without any spaces, because lines can end anywhere.</summary>

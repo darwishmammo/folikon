@@ -40,7 +40,7 @@ public class EInvoiceMistakeTests
         var results = (await Mustang.ValidateAsync(folder, TestContext.Current.CancellationToken)).ToDictionary(r => r.File);
 
         // The official files report a missing payment date (BR-CO-25) only as a warning, although the standard demands it.
-        Assert.Equal(["BR-CO-25", "BR-CO-25"], cases.Where(c => results[c.Key].IsValid).Select(c => c.Value.Code));
+        Assert.Equal(["BR-CO-25", "BR-CO-25", "BR-CO-25"], cases.Where(c => results[c.Key].IsValid).Select(c => c.Value.Code));
         Assert.False(results["total.xml"].IsValid);
         Assert.Contains(results["total.xml"].Errors, e => e.Contains("BR-CO-15", StringComparison.Ordinal));
         var wrong = cases.Where(c => !IsReported(c.Value.Official!, results[c.Key])).Select(c => $"{c.Value.Code} {c.Value.Name}: Mustang reports {string.Join("\n    ", results[c.Key].Errors.Concat(results[c.Key].Warnings))}");

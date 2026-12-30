@@ -148,6 +148,30 @@ internal static class BrokenInvoices
         Other("FOL104", null, "Payment.EarlyPayments", good with { Payment = payment with { Terms = "Sofort" } });
         Other("FOL106", null, "Payment.Terms", good with { Culture = "it-IT" });
 
+        // Money that the seller collects.
+        var (debit, card, iban) = (EInvoiceSamples.DirectDebit(), EInvoiceSamples.Card(), payment.Iban);
+        Invoice Debit(DirectDebit changed) => debit with { Payment = debit.Payment! with { DirectDebit = changed } };
+        var account = debit.Payment!.DirectDebit!;
+        EarlyPayment[] early = [new(good.Date.AddDays(7), 0.02m)];
+        Other("FOL130", null, "Payment.Iban and Payment.DirectDebit are both set", debit with { Payment = debit.Payment with { Iban = iban } }, "transfer and direct debit");
+        Other("FOL130", null, "Payment.Iban and Payment.Card are both set", card with { Payment = card.Payment! with { Iban = iban, Bic = payment.Bic } }, "transfer and card");
+        Other("FOL130", null, "Payment.Iban and Payment.DirectDebit and Payment.Card are all set", debit with { Payment = debit.Payment with { Iban = iban, Card = new("1234") } }, "all three");
+        Other("FOL131", null, "Payment.DirectDebit.CreditorId", Debit(account with { CreditorId = "98ZZZ09999999999" }), "no country");
+        Other("FOL131", null, "Payment.DirectDebit.CreditorId", Debit(account with { CreditorId = "DE98ZZZ" + new string('0', 29) }), "too long");
+        Other("FOL131", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = new('1', 36) }), "long mandate");
+        Other("FOL131", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = "Mandat Größe" }), "mandate with accents");
+        Other("FOL131", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = "M-1\nM-2" }), "mandate with a line break");
+        Other("FOL133", null, "Discounts", debit with { Payment = debit.Payment with { EarlyPayments = early } }, "direct debit");
+        Other("FOL133", null, "Discounts", card with { Payment = card.Payment with { EarlyPayments = early, Terms = "Now" } }, "card with terms");
+        Other("FOL133", null, "Discounts", debit with { Culture = "it-IT", Payment = debit.Payment with { EarlyPayments = early } }, "other language");
+        Other("FOL101", null, "Payment.DirectDebit.Iban", Debit(account with { Iban = "DE88 3704 0044 0532 0130 00" }), "buyer");
+        Other("FOL108", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = " " }), "mandate");
+        Other("FOL108", null, "Payment.DirectDebit.CreditorId", Debit(account with { CreditorId = "" }) with { Currency = "CHF" }, "creditor");
+        Other("FOL103", null, "Payment.DirectDebit.MandateReference", Debit(account with { MandateReference = "a\u0002b" }) with { Currency = "CHF" }, "mandate");
+        Other("FOL103", null, "Payment.Card.Holder", card with { Payment = card.Payment with { Card = new("1234") { Holder = "a\u0002b" } } }, "card");
+        Other("BR-50", null, "Leave them out", debit with { Payment = debit.Payment with { Bic = payment.Bic } }, "direct debit");
+        Official("BR-CO-25", "when you collect the money", debit with { Payment = debit.Payment with { DueDate = null } }, "direct debit");
+
         // Things that no rule number exists for.
         Other("FOL102", null, "Lines[1].Quantity", Line(line with { Quantity = 1_000_000_000_001 }), "quantity");
         Other("FOL102", null, "Lines[1].UnitPrice", Line(line with { UnitPrice = decimal.MaxValue }), "price");

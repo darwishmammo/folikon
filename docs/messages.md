@@ -43,7 +43,8 @@ the link. If it matters, put it into the document as well.
 
 ## FOL101
 
-**The IBAN is wrong.** Its check digits do not match, or it does not have the right form. Copy it again from the bank.
+**The IBAN is wrong.** Its check digits do not match, or it does not have the right form. Copy it again from the bank. The message says
+whether it is yours (`Payment.Iban`) or the buyer's (`Payment.DirectDebit.Iban`).
 
 ## FOL102
 
@@ -180,3 +181,24 @@ ask the authority for another way.
 **Warning: a code is newer than the validator of the authorities.** The European standard allows it, but the validator for XRechnung of
 31 August 2026 does not know it and refuses the invoice. This concerns the country `SS` (South Sudan), the currency `STN`, the registers
 `0249` to `0251`, the address scheme `9960` and the Spanish reasons `VATEX-ES-…`. Use another code if one fits, or ask the authority.
+
+## FOL130
+
+**An invoice has more than one way of paying.** You collect the money by direct debit or card, but the invoice also has an account for a
+transfer, or both of these. The buyer could pay twice. Keep only one of `Payment.Iban`, `Payment.DirectDebit` and `Payment.Card`.
+
+## FOL131
+
+**The details of a SEPA direct debit have a form that no bank accepts.** A creditor identifier begins with a country and two digits, such as
+`DE98ZZZ09999999999`. A mandate reference can have letters without accents, digits, spaces and a few signs. Both have at most 35
+characters.
+
+## FOL132
+
+**Warning: the check digits of a creditor identifier are wrong,** so it probably has a typing mistake. Compare it with the letter in which
+you got it. If your country calculates them in another way, you can ignore this.
+
+## FOL133
+
+**Discounts for paying early, but the seller collects the money.** The buyer cannot choose to pay early then, and nobody knows which amount
+is collected. Leave `Payment.EarlyPayments` out. If the buyer gets the discount in any case, give it in `Discounts`.

@@ -55,6 +55,21 @@ public class ExampleTests
         static string Plain(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
     }
 
+    /// <summary>The data have no account and no day then, so the comparison with them does not notice it.</summary>
+    [Fact]
+    public void The_own_design_does_not_ask_for_money_that_is_not_due()
+    {
+        var invoice = OwnInvoiceDesignExample.Invoice;
+        var (gross, transfer) = (invoice.GetTotals().Gross, invoice.Payment! with { EarlyPayments = [new(new(2027, 1, 24), 0.03m)] });
+        Invoice[] nothingDue = [invoice with { Prepaid = gross, Payment = transfer }, invoice with { Prepaid = gross + 10, Payment = transfer }];
+        Assert.All(nothingDue, i =>
+        {
+            using var pdf = Reader.Open(StudioDesign.Create(i).ToArray());
+            var page = string.Concat(pdf.GetPages().SelectMany(p => p.Letters).Select(l => l.Value));
+            Assert.All(["Bitte", "IBAN", "Skonto", "Verwendungszweck", "2027 zahlen"], t => Assert.DoesNotContain(t, page));
+        });
+    }
+
     /// <summary>People will use this design for their own invoices. So it shows each of these things, or refuses the invoice.</summary>
     [Fact]
     public void The_own_design_hides_nothing()

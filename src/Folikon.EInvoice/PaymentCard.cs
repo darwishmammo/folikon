@@ -7,13 +7,18 @@ namespace Folikon.EInvoice;
 /// <param name="LastDigits">The last 4 to 6 digits of the card (BT-87). The whole number must never be on an invoice, so it is refused.</param>
 public sealed record PaymentCard(string LastDigits)
 {
-    private const int Fewest = 4, Most = 6;
+    /// <summary>The shortest card numbers have 12 digits.</summary>
+    private const int Fewest = 4, Most = 6, WholeNumber = 12;
 
     /// <summary>The last 4 to 6 digits of the card (BT-87). The whole number must never be on an invoice, so it is refused.</summary>
     public string LastDigits { get; init => field = Check(value); } = Check(LastDigits);
 
     /// <summary>Whose card it is (BT-88).</summary>
-    public string? Holder { get; init => field = Given.Optional(value); }
+    public string? Holder { get; init => field = CheckHolder(value); }
+
+    private static string? CheckHolder(string? value) => value?.Count(char.IsDigit) >= WholeNumber
+        ? throw new ArgumentException("Holder has so many digits that it could be the whole number of a card, which must never be on an invoice. Give only the name.", nameof(Holder))
+        : Given.Optional(value);
 
     private static string Check(string value)
     {

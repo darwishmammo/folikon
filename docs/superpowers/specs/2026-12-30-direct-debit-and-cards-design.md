@@ -1,8 +1,9 @@
 # Direct debit and card payments: design
 
 Date: 30 December 2026
-Status: approved by the owner on 30 December 2026. While writing the plan, one point had to be corrected: the page shows the buyer's
-whole IBAN, see [Proposals to check](#proposals-to-check), number 3.
+Status: approved by the owner on 30 December 2026, and built on the same day. It waits on the branch `feature/direct-debit` for version
+1.1.0. While writing the plan, one point had to be corrected: the page shows the buyer's whole IBAN, see
+[Proposals to check](#proposals-to-check), number 3. The owner agreed. [What the review changed](#what-the-review-changed) is at the end.
 
 ## What we are building, and why
 
@@ -190,3 +191,15 @@ It becomes part of **1.1.0**, together with XRechnung. The work happens on the b
 Settled while writing the plan: a mandate reference has
 [at most 35 characters](https://scelliuspaiement.labanquepostale.fr/doc/en-EN/form-payment/payment-method/sepa/the-unique-mandate-reference.html),
 and the French rules (version 1.4.04) say nothing about the way of paying.
+
+## What the review changed
+
+- **A wrong IBAN of the buyer in an XRechnung:** the message no longer says "leave it out", because an XRechnung needs the number. It also
+  shows only the beginning and the end of the number, which belongs to somebody else.
+- **`PaymentCard.Holder`** refuses texts with 12 or more digits. Somebody could write the whole card number there.
+- **Long words with a deposit:** "Montant à prélever" and its amount stay on one line below the totals. The type gets smaller for that.
+- **The example for own designs** no longer asks for money if nothing is due. This mistake was older than direct debits.
+
+The reviewer asked whether creditor IDs can have signs such as `/`. The
+[overview of the European Payments Council](https://www.oenb.at/dam/jcr:5193cd07-f090-4378-abcd-06d97c700ab2/EPC262-08-v12-0-Creditor-Identifier-Overview.pdf)
+(version 12.0) answers it: the numbers of all countries only have letters and digits.

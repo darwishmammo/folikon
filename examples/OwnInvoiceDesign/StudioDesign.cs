@@ -30,7 +30,9 @@ public static class StudioDesign
         {
             doc.Title($"Rechnung {invoice.Number}").Culture(invoice.Culture).Author(invoice.Seller.Name);
             doc.AttachInvoice(invoice);
-            var (totals, format, payment) = (invoice.GetTotals(), doc.Format, invoice.Payment ?? new());
+            var (totals, format) = (invoice.GetTotals(), doc.Format);
+            // If nothing is due, nobody should be asked to pay by mistake. The data have only the terms then as well.
+            var payment = totals.Due > 0 ? invoice.Payment ?? new() : new Payment { Terms = invoice.Payment?.Terms };
             string Money(decimal value) => format.Money(value, invoice.Currency);
 
             doc.Theme(new Theme { Accent = Night, TextSize = 9.5, StrongLines = Night, TableHeader = White });
@@ -107,7 +109,7 @@ public static class StudioDesign
                 r.Gap(10.Mm);
                 r.Item(c => c.Box(b =>
                 {
-                    b.Paragraph(payment.DueDate is { } due ? $"Bitte bis {format.LongDate(due)} zahlen" : "Zahlung").Bold();
+                    b.Paragraph(totals.Due <= 0 ? "Nichts mehr zu zahlen" : payment.DueDate is { } due ? $"Bitte bis {format.LongDate(due)} zahlen" : "Zahlung").Bold();
                     foreach (var early in payment.EarlyPayments) b.Paragraph($"{format.Percent(early.Discount)} Skonto bei Zahlung bis {format.Date(early.Until)}");
                     b.Paragraph(payment.Terms);
                     if (payment.Iban is null) return;

@@ -63,7 +63,11 @@ public class CollectionTests
             debit with { Prepaid = gross, Payment = debit.Payment with { Terms = "abc" } },
             debit with { Prepaid = gross + 1, Payment = both },
         ];
-        Assert.All(copies, copy => Assert.Equal((copy with { Payment = new() { Terms = "abc" } }).ToXml(), copy.ToXml()));
+        Assert.All(copies, copy =>
+        {
+            Assert.Equal((copy with { Payment = new() { Terms = "abc" } }).ToXml(), copy.ToXml());
+            Assert.Equal(PageText(copy with { Payment = new() { Terms = "abc" } }), PageText(copy));
+        });
     }
 
     [Theory, InlineData("987"), InlineData("9876543"), InlineData("4111111111111111"), InlineData("**** 9876"), InlineData("411111******1111"), InlineData("٩٨٧٦"), InlineData("")]
@@ -76,6 +80,16 @@ public class CollectionTests
             // It could be a whole number, which must not get into a log.
             if (digits.Length > 0) Assert.DoesNotContain(digits, error.Message);
         }
+    }
+
+    /// <summary>The number could be in the wrong place. Names have no such numbers, not even with a customer number behind them.</summary>
+    [Theory, InlineData("4111111111111111"), InlineData("Erika Muster 4111 1111 1111 1111"), InlineData("4111-1111-1111-1111")]
+    public void A_whole_card_number_is_not_a_holder(string holder)
+    {
+        var error = Assert.Throws<ArgumentException>(() => new PaymentCard("1111") { Holder = holder });
+        Assert.Equal("Holder", error.ParamName);
+        Assert.DoesNotContain("4111", error.Message);
+        Assert.Equal("Fuhrpark 2 (K-10482)", (new PaymentCard("1111") { Holder = "Fuhrpark 2 (K-10482)" }).Holder);
     }
 
     [Fact]
@@ -130,6 +144,20 @@ public class CollectionTests
         // In the large type at the top, and below the totals.
         Assert.Equal(2, text.Split("Wirdabgebucht1.000,00€").Length - 1);
         Assert.DoesNotContain("Zuzahlen", text);
+    }
+
+    /// <summary>The words are longer than "Zu zahlen", and large amounts need room as well.</summary>
+    [Theory, InlineData("de-DE", "Wird abgebucht"), InlineData("fr-FR", "Montant à prélever"), InlineData("en-IE", "To be collected")]
+    public void The_rest_to_be_collected_stays_on_one_line(string culture, string label)
+    {
+        foreach (var quantity in new[] { 2, 200, 20_000, 2_000_000 })
+        {
+            var invoice = EInvoiceSamples.DirectDebit() with { Culture = culture, Prepaid = 100 };
+            invoice = invoice with { Lines = [invoice.Lines[0] with { Quantity = quantity }] };
+            using var pdf = new PdfInspector(invoice.ToPdf().ToArray());
+            var lines = pdf.Pdf.GetPages().SelectMany(page => page.Letters.GroupBy(l => Math.Round(l.StartBaseLine.Y, 1)).Select(g => PageCheck.Squeeze(string.Concat(g.OrderBy(l => l.StartBaseLine.X).Select(l => l.Value)))));
+            Assert.Contains(PageCheck.Squeeze(label + Formats.For(culture).Money(invoice.GetTotals().Due, "EUR")), lines);
+        }
     }
 
     [Fact]
@@ -196,6 +224,17 @@ public class CollectionTests
         Assert.Equal(["BR-50"], Codes());
         invoice = invoice with { Payment = invoice.Payment! with { Bic = null } };
         Assert.Empty(invoice.Check());
+
+        // An XRechnung needs the buyer's IBAN, so leaving it out would be the next mistake there.
+        var other = invoice with { Payment = invoice.Payment! with { DirectDebit = invoice.Payment!.DirectDebit! with { Iban = "GB 20-00-00 55779911" } } };
+        Assert.Contains("leave it out", Assert.Single(other.Check()).Message);
+        var authority = Assert.Single((EInvoiceSamples.Authority() with { Payment = other.Payment }).CheckXRechnung());
+        Assert.Equal("FOL101", authority.Code);
+        Assert.Contains("needs it", authority.Message);
+        Assert.DoesNotContain("leave it out", authority.Message);
+        // It belongs to somebody else, and messages end up in log files.
+        Assert.Contains("'GB20…9911'", authority.Message);
+        Assert.DoesNotContain("55779911", authority.Message);
 
         IEnumerable<string> Codes() => invoice.Check().Select(p => p.Code).Order(StringComparer.Ordinal);
     }

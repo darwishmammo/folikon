@@ -45,7 +45,7 @@ internal sealed class InvoiceChecks
         checks.CheckPayment();
         checks.CheckAmounts();
         checks.CheckEarlyPayments(format);
-        checks.CheckCollection();
+        checks.CheckCollection(format);
         checks.LookForWarnings();
         // What France asks for does not matter for an XRechnung, and would only confuse.
         foreach (var problem in format == InvoiceFormat.XRechnung ? XRechnungChecks.Run(invoice, checks._totals) : FrenchChecks.Run(invoice, checks._totals)) (problem.IsWarning ? checks._warnings : checks._errors).Add(problem);
@@ -207,12 +207,11 @@ internal sealed class InvoiceChecks
         }
     }
 
-
     /// <summary>
     /// Whether the seller can collect the money, and nobody pays twice. If nothing is due, as with a copy that became a credit note,
     /// none of this is written, and it does not matter.
     /// </summary>
-    private void CheckCollection()
+    private void CheckCollection(InvoiceFormat format)
     {
         if (_invoice.Kind == InvoiceKind.CreditNote || _totals?.Due <= 0 || _invoice.Payment is not { IsCollected: true } payment) return;
         List<string> ways = [];
@@ -225,7 +224,11 @@ internal sealed class InvoiceChecks
         if (payment.DirectDebit is not { } debit) return;
 
         if (debit.Iban is { } iban && !IsIban(iban))
-            Error("FOL101", $"Payment.DirectDebit.Iban is '{iban}', which is not the IBAN of the buyer's account: it has a typing mistake, or it is another kind of number. Correct it, or leave it out.");
+        {
+            // It belongs to somebody else, and messages end up in log files, so it is not repeated completely.
+            Error("FOL101", $"Payment.DirectDebit.Iban is '{(iban.Length > 8 ? $"{iban[..4]}…{iban[^4..]}" : iban)}', which is not an IBAN: it has a typing mistake, or it is another kind of number. "
+                + (format == InvoiceFormat.XRechnung ? "Correct it. An XRechnung needs it, so it cannot collect money from an account without an IBAN." : "Correct it, or leave it out."));
+        }
         // Only SEPA has rules for these two, and it only knows euros.
         var isSepa = _invoice.Currency == "EUR";
         if (debit.MandateReference.Length == 0) Error("FOL108", "Payment.DirectDebit.MandateReference is empty. Give the reference of the mandate that the buyer signed.");

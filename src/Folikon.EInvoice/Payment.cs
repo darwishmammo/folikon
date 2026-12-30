@@ -35,7 +35,10 @@ public sealed record Payment
     /// <summary>Whose account it is, if that is not clear from the seller's name (BT-85).</summary>
     public string? AccountName { get; init => field = Given.Optional(value); }
 
-    /// <summary>What the buyer should write into the transfer (BT-83). Without it, that is the number of the invoice.</summary>
+    /// <summary>
+    /// What the buyer should write into the transfer (BT-83). Without it, that is the number of the invoice. If you collect the money
+    /// with <see cref="DirectDebit"/> or <see cref="Card"/>, it is only on the invoice if you set it.
+    /// </summary>
     public string? Reference { get; init => field = Given.Optional(value); }
 }
 

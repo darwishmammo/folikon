@@ -335,7 +335,8 @@ internal sealed partial class ModernDesign
         }
         var (label, amount) = _totals.Prepaid == 0 ? (_labels.Total, _totals.Gross) : (DueLabel, DueAmount);
         var text = Money(amount);
-        var size = SizeFor(TotalSize, room: 24, label, text);
+        // The words for collecting are longer than "Zu zahlen", but belong on one line as well.
+        var size = SizeFor(TotalSize, room: 24, _payment.DirectDebit is not null || IsCharged ? Joined(label) : label, text);
         place.Box(b => b.Row(r =>
         {
             r.Item(c => c.Paragraph(label).Bold().Color(_onAccent).Size(size));

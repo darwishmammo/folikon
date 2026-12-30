@@ -12,6 +12,10 @@ about a Leitweg-ID with a typing mistake, for example. The tests use the same va
 **Supporting documents.** `Invoice.SupportingDocuments` takes timesheets and other proof as PDF, picture or table. They are in the
 data of an XRechnung and of a ZUGFeRD invoice, and also attached to the PDF, where people can open them.
 
+**Direct debit and cards.** `Payment.DirectDebit` and `Payment.Card` say that you collect the money. The page then asks nobody for a
+transfer, and the data say the same. An invoice that was already paid by card says so. See
+[Direct debit and cards](docs/guide/e-invoices.md#direct-debit-and-cards).
+
 Existing invoices stay the same.
 
 ## 1.0.0 (not published yet)

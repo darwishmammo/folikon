@@ -17,6 +17,7 @@ internal static class GuideSamples
         ["fonts"] = FontsSample.Create,
         ["e-invoices"] = EInvoiceSample.ReadyMade,
         ["e-invoices-own"] = EInvoiceSample.OwnLayout,
+        ["e-invoices-collected"] = EInvoiceSample.Collected,
         ["e-invoices-authority"] = EInvoiceSample.Authority,
     };
 }

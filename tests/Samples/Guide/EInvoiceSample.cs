@@ -74,6 +74,26 @@ internal static class EInvoiceSample
         return document;
     }
 
+    public static PdfDocument Collected(string folder)
+    {
+        var invoice = Invoice;
+        var byDirectDebit = invoice with
+        {
+            Payment = new()
+            {
+                DueDate = new(2027, 1, 27),                  // the day on which you collect
+                DirectDebit = new("M-10482-1", "DE98 ZZZ 0999 9999 999") { Iban = "DE89 3704 0044 0532 0130 00" },
+            },
+        };
+        byDirectDebit.SavePdf(Path.Combine(folder, "direct-debit.pdf"));
+
+        var paidByCard = invoice with { Prepaid = invoice.GetTotals().Gross, Payment = new() { Card = new("1234") } };
+
+        var paidWithPayPal = invoice with { Prepaid = invoice.GetTotals().Gross, Payment = new() { Terms = "Bezahlt mit PayPal." } };
+        paidWithPayPal.SavePdf(Path.Combine(folder, "paypal.pdf"));
+        return paidByCard.ToPdf();
+    }
+
     public static PdfDocument Authority(string folder)
     {
         var invoice = Invoice;

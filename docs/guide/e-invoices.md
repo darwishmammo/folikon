@@ -99,6 +99,44 @@ They can be PDF, PNG, JPEG, CSV, XLSX or ODS, and nothing else. Folikon puts the
 and also attaches them to the PDF, where people can open them. The file therefore grows by about twice their size. The ready-made
 design lists them below the notes. In your own layout, name them yourself.
 
+## Direct debit and cards
+
+If you collect the money yourself, say so. Otherwise, the buyer could transfer it as well and pay twice. For a SEPA direct debit, give the
+reference of the mandate and your creditor identifier:
+
+```csharp
+var byDirectDebit = invoice with
+{
+    Payment = new()
+    {
+        DueDate = new(2027, 1, 27),                  // the day on which you collect
+        DirectDebit = new("M-10482-1", "DE98 ZZZ 0999 9999 999") { Iban = "DE89 3704 0044 0532 0130 00" },
+    },
+};
+```
+
+The ready-made design then says "Wird abgebucht" instead of "Zu zahlen", and asks not to transfer anything. The buyer's software reads
+the same from the data. `Iban` is the buyer's account. Only an XRechnung needs it, and in a PDF everybody can read it, so leave it out
+if you do not want that.
+
+This invoice is also the announcement that a direct debit needs. The buyer has to get it 14 days before the money is collected, unless you
+agreed on another time. Folikon does not check this, and it does not collect the money: your bank or payment service does that.
+
+For a card, use `Card` with the last 4 to 6 digits instead. Folikon refuses the whole number, which must never be on an invoice. In a web
+shop, the card is usually charged before the invoice is written. Then the whole amount is prepaid, and the page says "Mit Karte bezahlt":
+
+```csharp
+var paidByCard = invoice with { Prepaid = invoice.GetTotals().Gross, Payment = new() { Card = new("1234") } };
+```
+
+There is nothing special for other ways of paying. Say it in your own words:
+
+```csharp
+var paidWithPayPal = invoice with { Prepaid = invoice.GetTotals().Gross, Payment = new() { Terms = "Bezahlt mit PayPal." } };
+```
+
+In your own layout, look at `invoice.Payment` and show how the money is paid. A page that asks for a transfer would be wrong here.
+
 ## Authorities in Germany
 
 German authorities want an **XRechnung**: an XML file without a page. It comes from the same `Invoice`, with a few more details:

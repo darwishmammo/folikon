@@ -114,6 +114,9 @@ public class ExampleTests
             invoice with { Discounts = [Adjustment.Fixed(10, "Treue", Vat.Standard(0.19m))] }, invoice with { Lines = [line with { PriceQuantity = 100 }] }, invoice with { Lines = [line with { Gtin = "4012345001235" }] },
             invoice with { Lines = [line with { Unit = Unit.Metre }] }, invoice with { References = new() { Contract = "V-1" } }, invoice with { Seller = invoice.Seller with { TaxNumber = "22/815/08154" } },
             invoice with { Buyer = invoice.Buyer with { ContactName = "Kim" } }, Folikon.Samples.EInvoiceSamples.Everything(),
+            // The page would ask for a transfer, although the money is collected.
+            invoice with { Payment = Folikon.Samples.EInvoiceSamples.DirectDebit().Payment }, invoice with { Payment = Folikon.Samples.EInvoiceSamples.Card().Payment },
+            invoice with { Prepaid = invoice.GetTotals().Gross, Payment = Folikon.Samples.EInvoiceSamples.PaidByCard().Payment },
         ];
         Assert.All(refused, i => Assert.Throws<NotSupportedException>(() => StudioDesign.Create(i)));
 

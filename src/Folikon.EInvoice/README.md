@@ -34,6 +34,7 @@ Use the ready-made design in German, French or English, your own layout, or the 
 ## What it covers
 
 - Invoices and credit notes, discounts and charges on lines and on the whole invoice, deposits, discounts for paying early.
+- Transfers, SEPA direct debits and card payments.
 - VAT at any rate, zero rate, exemptions, reverse charge, supplies within the EU, exports, and things outside the scope of VAT.
 - What invoices between French companies need since September 2026: see `Invoice.France`.
 - XRechnung 3.0 for German authorities, as an XML file: `invoice.SaveXRechnung(path)`.
@@ -46,7 +47,8 @@ well, and XRechnungen with the [validator of KoSIT](https://github.com/itplr-kos
 
 ## What it does not cover yet
 
-- Payments to somebody other than the seller (factoring), accounts without an IBAN, direct debit and cards.
+- Payments to somebody other than the seller (factoring), and accounts without an IBAN.
+- Other types of invoices, such as corrected invoices and those for parts of a building project, and a rounding amount.
 - Tax representatives, invoices written by the buyer, VAT in a second currency, Italian split payment, the taxes of the Canary Islands.
 - Supporting documents in invoices between French companies.
 - The ready-made design in other languages.

@@ -107,6 +107,22 @@ internal static class RandomInvoice
         };
     }
 
+    /// <summary>The same invoice, but the seller collects the money by direct debit or from a card, or has already done it.</summary>
+    public static Invoice Collected(Invoice invoice, int seed)
+    {
+        var random = new Random(~seed);
+        var (day, gross) = (invoice.Date.AddDays(random.Next(1, 31)), invoice.GetTotals().Gross);
+        // A credit note has to say how the buyer gets the money.
+        var terms = random.Next(3) == 0 || invoice.Kind == InvoiceKind.CreditNote ? "Wie vereinbart." : null;
+        var card = new PaymentCard(random.Next(2) == 0 ? "1234" : "123456") { Holder = random.Next(2) == 0 ? "Zoë Œuvrard" : null };
+        return (seed % 3) switch
+        {
+            0 => invoice with { Payment = new() { DueDate = day, Terms = terms, Reference = random.Next(2) == 0 ? invoice.Number : null, DirectDebit = new($"M-{seed}/{random.Next(100)}", "DE98ZZZ09999999999") { Iban = "DE89 3704 0044 0532 0130 00" } } },
+            1 when gross > 0 && invoice.Kind == InvoiceKind.Invoice => invoice with { Prepaid = gross, Payment = new() { Terms = terms, Card = card } },
+            _ => invoice with { Payment = new() { DueDate = day, Terms = terms, Card = card } },
+        };
+    }
+
     /// <summary>Between French companies: invoices, credit notes, and invoices that are already paid.</summary>
     public static Invoice CreateFrench(int seed)
     {

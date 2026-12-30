@@ -61,6 +61,7 @@ internal static class BrokenInvoices
         Add("PEPPOL-EN16931-R111", "Lines[0].Period", Line(line with { Period = new(new(2026, 12, 4), new(2027, 1, 1)) }) with { Period = december });
         Add("PEPPOL-EN16931-R040", "Lines[0].Discounts[0]", Line(line with { Quantity = 1, UnitPrice = 333, Discounts = [Adjustment.Percent(0.1m, "Rabatt")] }) with { Currency = "JPY" }, "line");
         Add("PEPPOL-EN16931-R040", "Charges[0]", Line(line with { Quantity = 1, UnitPrice = 333 }) with { Currency = "JPY", Charges = [Adjustment.Percent(0.1m, "Versand")] }, "invoice");
+        Add("BR-DE-31", "Payment.DirectDebit.Iban", good with { Payment = new() { DueDate = payment.DueDate, DirectDebit = new("M-1", "DE98ZZZ09999999999") } });
         Add("FOL124", "France", good with { France = new() { Sale = FrenchSale.Goods, LatePaymentPenalties = "Pénalités de retard : 10 %." } }, official: null);
         Add("FOL125", "PrecedingInvoices", good with { PrecedingInvoices = [new("1"), new("2")] }, official: BrokenInvoice.Schema);
         return list;

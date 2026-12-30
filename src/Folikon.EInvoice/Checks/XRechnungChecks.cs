@@ -24,7 +24,7 @@ internal static partial class XRechnungChecks
     /// <param name="invoice">The invoice.</param>
     /// <param name="totals">Its amounts, or null if they cannot be calculated.</param>
     public static IEnumerable<InvoiceProblem> Run(Invoice invoice, InvoiceTotals? totals) =>
-        [.. FindMissing(invoice), .. CheckTerms(invoice, isPaid: totals?.Due <= 0), .. CheckPeriods(invoice), .. totals is null ? [] : CheckPercentages(invoice, totals), .. CheckLimits(invoice), .. LookForWarnings(invoice, totals)];
+        [.. FindMissing(invoice), .. CheckDebitedAccount(invoice, isPaid: totals?.Due <= 0), .. CheckTerms(invoice, isPaid: totals?.Due <= 0), .. CheckPeriods(invoice), .. totals is null ? [] : CheckPercentages(invoice, totals), .. CheckLimits(invoice), .. LookForWarnings(invoice, totals)];
 
     private static IEnumerable<InvoiceProblem> FindMissing(Invoice invoice)
     {
@@ -44,6 +44,13 @@ internal static partial class XRechnungChecks
             if (address is { City.Length: 0 }) yield return new(city, $"{where}.City is empty, but an XRechnung needs it. Set the city.");
             if (address is { PostalCode.Length: 0 }) yield return new(postalCode, $"{where}.PostalCode is empty, but an XRechnung needs it. Set the postal code.");
         }
+    }
+
+    /// <summary>If nothing is collected, as with a copy that became a credit note, the direct debit is not written.</summary>
+    private static IEnumerable<InvoiceProblem> CheckDebitedAccount(Invoice invoice, bool isPaid)
+    {
+        if (!isPaid && invoice is { Kind: InvoiceKind.Invoice, Payment.DirectDebit: { Iban: null } })
+            yield return new("BR-DE-31", "An XRechnung has to name the account from which you collect the money. Set Payment.DirectDebit.Iban to the buyer's IBAN.");
     }
 
     private static IEnumerable<InvoiceProblem> CheckTerms(Invoice invoice, bool isPaid)
@@ -111,7 +118,7 @@ internal static partial class XRechnungChecks
         if (invoice.Buyer.ElectronicAddress is { Scheme: ElectronicAddress.LeitwegScheme, Value: { Length: > 0 } address } && !LeitwegId.IsValid(address))
             yield return Warning("FOL126", $"Buyer.ElectronicAddress is '{address}'. It is given as a Leitweg-ID, {(LeitwegId.HasForm(address) ? mistake : wrongForm)}");
 
-        if (invoice.Kind == InvoiceKind.Invoice && totals?.Due > 0 && invoice.Payment is not { Iban: not null } and not { Terms: not null })
+        if (invoice.Kind == InvoiceKind.Invoice && totals?.Due > 0 && invoice.Payment is not { Iban: not null } and not { Terms: not null } and not { IsCollected: true })
             yield return Warning("FOL127", "The invoice does not say to which account the buyer should pay. Set Payment.Iban, or describe the way of paying in Payment.Terms.");
 
         const string ask = "or ask the authority how to send them.";

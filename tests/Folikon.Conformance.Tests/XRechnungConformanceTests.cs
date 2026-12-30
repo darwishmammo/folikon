@@ -81,6 +81,9 @@ public class XRechnungConformanceTests
             ["copy"] = good with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new(good.Number)], Payment = good.Payment with { Terms = "Wir überweisen den Betrag." } },
             ["outside-vat"] = good with { Seller = good.Seller with { VatId = null, TaxNumber = "22/815/08154", Number = "L-1" }, Lines = [new("Mitgliedsbeitrag", 1, Unit.Piece, 50, Vat.OutsideScope("Nicht steuerbar"))] },
             ["everything"] = everything with { PrecedingInvoices = [everything.PrecedingInvoices[0]] },
+            ["debit"] = good with { Payment = EInvoiceSamples.DirectDebit().Payment },
+            ["card"] = good with { Payment = EInvoiceSamples.Card().Payment },
+            ["paid-by-card"] = good with { Payment = EInvoiceSamples.PaidByCard().Payment, Prepaid = good.GetTotals().Gross },
         };
         foreach (var (name, invoice) in samples) invoice.SaveXRechnung(Path.Combine(folder, name + ".xml"));
 
@@ -89,6 +92,21 @@ public class XRechnungConformanceTests
         Assert.Equal(samples.Count, results.Count);
         var problems = results.Where(r => !r.IsAccepted || r.Codes.Except(Kosit.KnownRemarks).Any()).Select(r => $"{r.File}: {string.Join("\n  ", r.Messages)}");
         Assert.True(!problems.Any(), string.Join("\n", problems));
+    }
+
+    /// <summary>We refuse them for every invoice, so they have a code of our own (FOL130).</summary>
+    [Fact]
+    public async Task Two_ways_of_paying_are_refused_there_as_well()
+    {
+        var (folder, good) = (TestDirectory.Create(), EInvoiceSamples.Authority());
+        const string iban = "DE89370400440532013000";
+        File.WriteAllBytes(Path.Combine(folder, "debit.xml"), CiiWriter.Write(good with { Payment = EInvoiceSamples.DirectDebit().Payment! with { Iban = iban } }, InvoiceFormat.XRechnung));
+        File.WriteAllBytes(Path.Combine(folder, "card.xml"), CiiWriter.Write(good with { Payment = EInvoiceSamples.Card().Payment! with { Iban = iban } }, InvoiceFormat.XRechnung));
+
+        var results = (await Kosit.ValidateAsync(folder, Cancellation)).ToDictionary(r => r.File);
+
+        Assert.Equal((false, "BR-DE-25-b"), (results["debit.xml"].IsAccepted, Assert.Single(results["debit.xml"].Codes.Except(Kosit.KnownRemarks))));
+        Assert.Equal((false, "BR-DE-24-b"), (results["card.xml"].IsAccepted, Assert.Single(results["card.xml"].Codes.Except(Kosit.KnownRemarks))));
     }
 
     /// <summary>This proves that our codes are the official ones, and that each mistake really is one.</summary>

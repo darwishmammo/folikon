@@ -178,6 +178,8 @@ public class CollectionTests
         };
         Assert.All([debit with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new("1")], Payment = payment }, debit with { Prepaid = gross, Payment = payment }, debit with { Prepaid = gross + 1, Payment = payment }],
             copy => Assert.Empty(copy.Check()));
+        var authority = EInvoiceSamples.Authority();
+        Assert.Empty((authority with { Kind = InvoiceKind.CreditNote, PrecedingInvoices = [new("1")], Payment = payment with { DirectDebit = new("M-1", "DE98ZZZ09999999999") } }).CheckXRechnung());
         Assert.Contains((debit with { Payment = payment }).Check(), p => !p.IsWarning);
     }
 
@@ -196,6 +198,27 @@ public class CollectionTests
         Assert.Empty(invoice.Check());
 
         IEnumerable<string> Codes() => invoice.Check().Select(p => p.Code).Order(StringComparer.Ordinal);
+    }
+
+    /// <summary>Above all, there is no warning that the account for a transfer is missing.</summary>
+    [Fact]
+    public void An_XRechnung_knows_who_collects_the_money()
+    {
+        var good = EInvoiceSamples.Authority();
+        (string Code, Invoice Invoice)[] all =
+        [
+            ("59", good with { Payment = EInvoiceSamples.DirectDebit().Payment }),
+            ("48", good with { Payment = EInvoiceSamples.Card().Payment }),
+            ("48", good with { Payment = EInvoiceSamples.PaidByCard().Payment, Prepaid = good.GetTotals().Gross }),
+        ];
+        Assert.All(all, a =>
+        {
+            Assert.Empty(a.Invoice.CheckXRechnung());
+            var settlement = XDocument.Load(new MemoryStream(a.Invoice.ToXRechnung())).Descendants(Ram + "ApplicableHeaderTradeSettlement").Single();
+            Assert.Equal($"TypeCode: {a.Code}", Leaves(Means(settlement))[0]);
+        });
+        // Discounts for paying early have lines of their own there, but make no more sense.
+        Assert.Equal("FOL133", Assert.Single((good with { Payment = EInvoiceSamples.DirectDebit().Payment! with { EarlyPayments = good.Payment!.EarlyPayments } }).CheckXRechnung()).Code);
     }
 
     /// <summary>What is on the pages, without any spaces, because lines can end anywhere.</summary>

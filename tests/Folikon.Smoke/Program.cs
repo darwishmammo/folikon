@@ -14,6 +14,7 @@ var samples = SampleDocuments.All.Concat(new Dictionary<string, Action<Stream>>
     ["einvoice-fr-300-lines"] = Save(EInvoiceSamples.French()),
     ["einvoice-en-credit-note"] = Save(EInvoiceSamples.EnglishCreditNote()),
     ["einvoice-everything"] = Save(EInvoiceSamples.Everything()),
+    ["einvoice-direct-debit"] = Save(EInvoiceSamples.DirectDebit()),
     ["xrechnung.xml"] = stream => stream.Write(EInvoiceSamples.Authority().ToXRechnung()),
     ["report"] = ReportSample.Create().Save,
     ["eu-languages-report"] = LanguagesSample.Create().Save,
